@@ -1,0 +1,38 @@
+package admin
+
+import (
+	"net/http"
+
+	"github.com/vaproh/verity/internal/api/middleware"
+)
+
+// Register attaches all admin routes to mux. Authentication, rate limiting
+// and CSRF checks are applied by authed for every route except login.
+func (h *Handler) Register(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/v1/admin/login", h.Login)
+
+	mux.HandleFunc("POST /api/v1/admin/logout", h.authed(h.Logout))
+	mux.HandleFunc("GET /api/v1/admin/me", h.authed(h.Me))
+	mux.HandleFunc("POST /api/v1/admin/password", h.authed(h.ChangePassword))
+
+	mux.HandleFunc("GET /api/v1/admin/sites", h.authed(h.ListSites))
+	mux.HandleFunc("POST /api/v1/admin/sites", h.authed(h.CreateSite))
+	mux.HandleFunc("GET /api/v1/admin/sites/{id}", h.authed(h.GetSite))
+	mux.HandleFunc("PATCH /api/v1/admin/sites/{id}", h.authed(h.PatchSite))
+	mux.HandleFunc("DELETE /api/v1/admin/sites/{id}", h.authed(h.DeleteSite))
+	mux.HandleFunc("GET /api/v1/admin/sites/{id}/keys", h.authed(h.ListKeys))
+	mux.HandleFunc("POST /api/v1/admin/sites/{id}/keys/rotate", h.authed(h.RotateKeys))
+
+	mux.HandleFunc("GET /api/v1/admin/analytics", h.authed(h.Analytics))
+	mux.HandleFunc("GET /api/v1/admin/risk/decisions", h.authed(h.RiskDecisions))
+	mux.HandleFunc("GET /api/v1/admin/security", h.authed(h.Security))
+
+	mux.HandleFunc("GET /api/v1/admin/assets", h.authed(h.ListAssets))
+	mux.HandleFunc("POST /api/v1/admin/assets", h.authed(h.UploadAsset))
+	mux.HandleFunc("DELETE /api/v1/admin/assets/{id}", h.authed(h.DeleteAsset))
+
+	mux.HandleFunc("/api/v1/admin/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		middleware.WriteError(w, http.StatusNotFound, "not_found", "endpoint not found")
+	})
+}

@@ -1,0 +1,743 @@
+# Verity Integration Guide
+
+This guide covers everything between "I have a Verity site key" and "my backend
+accepts only verified requests":
+
+- [How verification works](#how-verification-works)
+- [Plain HTML / script tag](#plain-html--script-tag)
+- [React wrapper](#react-wrapper)
+- [Vue wrapper](#vue-wrapper)
+- [Svelte wrapper](#svelte-wrapper)
+- [Go SDK and middleware](#go-sdk-and-middleware)
+- [REST siteverify for any language](#rest-siteverify-for-any-language)
+- [Action and hostname checks](#action-and-hostname-checks)
+- [Replay and expiry semantics](#replay-and-expiry-semantics)
+- [Testing locally](#testing-locally)
+- [Troubleshooting](#troubleshooting)
+
+The HTTP contract (challenge endpoints, widget options, error shape, token
+formats) lives in [API.md](API.md); this document does not repeat it.
+
+## How verification works
+
+1. Your page renders the widget (`widget.js` + `Verity.render(...)`) with a
+   public site key (`pub_...`) and an `action` such as `"signup"`.
+2. The browser solves a challenge (or is passively approved) and your
+   `callback(token)` receives a short-lived token (`vfy_...`). Tokens live 120
+   seconds by default and are issued for one action.
+3. Your form sends the token to **your** backend.
+4. Your backend calls `POST {verity-origin}/api/v1/siteverify` with your secret
+   key (`vsk_...`), the token and optionally the client IP.
+5. Only if siteverify returns `success: true`, the expected `action` and the
+   expected `hostname` does your backend perform the protected action.
+
+Never put a secret key (`vsk_...`) in browser code. Never treat a token as
+verified until your backend has redeemed it.
+
+## Plain HTML / script tag
+
+```html
+<script src="https://captcha.example.com/widget.js"></script>
+<div id="captcha"></div>
+<input type="hidden" name="verity_token" id="verity_token" />
+
+<script>
+  const widget = Verity.render("#captcha", {
+    sitekey: "pub_your_sitekey",
+    action: "signup",
+    apiBase: "https://captcha.example.com",
+    callback(token) {
+      document.querySelector("#verity_token").value = token;
+      document.querySelector("#submit").disabled = false;
+    },
+    expired() {
+      document.querySelector("#verity_token").value = "";
+      document.querySelector("#submit").disabled = true;
+    },
+    error(err) {
+      console.error("Verity:", err.code, err.message);
+    }
+  });
+</script>
+```
+
+- `Verity.render(target, options)` accepts a CSS selector or an `HTMLElement`.
+- Instance methods: `widget.reset()` (clear token and restart),
+  `widget.execute()` (start verification programmatically),
+  `widget.getResponse()` (current token or `""`), `widget.destroy()`.
+- Global helpers: `Verity.reset(target)`, `Verity.destroy(target)`,
+  `Verity.getResponse(target)`.
+- All render options (`sitekey`, `action`, `theme`, `size`, `colors`, `radius`,
+  `font`, `logo`, `background`, `branding`, `locale`, `apiBase`,
+  `preferredType`, `reducedMotion`, `callback`, `expired`, `error`) are listed in
+  [API.md](API.md#widget-javascript-api).
+
+A complete static example is in [`examples/html/`](../examples/html/).
+
+## React wrapper
+
+Source files: [`integrations/react/`](../integrations/react/) —
+`VerityCaptcha.tsx` (component + `loadVerity` helper) and `types.ts`. Copy both
+into your project; the only runtime dependency is `react` (18 or 19). The
+component uses `forwardRef` + `useImperativeHandle`, touches `window`/`document`
+only in `useEffect` (SSR-safe), and shares one promise-cached script loader per
+script URL.
+
+```tsx
+import { useRef, useState } from "react";
+import { VerityCaptcha, type VerityCaptchaHandle } from "./VerityCaptcha";
+
+export default function SignupForm() {
+  const captcha = useRef<VerityCaptchaHandle>(null);
+  const [token, setToken] = useState("");
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const res = await fetch("/api/signup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Verity-Token": token },
+      body: JSON.stringify({ email: "user@example.com" }),
+    });
+    if (res.ok) {
+      captcha.current?.reset();
+      setToken("");
+    }
+  }
+
+  return (
+    <form onSubmit={submit}>
+      <VerityCaptcha
+        ref={captcha}
+        sitekey="pub_your_sitekey"
+        action="signup"
+        apiBase="https://captcha.example.com"
+        onVerify={setToken}
+        onExpired={() => setToken("")}
+        onError={(err) => console.error(err.code, err.message)}
+      />
+      <button type="submit" disabled={!token}>Create account</button>
+    </form>
+  );
+}
+```
+
+### Props
+
+| Prop | Type | Default | Notes |
+|---|---|---|---|
+| `sitekey` | `string` (required) | — | Public site key |
+| `action` | `string` | widget default | Passed to the challenge; verify the same value server-side |
+| `theme` | `string` | `"auto"` | `auto \| light \| dark` |
+| `size` | `string` | `"normal"` | `compact \| normal \| expanded` |
+| `colors` | `Record<string, string>` | — | `primary`, `background`, `text`, `border`, `muted`, `success`, `error` |
+| `radius` | `number \| string` | — | Corner radius |
+| `font` | `string` | — | Font family override |
+| `logo` | `string` | — | Logo image URL |
+| `background` | `string` | — | Background image URL or CSS value |
+| `branding` | `boolean` | `true` | Show Verity branding |
+| `locale` | `string` | `"auto"` | `auto \| en \| hi \| es \| fr \| de \| pt` |
+| `apiBase` | `string` | widget default | Verity server origin |
+| `preferredType` | `string` | — | e.g. `"audio"` |
+| `reducedMotion` | `boolean` | — | Reduce animations |
+| `scriptSrc` | `string` | `` `${(apiBase \|\| "https://captcha.example.com").replace(/\/+$/, "")}/widget.js` `` | Widget script URL |
+| `className` | `string` | — | Class on the container `<div>` |
+| `style` | `React.CSSProperties` | — | Inline style on the container `<div>` |
+| `onVerify` | `(token: string) => void` | — | Fresh token issued |
+| `onExpired` | `() => void` | — | Current token expired in the browser |
+| `onError` | `(err: { code: string; message: string }) => void` | — | Widget errors; `code: "script_load_failed"` if `widget.js` cannot load |
+| `onReady` | `(instance: VerityWidgetInstance) => void` | — | Called with the widget instance after render |
+
+### Ref methods
+
+| Method | Description |
+|---|---|
+| `reset()` | Clear the current token and restart the widget |
+| `execute()` | Start verification programmatically |
+| `getResponse()` | Current token, or `""` |
+
+Changing `sitekey`, `action`, or any visual option destroys and re-renders the
+widget. Callbacks are stored in refs, so changing them does not re-render.
+`loadVerity(scriptSrc)` is exported from `VerityCaptcha.tsx` and returns
+`Promise<VerityGlobal>`; the loader reuses an existing `<script>` tag for the
+same URL and deletes its cache entry on failure so a later mount can retry.
+
+## Vue wrapper
+
+Source files: [`integrations/vue/`](../integrations/vue/) —
+`VerityCaptcha.vue` (`<script setup lang="ts">`) and `verity.ts` (types +
+`loadVerity`). The only runtime dependency is `vue` (3.x).
+
+```vue
+<script setup lang="ts">
+import { ref } from "vue";
+import VerityCaptcha from "./VerityCaptcha.vue";
+
+const captcha = ref<InstanceType<typeof VerityCaptcha> | null>(null);
+const token = ref("");
+
+async function submit() {
+  const res = await fetch("/api/signup", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Verity-Token": token.value },
+    body: JSON.stringify({ email: "user@example.com" }),
+  });
+  if (res.ok) {
+    captcha.value?.reset();
+    token.value = "";
+  }
+}
+</script>
+
+<template>
+  <form @submit.prevent="submit">
+    <VerityCaptcha
+      ref="captcha"
+      sitekey="pub_your_sitekey"
+      action="signup"
+      api-base="https://captcha.example.com"
+      @verify="(t) => (token = t)"
+      @expired="token = ''"
+      @error="(err) => console.error(err.code, err.message)"
+    />
+    <button type="submit" :disabled="!token">Create account</button>
+  </form>
+</template>
+```
+
+### Props
+
+Same names as the React props (without `style`, which falls through to the root
+`<div>` along with any other non-prop attribute):
+
+`sitekey` (required), `action`, `theme`, `size`, `colors`, `radius`, `font`,
+`logo`, `background`, `branding`, `locale`, `apiBase`, `preferredType`,
+`reducedMotion`, `scriptSrc`, `className`. In templates use kebab-case
+(`api-base`, `script-src`, `preferred-type`, `reduced-motion`).
+
+### Events
+
+| Event | Payload | Notes |
+|---|---|---|
+| `verify` | `token: string` | Fresh token issued |
+| `expired` | — | Current token expired in the browser |
+| `error` | `{ code: string; message: string }` | Widget errors; `code: "script_load_failed"` if `widget.js` cannot load |
+
+### Exposed methods
+
+Accessible via a template ref: `reset()`, `execute()`, `getResponse()`.
+Changing `sitekey`, `action`, or visual props destroys and re-renders the
+widget; the widget is created in `onMounted` and destroyed in
+`onBeforeUnmount`, so the component is SSR-safe.
+
+## Svelte wrapper
+
+Source files: [`integrations/svelte/`](../integrations/svelte/) —
+`VerityCaptcha.svelte` (classic syntax: `export let`, `$:`, `onMount`/`onDestroy`)
+and `verity.ts` (types + `loadVerity`). It works in Svelte 4 and in Svelte 5's
+legacy mode (Svelte 5 prints a legacy-mode deprecation warning at compile time,
+which is expected). No runtime dependency besides `svelte`.
+
+```svelte
+<script lang="ts">
+  import VerityCaptcha from "./VerityCaptcha.svelte";
+
+  let captcha: VerityCaptcha;
+  let token = "";
+
+  async function submit() {
+    const res = await fetch("/api/signup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Verity-Token": token },
+      body: JSON.stringify({ email: "user@example.com" }),
+    });
+    if (res.ok) {
+      captcha.reset();
+      token = "";
+    }
+  }
+</script>
+
+<form on:submit|preventDefault={submit}>
+  <VerityCaptcha
+    bind:this={captcha}
+    sitekey="pub_your_sitekey"
+    action="signup"
+    apiBase="https://captcha.example.com"
+    onVerify={(t) => (token = t)}
+    onExpired={() => (token = "")}
+    onError={(err) => console.error(err.code, err.message)}
+  />
+  <button type="submit" disabled={!token}>Create account</button>
+</form>
+```
+
+### Props
+
+`sitekey` (required), `action`, `theme`, `size`, `colors`, `radius`, `font`,
+`logo`, `background`, `branding`, `locale`, `apiBase`, `preferredType`,
+`reducedMotion`, `scriptSrc`, `class` (container class), plus callbacks:
+
+- `onVerify(token: string)`
+- `onExpired()`
+- `onError(err: { code: string; message: string })` — also called with
+  `code: "script_load_failed"` when `widget.js` cannot load.
+
+### Methods
+
+Exported and reachable with `bind:this`: `reset()`, `execute()`,
+`getResponse()`. A reactive statement re-renders the widget when `sitekey`,
+`action`, visual props, or the resolved script URL change after mount;
+callbacks are read when events fire, so changing them does not re-render.
+`onMount`/`onDestroy` contain all DOM access, so importing during SSR is safe.
+
+## Go SDK and middleware
+
+Package: `github.com/vaproh/verity/sdk/go/verity` (in this repository under
+`sdk/go/verity`, standard library only). The root module includes it, so inside
+this repo `go test ./sdk/...` works directly. From another module:
+
+```
+require github.com/vaproh/verity v0.0.0
+replace github.com/vaproh/verity => /path/to/verity
+```
+
+### Config
+
+```go
+type Config struct {
+    SecretKey   string        // required: vsk_...
+    Action      string        // expected action for Middleware; empty = any action
+    ServerURL   string        // required: base URL of the Verity server (http/https, trailing slash trimmed)
+    Timeout     time.Duration // default 5s; applies when the request context has no earlier deadline
+    HTTPClient  *http.Client  // optional; defaults to &http.Client{}
+    TokenSource func(*http.Request) string // optional custom token extraction; tried first
+    TokenField  string        // form/query field name; default "verity_token"
+    RemoteIP    func(*http.Request) string // optional; default parses host from r.RemoteAddr
+    OnError     func(http.ResponseWriter, *http.Request, *Error) bool // optional custom error response; return true if handled
+}
+```
+
+`NewClient(cfg)` validates that `SecretKey` is non-empty and `ServerURL` is an
+absolute `http(s)` URL with a host, trims trailing slashes from `ServerURL`, and
+defaults `Timeout` to 5 seconds. On invalid configuration it returns
+`*Error{Code: "invalid_config"}`.
+
+### Client
+
+```go
+c, err := verity.NewClient(verity.Config{
+    SecretKey: os.Getenv("VERITY_SECRET_KEY"),
+    ServerURL: "https://captcha.example.com",
+    Timeout:   5 * time.Second,
+})
+resp, err := c.SiteVerify(ctx, token, remoteIP)
+```
+
+`SiteVerify(ctx, token, remoteIP)` sends
+
+```http
+POST {ServerURL}/api/v1/siteverify
+Content-Type: application/json
+Accept: application/json
+
+{"secret":"vsk_...","response":"vfy_...","remoteip":"203.0.113.10"}
+```
+
+`remoteip` is omitted when empty. It returns a `*SiteVerifyResponse`:
+
+```go
+type SiteVerifyResponse struct {
+    Success       bool      `json:"success"`
+    SiteKey       string    `json:"sitekey"`
+    Action        string    `json:"action"`
+    Hostname      string    `json:"hostname"`
+    ChallengeTS   time.Time `json:"challenge_ts"`
+    ChallengeType string    `json:"challenge_type"`
+    ErrorCodes    []string  `json:"error-codes"`
+}
+```
+
+Behaviour:
+
+- `success: true` → `(resp, nil)`.
+- `success: false` → `(resp, *Error)` — the parsed response is still returned
+  alongside the typed error, with `ErrorCodes` copied to `Error.ErrorCodes`.
+- HTTP 429 → `*Error{Code: "rate_limited"}`.
+- HTTP 5xx or any transport failure, including context timeout/cancellation →
+  `*Error{Code: "server_unreachable"}`.
+- Other non-2xx with `{"error":{"code","message"}}` → `*Error` with the server's
+  `code`/`message`; without a parseable error body → `invalid_server_response`.
+- HTTP 2xx with malformed JSON → `*Error{Code: "invalid_server_response"}`.
+
+### Error type and codes
+
+```go
+type Error struct {
+    Code       string
+    Message    string
+    StatusCode int      // HTTP status from Verity, 200 for success:false, 0 for transport errors
+    ErrorCodes []string // raw siteverify error-codes
+}
+```
+
+`*Error` implements `Error() string` and `Unwrap() error`; use `errors.Is` with
+the exported sentinels and `errors.As` to inspect `Code`/`Message`.
+
+| SDK / middleware code | Sentinel (`errors.Is`) | Cause | Middleware HTTP status |
+|---|---|---|---|
+| `missing_token` | `ErrMissingToken` | No token on the request, or siteverify `missing-input-response` | 403 |
+| `invalid_token` | `ErrInvalidToken` | siteverify `invalid-input-response` | 403 |
+| `token_expired_or_used` | `ErrTokenExpiredOrUsed` | siteverify `timeout-or-duplicate` (expired, already redeemed, or unknown) | 403 |
+| `action_mismatch` | `ErrActionMismatch` | `Config.Action` is set and differs from `resp.Action` | 403 |
+| `invalid_secret` | `ErrInvalidSecret` | siteverify `missing-input-secret` / `invalid-input-secret` | 502 |
+| `verification_failed` | `ErrVerificationFailed` | `success:false` with any other or missing `error-codes` | 403 |
+| `rate_limited` | `ErrRateLimited` | HTTP 429 from siteverify | 429 |
+| `server_unreachable` | `ErrServerUnreachable` | Transport error, context timeout/cancel, HTTP 5xx | 502 |
+| `invalid_server_response` | — | Malformed 2xx JSON, or unexpected non-JSON non-429/5xx HTTP response | 502 |
+| `invalid_config` | — | `NewClient` validation failed (missing secret/server URL, non-absolute URL) | 500 |
+| other server code | — | Non-2xx JSON error envelope with another `code` (e.g. `invalid_request`) | 502 |
+
+`invalid_server_response` and `invalid_config` have no sentinel; check
+`err.(*verity.Error).Code`. The `Code*` constants (`verity.CodeMissingToken`, …)
+are exported for comparisons.
+
+### Token sources
+
+`TokenFromRequest(r, cfg)` extracts the token in this order:
+
+1. `cfg.TokenSource(r)` if set (an empty result falls through).
+2. `X-Verity-Token` header.
+3. `Authorization: Bearer <token>` (scheme matched case-insensitively; any
+   bearer value is accepted, trimmed).
+4. Form or query field `cfg.TokenField` (default `verity_token`), via
+   `r.FormValue` — this covers query strings, `application/x-www-form-urlencoded`
+   bodies and `multipart/form-data`.
+
+Whitespace is trimmed and `""` is returned when nothing is found. Request bodies
+are **not** parsed when the request `Content-Type` is JSON (`application/json`
+or `*+json`), so a downstream handler can still read the JSON body; put the
+token in a header for JSON APIs. Form/query parsing is skipped when
+`r.ContentLength > 1 MiB` (1<<20 bytes). The raw token is never logged.
+
+### Middleware
+
+```go
+cfg := verity.Config{
+    SecretKey: "vsk_...",
+    Action:    "signup",
+    ServerURL: "https://captcha.example.com",
+}
+mux.Handle("/signup", verity.Middleware(cfg, http.HandlerFunc(signupHandler)))
+```
+
+`Middleware(cfg, next)`:
+
+1. Builds the client at wrap time. If `cfg` is invalid, it returns a handler
+   that always responds `500` with `{"error":{"code":"invalid_config","message":"..."}}`
+   and never calls `next`. (`ServerURL` is required; there is no implicit default.)
+2. Extracts the token with `TokenFromRequest`. If empty, fails with `403`
+   `{"error":{"code":"missing_token","message":"missing verification token"}}`
+   without calling Verity or `next`.
+3. Calls `SiteVerify(r.Context(), token, RemoteIP(r, cfg))`.
+4. On error, writes the JSON error with the status from the table above.
+5. On success, if `cfg.Action != ""` and `resp.Action != cfg.Action`, fails with
+   `403` `action_mismatch`. With an empty `Action`, any action is accepted.
+6. Only if all checks pass, calls `next.ServeHTTP(w, r)` with the request
+   untouched (body included for JSON requests).
+
+Error responses are JSON `{"error":{"code":"...","message":"..."}}` with
+`Content-Type: application/json` and `Cache-Control: no-store`, and never
+include the token. If `cfg.OnError` is set it runs first with the `*Error`; if
+it returns `true` (meaning it wrote the response) the default response is
+skipped. `verity.WriteJSONError(w, status, code, message)` writes the default
+shape if you want to reuse it. Successful responses and headers from `next`
+are passed through unchanged.
+
+Custom error handling:
+
+```go
+cfg.OnError = func(w http.ResponseWriter, r *http.Request, e *verity.Error) bool {
+    status := http.StatusForbidden
+    switch e.Code {
+    case verity.CodeRateLimited:
+        status = http.StatusTooManyRequests
+    case verity.CodeMissingToken, verity.CodeInvalidToken, verity.CodeTokenExpiredOrUsed,
+        verity.CodeActionMismatch, verity.CodeVerificationFailed:
+        status = http.StatusForbidden
+    default:
+        status = http.StatusBadGateway
+    }
+    if status == http.StatusTooManyRequests {
+        w.Header().Set("Retry-After", "30")
+    }
+    verity.WriteJSONError(w, status, e.Code, e.Message) // or write your own body
+    return true
+}
+```
+
+Returning `false` (or leaving `OnError` nil) makes the middleware write the
+default JSON error.
+
+Custom token source and client IP:
+
+```go
+cfg := verity.Config{
+    SecretKey:   os.Getenv("VERITY_SECRET_KEY"),
+    ServerURL:   os.Getenv("VERITY_BASE_URL"),
+    Action:      "signup",
+    TokenSource: func(r *http.Request) string { return r.Header.Get("X-Captcha") },
+    RemoteIP: func(r *http.Request) string {
+        // Only trust this header if your reverse proxy overwrites it.
+        return r.Header.Get("X-Real-IP")
+    },
+}
+```
+
+`RemoteIP(r, cfg)` returns `cfg.RemoteIP(r)` when set; otherwise it returns the
+host part of `r.RemoteAddr` (IPv6 brackets stripped). `X-Forwarded-For` is
+**not** trusted by default.
+
+### Reverse proxy note
+
+Behind a reverse proxy or load balancer, `r.RemoteAddr` is the proxy's address,
+not the end user's, so `remoteip` sent to siteverify is the proxy IP unless you
+supply `Config.RemoteIP`. Read the client IP only from a header your own proxy
+sets or overwrites (for example `X-Real-IP`, or the right-most untrusted hop of
+`X-Forwarded-For` when your proxy appends). Never trust a header that clients
+can set directly. `remoteip` is advisory information passed to siteverify; token
+redemption security does not depend on it, so a wrong value will not accept an
+otherwise invalid token.
+
+### Direct SDK use (custom flows)
+
+When you need the response fields or non-HTTP flows (for example a JSON API
+whose client sends the token inside a JSON field):
+
+```go
+token := body.Token // extracted by your own handler
+resp, err := client.SiteVerify(r.Context(), token, remoteIP)
+if err != nil {
+    var verr *verity.Error
+    errors.As(err, &verr)
+    switch {
+    case errors.Is(err, verity.ErrTokenExpiredOrUsed), errors.Is(err, verity.ErrInvalidToken), errors.Is(err, verity.ErrMissingToken):
+        // reject the request (403)
+    default:
+        // 502 / 429 depending on verr.Code
+    }
+    return
+}
+if resp.Action != "signup" || resp.Hostname != "app.example.com" {
+    // reject as mismatched
+}
+```
+
+## REST siteverify for any language
+
+Endpoint: `POST {verity-origin}/api/v1/siteverify`. Body as JSON or
+`application/x-www-form-urlencoded`:
+
+| Field | Required | Meaning |
+|---|---|---|
+| `secret` | yes | Site secret key `vsk_...` |
+| `response` | yes | Verification token `vfy_...` |
+| `remoteip` | no | End user IP address |
+
+Failure semantics follow reCAPTCHA: most failures are **HTTP 200** with
+`"success": false` and an `error-codes` array. Only throttling returns `429`
+with the standard `{"error":{"code","message"}}` envelope.
+
+### curl
+
+```bash
+# Success
+curl -sS -X POST https://captcha.example.com/api/v1/siteverify \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json" \
+  -d '{"secret":"vsk_your_secret","response":"vfy_token_from_browser","remoteip":"203.0.113.10"}'
+# -> {"success":true,"sitekey":"pub_...","action":"signup","hostname":"app.example.com","challenge_ts":"2026-01-01T00:00:00Z","challenge_type":"image","error-codes":[]}
+
+# Failure: replayed, expired or unknown token (HTTP 200)
+# -> {"success":false,"error-codes":["timeout-or-duplicate"]}
+
+# Failure: wrong secret (HTTP 200)
+# -> {"success":false,"error-codes":["invalid-input-secret"]}
+
+# Failure: rate limited (HTTP 429)
+# -> {"error":{"code":"rate_limited","message":"..."}}
+
+# Form-encoded requests also work
+curl -sS -X POST https://captcha.example.com/api/v1/siteverify \
+  -d "secret=vsk_your_secret&response=vfy_token_from_browser&remoteip=203.0.113.10"
+```
+
+### Node.js (fetch, Node 18+)
+
+```js
+async function siteverify({ baseUrl, secret, token, remoteip, expectedAction, expectedHostname }) {
+  const res = await fetch(`${baseUrl}/api/v1/siteverify`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ secret, response: token, remoteip }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 429 || data?.error?.code === "rate_limited") {
+    return { ok: false, status: 429, code: "rate_limited", message: data?.error?.message ?? "rate limited" };
+  }
+  if (!res.ok) {
+    return { ok: false, status: 502, code: data?.error?.code ?? "invalid_server_response", message: data?.error?.message ?? `HTTP ${res.status}` };
+  }
+  if (!data.success) {
+    const raw = data["error-codes"]?.[0] ?? "";
+    const code =
+      raw === "missing-input-response" ? "missing_token" :
+      raw === "invalid-input-response" ? "invalid_token" :
+      raw === "timeout-or-duplicate" ? "token_expired_or_used" :
+      raw === "missing-input-secret" || raw === "invalid-input-secret" ? "invalid_secret" :
+      "verification_failed";
+    return { ok: false, status: code === "invalid_secret" ? 502 : 403, code, raw, data };
+  }
+  if (expectedAction && data.action !== expectedAction) {
+    return { ok: false, status: 403, code: "action_mismatch", data };
+  }
+  if (expectedHostname && data.hostname !== expectedHostname) {
+    return { ok: false, status: 403, code: "hostname_mismatch", data };
+  }
+  return { ok: true, data };
+}
+```
+
+### Python (requests)
+
+```python
+import requests
+
+BASE_URL = "https://captcha.example.com"
+SECRET = "vsk_your_secret"
+
+def siteverify(token: str, remoteip: str | None = None, expected_action: str = "signup", expected_hostname: str | None = "app.example.com"):
+    payload = {"secret": SECRET, "response": token}
+    if remoteip:
+        payload["remoteip"] = remoteip
+    try:
+        r = requests.post(f"{BASE_URL}/api/v1/siteverify", json=payload, headers={"Accept": "application/json"}, timeout=5)
+    except requests.RequestException as exc:
+        return False, "server_unreachable", str(exc)
+
+    data = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+    if r.status_code == 429:
+        return False, "rate_limited", data.get("error", {}).get("message", "rate limited")
+    if r.status_code >= 500:
+        return False, "server_unreachable", f"HTTP {r.status_code}"
+    if r.status_code != 200:
+        return False, data.get("error", {}).get("code", "invalid_server_response"), data.get("error", {}).get("message", f"HTTP {r.status_code}")
+    if not data.get("success"):
+        raw = (data.get("error-codes") or [""])[0]
+        code = {
+            "missing-input-response": "missing_token",
+            "invalid-input-response": "invalid_token",
+            "timeout-or-duplicate": "token_expired_or_used",
+            "missing-input-secret": "invalid_secret",
+            "invalid-input-secret": "invalid_secret",
+        }.get(raw, "verification_failed")
+        return False, code, raw
+    if expected_action and data.get("action") != expected_action:
+        return False, "action_mismatch", data.get("action", "")
+    if expected_hostname and data.get("hostname") != expected_hostname:
+        return False, "hostname_mismatch", data.get("hostname", "")
+    return True, "ok", data
+```
+
+## Action and hostname checks
+
+- **Action**: the widget passes `action` (default `"default"` when omitted) when
+  it requests a challenge, and the token is bound to that action. Siteverify
+  returns it in `resp.action`. Always compare it against the action your
+  endpoint expects: `"signup"` tokens must not be accepted by `"password_reset"`.
+  The Go middleware does this automatically when `Config.Action` is non-empty;
+  with a direct `Client.SiteVerify` or raw REST call, compare `action` yourself
+  (as in the Node and Python examples above). Set `Config.Action = ""` only when
+  one endpoint legitimately accepts tokens for any action.
+- **Hostname**: `resp.hostname` is the page hostname the token was issued for
+  (derived from the `Origin` header or the widget's reported hostname). Compare
+  it to your expected hostname(s) if your backend is reachable from several
+  origins. A token is also bound to the site key: a token issued for site A is
+  rejected when redeemed with site B's secret.
+- **Site key**: `resp.sitekey` echoes the public key that issued the token; it is
+  informational (the secret already selects the site).
+
+## Replay and expiry semantics
+
+- **Single use**: tokens are consumed atomically by siteverify. If several
+  requests redeem the same token concurrently, only one gets `success: true`;
+  the rest get `timeout-or-duplicate` (`token_expired_or_used`, HTTP 403 from
+  the middleware). This is how replay is rejected — there is no need to track
+  token IDs yourself, though you may additionally de-duplicate for idempotency.
+- **Expiry**: tokens live 120 seconds by default (`expires_in` on the verify
+  response). An expired or unknown token returns the same
+  `timeout-or-duplicate` code, deliberately indistinguishable from a replay.
+  The widget fires `expired()` when its local countdown runs out; clear your
+  stored token and prompt the user to verify again.
+- **On rejection**: never call `next` or perform the protected action; reset the
+  widget (`reset()`) so the user can obtain a fresh token, and do not retry
+  siteverify with the same token.
+- **Delivery**: redeem the token in the same request that performs the
+  protected action, or redeem it before granting anything; once redeemed it
+  cannot be used again.
+
+## Testing locally
+
+1. Run Verity in development mode (default `http://localhost:8080`; see
+   [DEVELOPMENT.md](DEVELOPMENT.md)):
+   ```bash
+   VERITY_ENV=development VERITY_ADMIN_PASSWORD=dev-password ./bin/verity --config verity.yaml
+   ```
+2. Open `http://localhost:8080/admin/`, create a site, and copy the public
+   (`pub_...`) and secret (`vsk_...`) keys. The secret is shown once.
+3. Point an example at it, e.g. for the Vite apps:
+   ```bash
+   VITE_VERITY_BASE_URL=http://localhost:8080 VITE_VERITY_SITEKEY=pub_... npm run dev
+   ```
+   The Go example uses `VERITY_BASE_URL`, `VERITY_SITEKEY`, `VERITY_SECRET_KEY`.
+4. The browser must be able to reach `VERITY_BASE_URL` (widget script,
+   `POST /api/v1/challenges`, verify) and so must your backend (siteverify).
+
+**Origins and CORS.** The widget sends the browser `Origin` header when it
+creates a challenge. A site's `origins` list (site config `origins`) permits
+those origins; an empty list allows any origin for that public site key. If you
+set it, add every origin that embeds the widget — including dev servers such as
+`http://localhost:5173` (Vite default) and `http://localhost:5500` (static
+server) — otherwise challenge creation fails with `403 origin_not_allowed` and
+the widget reports it through `error(err)`. `hostnames` adds extra hostnames to
+accept when `Origin` is absent. Server-to-server `siteverify` calls send no
+`Origin` and are unaffected by `origins`. Use HTTPS origins in production; keep
+`base_url` and `VERITY_BASE_URL` as the scheme/host the browser uses.
+
+**Local HTTP.** Development mode allows plain HTTP on localhost; production
+requires `https://` for `base_url`. If the page is on `http://localhost:5173`
+and Verity on `http://localhost:8080`, that is cross-origin: make sure the
+Verity server is reachable and the site's `origins` includes the page origin.
+
+## Troubleshooting
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| Middleware returns `500 invalid_config` | `SecretKey` or `ServerURL` empty, or `ServerURL` is not an absolute `http(s)` URL | Set `vsk_...` and the full origin, e.g. `http://localhost:8080` or `https://captcha.example.com` |
+| `403 missing_token` on a JSON API | Token was placed in the JSON body; JSON bodies are not parsed for tokens | Send `X-Verity-Token`, `Authorization: Bearer ...`, or a query/form field; or extract it yourself and call `client.SiteVerify` |
+| `403 missing_token` with a form | Field name differs from `verity_token` | Rename the field or set `Config.TokenField` / `Config.TokenSource` |
+| `403 invalid_token` | Token malformed, truncated, or from a different site's key | Use the `pub_`/`vsk_` pair of the same site; don't modify the token |
+| `403 token_expired_or_used` | Token older than ~120 s, already redeemed, or a page reload/resubmit reused it | Call `reset()` and have the user verify again; redeem exactly once |
+| `403 action_mismatch` | Widget `action` differs from `Config.Action` | Pass the same `action` to `Verity.render` / the wrapper prop as the server config |
+| `429 rate_limited` | Too many siteverify calls (server per-minute limit) or the record was rate-limited | Back off and retry; check server rate limits and that you aren't redeeming in a loop |
+| `502 server_unreachable` | `ServerURL` wrong/unreachable from your backend, DNS/TLS/proxy issue, timeout, or Verity returned 5xx | Check `curl {ServerURL}/api/v1/health` from the backend host; raise `Timeout` only if needed |
+| `502 invalid_server_response` | `ServerURL` points at another service, a proxy error page, or an HTML login page instead of Verity | Point `ServerURL` at the Verity origin; siteverify lives at `/api/v1/siteverify` |
+| `502 invalid_secret` | Wrong, revoked, or rotated `vsk_` key | Copy the active secret key (or rotate and redeploy) |
+| `502` with a code like `invalid_request` | Unexpected non-2xx response with Verity's error envelope | Inspect `Error.StatusCode`/`Message`; usually a misconfigured URL or proxy |
+| Widget never appears; `onError` gets `script_load_failed` | Wrong `apiBase`/`scriptSrc`, server down, or CSP blocks the script | Check the browser network tab; allow the Verity origin in `script-src` and `connect-src` |
+| Widget `error` with `origin_not_allowed` | Page origin not in the site's `origins` | Add the exact scheme+host+port to the site's `origins` config |
+| Widget network/CORS errors in dev | Page and Verity on different localhost ports without an allowed origin | Add the dev origin to `origins` (or leave `origins` empty for testing) |
+| React/Vue/Svelte example fails to resolve `react`/`vue`/`svelte` from `../../integrations/...` | Bare imports in files outside the project root resolve from their own directory | Copy the wrapper into your source tree, or replicate the example's `resolveWrapperDeps` Vite plugin |
+| Svelte build prints `legacy_mode_deprecated` warnings | Wrapper uses classic syntax for Svelte 3/4/5 compatibility | Expected; the build succeeds |
+| React StrictMode renders the widget twice | Dev-only double effect mount/unmount | Harmless; the cleanup destroys the first instance |
+| `remoteip` logged as a proxy address (e.g. `172.17.0.1`) | Request arrived through a reverse proxy | Set `Config.RemoteIP` to read the client IP header your proxy sets |
+| Tokens verify in curl but fail from the browser flow | Token already expired (slow manual test) or already redeemed once | Complete the flow promptly; tokens are single-use and short-lived |

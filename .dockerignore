@@ -1,0 +1,14 @@
+.git
+.github
+bin
+data
+node_modules
+**/node_modules
+examples/*/node_modules
+examples/*/dist
+web/dashboard/test-results
+web/widget/test-results
+*.db
+*.log
+.env
+verity.yaml

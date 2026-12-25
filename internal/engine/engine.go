@@ -1,0 +1,991 @@
+// Package engine is the Verity orchestrator. It owns the challenge lifecycle,
+// risk evaluation, adaptive provider selection, attempt limits and token
+// issuance. It depends only on storage, providers, risk and token contracts —
+// never on HTTP handlers, HTML or SQL.
+package engine
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math/big"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/vaproh/verity/internal/config"
+	"github.com/vaproh/verity/internal/domain"
+	"github.com/vaproh/verity/internal/providers"
+	"github.com/vaproh/verity/internal/ratelimit"
+	"github.com/vaproh/verity/internal/risk/collectors/network"
+	riskengine "github.com/vaproh/verity/internal/risk/engine"
+	"github.com/vaproh/verity/internal/risk/policies"
+	"github.com/vaproh/verity/internal/storage"
+	"github.com/vaproh/verity/internal/token"
+)
+
+const (
+	// ChallengeTTL is how long a client has to solve an issued challenge.
+	ChallengeTTL = 120 * time.Second
+	// fastCompletion is the minimum plausible human solving time for an
+	// interactive challenge; faster successful solves are flagged.
+	fastCompletion   = 350 * time.Millisecond
+	maxPoWDifficulty = 24
+	maxAttSignedInt  = 10
+)
+
+var (
+	actionRe   = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,64}$`)
+	hostnameRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$`)
+)
+
+// Engine is the orchestrator. It is safe for concurrent use.
+type Engine struct {
+	cfg          *config.Config
+	store        storage.Store
+	registry     *providers.Registry
+	limiter      *ratelimit.Limiter
+	counter      *ratelimit.WindowCounter
+	network      *network.Set
+	secret       []byte
+	baseURL      string
+	log          *slog.Logger
+	now          func() time.Time
+	sessionTTL   time.Duration
+	tokenTTL     time.Duration
+	challengeTTL time.Duration
+}
+
+// New builds an engine and loads or creates the per-installation secret used
+// for privacy-preserving IP hashing.
+func New(ctx context.Context, cfg *config.Config, store storage.Store, registry *providers.Registry, netSet *network.Set, logger *slog.Logger) (*Engine, error) {
+	if cfg == nil || store == nil || registry == nil {
+		return nil, errors.New("engine: config, store and registry are required")
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+	secret, err := loadServerSecret(ctx, store)
+	if err != nil {
+		return nil, fmt.Errorf("engine: server secret: %w", err)
+	}
+	return &Engine{
+		cfg:          cfg,
+		store:        store,
+		registry:     registry,
+		limiter:      ratelimit.NewLimiter(),
+		counter:      ratelimit.NewWindowCounter(),
+		network:      netSet,
+		secret:       secret,
+		baseURL:      cfg.BaseURL,
+		log:          logger,
+		now:          time.Now,
+		sessionTTL:   time.Duration(cfg.Sessions.ExpirationSeconds) * time.Second,
+		tokenTTL:     time.Duration(cfg.Tokens.ExpirationSeconds) * time.Second,
+		challengeTTL: ChallengeTTL,
+	}, nil
+}
+
+func loadServerSecret(ctx context.Context, store storage.Store) ([]byte, error) {
+	v, err := store.GetMeta(ctx, "server_secret")
+	if err == nil {
+		b, decErr := base64.RawStdEncoding.DecodeString(v)
+		if decErr != nil || len(b) < 16 {
+			return nil, errors.New("stored server secret is invalid")
+		}
+		return b, nil
+	}
+	if !errors.Is(err, storage.ErrNotFound) {
+		return nil, err
+	}
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return nil, err
+	}
+	if err := store.SetMeta(ctx, "server_secret", base64.RawStdEncoding.EncodeToString(b)); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+// HashIP returns the keyed hash used to correlate requests without storing IPs.
+func (e *Engine) HashIP(ip string) string {
+	if ip == "" {
+		return ""
+	}
+	return token.HMAC(e.secret, "ip:"+ip)
+}
+
+// HTTPMeta is the server-observed request context passed by HTTP handlers.
+type HTTPMeta struct {
+	UserAgent     string
+	Header        http.Header
+	IP            string
+	Host          string
+	Scheme        string
+	Origin        string
+	CookieSession string
+}
+
+// CreateRequest is the input to CreateChallenge.
+type CreateRequest struct {
+	SiteKey       string
+	Action        string
+	Hostname      string
+	PreferredType string
+	Browser       domain.BrowserReport
+	SessionToken  string
+	HTTP          HTTPMeta
+}
+
+// CreateResponse is the result of CreateChallenge. Token is set when the
+// policy chose passive approval; Challenge is set when interaction is needed.
+type CreateResponse struct {
+	Status       string // "challenge" or "verified"
+	SessionToken string
+	Challenge    *domain.PublicChallenge
+	Token        string
+	ExpiresAt    time.Time
+	Report       domain.RiskReport
+}
+
+// VerifyRequest is the input to VerifyChallenge.
+type VerifyRequest struct {
+	ChallengeID  string
+	SessionToken string
+	Answer       json.RawMessage
+	IP           string
+}
+
+// VerifyResponse is the outcome of a verification attempt.
+type VerifyResponse struct {
+	Status        string // "verified" or "failed"
+	Token         string
+	ExpiresAt     time.Time
+	AttemptsLeft  int
+	ChallengeType string
+}
+
+// SiteVerifyRequest is the input to SiteVerify.
+type SiteVerifyRequest struct {
+	Secret   string
+	Response string
+	RemoteIP string
+	SiteHost string
+}
+
+// SiteVerifyResult is the reCAPTCHA-style redemption response.
+type SiteVerifyResult struct {
+	Success       bool      `json:"success"`
+	SiteKey       string    `json:"sitekey,omitempty"`
+	Action        string    `json:"action,omitempty"`
+	Hostname      string    `json:"hostname,omitempty"`
+	ChallengeTS   time.Time `json:"challenge_ts,omitempty"`
+	ChallengeType string    `json:"challenge_type,omitempty"`
+	ErrorCodes    []string  `json:"error-codes"`
+}
+
+func failSiteVerify(code string) *SiteVerifyResult {
+	return &SiteVerifyResult{Success: false, ErrorCodes: []string{code}}
+}
+
+func (e *Engine) audit(ctx context.Context, siteID, actor, event, level, message string, data any) {
+	raw := json.RawMessage("{}")
+	if data != nil {
+		if b, err := json.Marshal(data); err == nil {
+			raw = b
+		}
+	}
+	entry := &domain.AuditLog{
+		TS: e.now(), SiteID: siteID, Actor: actor, Event: event,
+		Level: level, Message: message, Data: raw,
+	}
+	if err := e.store.InsertAudit(ctx, entry); err != nil {
+		e.log.Warn("audit insert failed", "event", event, "error", err)
+	}
+}
+
+func (e *Engine) event(ctx context.Context, scope, bucketKey, siteID, detail string) {
+	_ = e.store.InsertRateLimitEvent(ctx, &domain.RateLimitEvent{
+		TS: e.now(), Scope: scope, BucketKey: bucketKey, SiteID: siteID, Detail: detail,
+	})
+}
+
+func sanitizeAction(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "default", true
+	}
+	if !actionRe.MatchString(s) {
+		return "", false
+	}
+	return s, true
+}
+
+func normalizeHostname(s string) string {
+	s = strings.TrimSpace(strings.ToLower(s))
+	if s == "" {
+		return ""
+	}
+	if strings.Contains(s, "://") {
+		if u, err := url.Parse(s); err == nil {
+			s = u.Hostname()
+		}
+	}
+	if h, _, err := net.SplitHostPort(s); err == nil {
+		s = h
+	}
+	s = strings.TrimSuffix(s, ".")
+	if len(s) > 253 || !hostnameRe.MatchString(s) {
+		return ""
+	}
+	return s
+}
+
+func normalizeOrigin(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return ""
+	}
+	scheme := strings.ToLower(u.Scheme)
+	host := strings.ToLower(u.Hostname())
+	port := u.Port()
+	if (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
+		port = ""
+	}
+	if port != "" {
+		return scheme + "://" + net.JoinHostPort(host, port)
+	}
+	return scheme + "://" + host
+}
+
+func containsFold(list []string, v string) bool {
+	for _, s := range list {
+		if strings.EqualFold(s, v) {
+			return true
+		}
+	}
+	return false
+}
+
+// CreateChallenge is the orchestrator entry point for POST /challenges.
+func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*CreateResponse, error) {
+	now := e.now().UTC()
+	if strings.TrimSpace(req.SiteKey) == "" {
+		return nil, errf(http.StatusBadRequest, CodeInvalidRequest, "field 'sitekey' is required")
+	}
+	action, ok := sanitizeAction(req.Action)
+	if !ok {
+		return nil, errf(http.StatusBadRequest, CodeInvalidRequest, "invalid action")
+	}
+	ipHash := e.HashIP(req.HTTP.IP)
+
+	// 1. Validate site configuration.
+	site, cfg, err := e.store.FindSiteByPublicKey(ctx, req.SiteKey)
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			return nil, errf(http.StatusBadRequest, CodeInvalidSiteKey, "unknown sitekey")
+		}
+		e.log.Error("site lookup failed", "error", err)
+		return nil, internalErr(err)
+	}
+
+	// Origin / hostname allowlists.
+	origin := normalizeOrigin(req.HTTP.Origin)
+	hostname := normalizeHostname(req.Hostname)
+	if hostname == "" && origin != "" {
+		if u, err := url.Parse(origin); err == nil {
+			hostname = normalizeHostname(u.Hostname())
+		}
+	}
+	if hostname == "" {
+		hostname = normalizeHostname(req.HTTP.Host)
+	}
+	// Browser requests (which always carry an Origin header on POST) are held
+	// to the origin allowlist. Non-browser callers without an Origin header
+	// are unaffected by it; hostnames (when configured) still apply.
+	originAllowed := true
+	if req.HTTP.Origin != "" && len(cfg.Origins) > 0 {
+		originAllowed = false
+		if origin != "" {
+			for _, o := range cfg.Origins {
+				if normalizeOrigin(o) == origin {
+					originAllowed = true
+					break
+				}
+			}
+		}
+	}
+	hostAllowed := len(cfg.Hostnames) == 0 || (hostname != "" && containsFold(cfg.Hostnames, hostname))
+	if !originAllowed || !hostAllowed {
+		e.event(ctx, domain.ScopeOriginDenied, ipHash, site.ID, "origin="+origin+" host="+hostname)
+		e.audit(ctx, site.ID, "client", "origin.denied", "warn", "request origin not allowed", map[string]any{
+			"origin": origin, "hostname": hostname,
+		})
+		return nil, errf(http.StatusForbidden, CodeOriginNotAllowed, "origin is not allowed for this site")
+	}
+
+	// 2. Apply request limits.
+	if ok, retry := e.limiter.Allow("challenge:ip:"+site.ID+":"+ipHash, e.cfg.Limits.ChallengePerMinuteIP, now); !ok {
+		return nil, e.rateLimited(ctx, site.ID, domain.ScopeChallenge, ipHash, retry)
+	}
+	requestsLastMinute := e.counter.Sum("req:"+ipHash, time.Minute, now)
+	sessionChallengeIP := e.counter.Sum("chal:"+ipHash, 10*time.Minute, now)
+
+	// Resolve the session before evaluating risk so the session limit applies.
+	uaHash := token.Hash(req.HTTP.UserAgent)
+	var (
+		session     *domain.Session
+		newToken    string
+		sessionFact domain.SessionFacts
+	)
+	if req.SessionToken != "" {
+		sessionFact.TokenSupplied = true
+		if s, err := e.store.GetSessionByTokenHash(ctx, token.Hash(req.SessionToken)); err == nil {
+			if s.SiteID == site.ID && s.ExpiresAt.After(now) {
+				session = s
+				newToken = req.SessionToken
+			}
+		} else if !errors.Is(err, storage.ErrNotFound) {
+			e.log.Error("session lookup failed", "error", err)
+			return nil, internalErr(err)
+		}
+	}
+	if session != nil {
+		sessionFact.TokenValid = true
+		if ok, retry := e.limiter.Allow("challenge:ses:"+session.ID, e.cfg.Limits.ChallengePerMinuteSession, now); !ok {
+			return nil, e.rateLimited(ctx, site.ID, domain.ScopeChallenge, ipHash, retry)
+		}
+	} else {
+		if sessionFact.TokenSupplied {
+			sessionFact.TokenInvalid = true
+		}
+		plain, hash, terr := token.NewSessionToken()
+		if terr != nil {
+			return nil, internalErr(terr)
+		}
+		s := &domain.Session{
+			ID: token.NewID("ses", token.IDBytes), SiteID: site.ID, TokenHash: hash,
+			UAHash: uaHash, IPHash: ipHash, CreatedAt: now, LastSeenAt: now,
+			ExpiresAt: now.Add(e.sessionTTL),
+		}
+		if err := e.store.CreateSession(ctx, s); err != nil {
+			e.log.Error("session create failed", "error", err)
+			return nil, internalErr(err)
+		}
+		session = s
+		newToken = plain
+		sessionFact.New = true
+	}
+	sessionFact.ID = session.ID
+	sessionFact.AgeSeconds = int(now.Sub(session.CreatedAt).Seconds())
+	sessionFact.VerifiedCount = session.VerifiedCount
+	sessionFact.PriorChallenges = session.ChallengeCount
+
+	cookieStatus := "none"
+	if req.HTTP.CookieSession != "" {
+		if sessionFact.TokenValid && token.Hash(req.HTTP.CookieSession) == session.TokenHash {
+			cookieStatus = "match"
+		} else {
+			cookieStatus = "mismatch"
+		}
+	}
+	sessionFact.CookieStatus = cookieStatus
+	if sessionFact.TokenValid && session.UAHash != "" && session.UAHash != uaHash {
+		sessionFact.UAChanged = true
+	}
+
+	// 3. Collect available signals.
+	since10 := now.Add(-10 * time.Minute)
+	stats, err := e.store.SessionStatsSince(ctx, session.ID, since10)
+	if err != nil {
+		e.log.Error("session stats failed", "error", err)
+		return nil, internalErr(err)
+	}
+	reuse, _ := e.store.CountEventsSince(ctx, domain.ScopeTokenReuse, ipHash, "", since10)
+	mismatch, _ := e.store.CountEventsSince(ctx, domain.ScopeSessionBad, ipHash, "", since10)
+	endpointAbuse, _ := e.store.CountEventsSince(ctx, domain.ScopeEndpointAbuse, ipHash, "", since10)
+	fastCompletions, _ := e.store.CountEventsSince(ctx, domain.ScopeFastComplete, session.ID, "", since10)
+
+	var netFacts domain.NetworkFacts
+	if e.network != nil {
+		netFacts = e.network.Lookup(req.HTTP.IP)
+	}
+	riskIn := &domain.RiskInput{
+		Now:     now,
+		SiteID:  site.ID,
+		Action:  action,
+		Config:  *cfg,
+		Browser: req.Browser,
+		Request: domain.RequestMeta{
+			UserAgent: req.HTTP.UserAgent, Method: http.MethodPost, Path: "/api/v1/challenges",
+			Origin: req.HTTP.Origin, Host: req.HTTP.Host, Scheme: req.HTTP.Scheme,
+			Header: req.HTTP.Header, IP: req.HTTP.IP, IPHash: ipHash,
+			SessionCookie: req.HTTP.CookieSession,
+		},
+		Session: sessionFact,
+		Behavior: domain.BehaviorFacts{
+			SessionChallenges10m: stats.ChallengeCount10m,
+			IPChallenges10m:      sessionChallengeIP,
+			IPRequests1m:         requestsLastMinute,
+			SessionFailures10m:   stats.FailedCount10m,
+			FastCompletions10m:   fastCompletions,
+			TokenReuse10m:        reuse,
+			SessionMismatch10m:   mismatch,
+			EndpointAbuse10m:     endpointAbuse,
+		},
+		Network: netFacts,
+	}
+
+	// 4. Evaluate risk with a deterministic, explainable policy.
+	policy := policies.FromSiteConfig(cfg.Risk)
+	report := riskengine.New(policy).Evaluate(riskIn)
+
+	// 5. Select an action from the risk band.
+	e.counter.Inc("req:"+ipHash, now)
+
+	bandAction := report.Band
+	usePassive := bandAction == domain.BandPassive && cfg.Challenge.PassiveApproval
+	if bandAction == domain.BandPassive && !cfg.Challenge.PassiveApproval {
+		bandAction = domain.BandMonitor
+	}
+
+	if report.Band == domain.BandBlock {
+		decision := e.decisionData(session.ID, "", report)
+		e.audit(ctx, site.ID, "system", "risk.decision", "info", "risk evaluated", decision)
+		e.audit(ctx, site.ID, "system", "risk.blocked", "warn", "request blocked by risk policy", map[string]any{
+			"session_id": session.ID, "score": report.Score, "band": report.Band, "summary": report.Summary,
+		})
+		_ = e.store.TouchSession(ctx, session.ID, now)
+		return nil, &Error{Code: CodeRiskBlocked, Message: "request blocked by risk policy", Status: http.StatusTooManyRequests, RetryAfter: 60}
+	}
+
+	if usePassive {
+		plainTok, tokHash, terr := token.NewVerificationToken()
+		if terr != nil {
+			return nil, internalErr(terr)
+		}
+		chID := token.NewID(token.PrefixChall, 16)
+		ch := &domain.Challenge{
+			ID: chID, SiteID: site.ID, SessionID: session.ID, Provider: domain.ProviderPassive,
+			State: domain.StateCreated, Action: action, Hostname: hostname,
+			Payload: json.RawMessage(`{}`), PublicPayload: json.RawMessage(`{}`),
+			MaxAttempts: 1, RiskScore: report.Score, RiskBand: report.Band,
+			CreatedAt: now, ExpiresAt: now.Add(e.challengeTTL), UpdatedAt: now,
+		}
+		if err := e.store.CreateChallenge(ctx, ch); err != nil {
+			e.log.Error("challenge create failed", "error", err)
+			return nil, internalErr(err)
+		}
+		tok := &domain.VerificationToken{
+			ID: token.NewID(token.PrefixTokenID, 12), TokenHash: tokHash, SiteID: site.ID,
+			ChallengeID: chID, SessionID: session.ID, Action: action, Hostname: hostname,
+			CreatedAt: now, ExpiresAt: now.Add(e.tokenTTL),
+		}
+		if err := e.store.CompletePassiveChallenge(ctx, ch, tok, now); err != nil {
+			e.log.Error("passive verification failed", "error", err)
+			return nil, internalErr(err)
+		}
+		e.counter.Inc("chal:"+ipHash, now)
+		_ = e.store.TouchSession(ctx, session.ID, now)
+		e.audit(ctx, site.ID, "system", "risk.decision", "info", "risk evaluated", e.decisionData(session.ID, chID, report))
+		e.audit(ctx, site.ID, "system", "challenge.verified", "info", "passive verification issued a token", map[string]any{
+			"challenge_id": chID, "provider": domain.ProviderPassive, "risk_score": report.Score, "risk_band": report.Band,
+		})
+		return &CreateResponse{
+			Status: "verified", SessionToken: newToken, Token: plainTok,
+			ExpiresAt: tok.ExpiresAt, Report: report,
+		}, nil
+	}
+
+	// 6. Create challenge state through the selected provider.
+	provider, strength, perr := e.selectProvider(cfg, bandAction, req.PreferredType)
+	if perr != nil {
+		e.log.Error("provider selection failed", "error", perr)
+		return nil, internalErr(perr)
+	}
+	chID := token.NewID(token.PrefixChall, 16)
+	expiresAt := now.Add(e.challengeTTL)
+	assetBase := strings.TrimSuffix(e.baseURL, "/") + "/api/v1/assets"
+	if e.baseURL == "" {
+		assetBase = "/api/v1/assets"
+	}
+	created, cerr := provider.Create(ctx, providers.CreateInput{
+		ChallengeID: chID, SiteID: site.ID, SessionID: session.ID, Action: action,
+		Strength: strength, ExpiresAt: expiresAt, Now: now, Config: cfg.Challenge,
+		Assets: e, AssetBaseURL: assetBase,
+	})
+	if cerr != nil {
+		e.log.Error("provider create failed", "provider", provider.Type(), "error", cerr)
+		return nil, internalErr(cerr)
+	}
+	secretJSON, err := json.Marshal(created.Secret)
+	if err != nil {
+		return nil, internalErr(err)
+	}
+	publicJSON, err := json.Marshal(created.Public)
+	if err != nil {
+		return nil, internalErr(err)
+	}
+	if created.MaxAttempts < 1 {
+		created.MaxAttempts = 1
+	}
+	if created.MaxAttempts > maxAttSignedInt {
+		created.MaxAttempts = maxAttSignedInt
+	}
+	ch := &domain.Challenge{
+		ID: chID, SiteID: site.ID, SessionID: session.ID, Provider: provider.Type(),
+		State: domain.StateCreated, Action: action, Hostname: hostname,
+		Payload: secretJSON, PublicPayload: publicJSON,
+		MaxAttempts: created.MaxAttempts, Difficulty: created.Difficulty,
+		RiskScore: report.Score, RiskBand: report.Band,
+		CreatedAt: now, ExpiresAt: expiresAt, UpdatedAt: now,
+	}
+	if err := e.store.CreateChallenge(ctx, ch); err != nil {
+		e.log.Error("challenge create failed", "error", err)
+		return nil, internalErr(err)
+	}
+	if err := e.store.MarkChallengeIssued(ctx, chID, now); err != nil {
+		e.log.Error("challenge issue failed", "error", err)
+		// The challenge exists in CREATED state and cannot be verified (begin
+		// verify requires ISSUED/FAILED). Fail the request rather than pretend.
+		return nil, internalErr(err)
+	}
+	e.counter.Inc("chal:"+ipHash, now)
+	_ = e.store.TouchSession(ctx, session.ID, now)
+	e.audit(ctx, site.ID, "system", "risk.decision", "info", "risk evaluated", e.decisionData(session.ID, chID, report))
+	e.audit(ctx, site.ID, "system", "challenge.issued", "info", "challenge issued", map[string]any{
+		"challenge_id": chID, "provider": provider.Type(), "strength": strength,
+		"risk_score": report.Score, "risk_band": report.Band, "signals": topSignals(report, 4),
+	})
+	return &CreateResponse{
+		Status: "challenge", SessionToken: newToken,
+		Challenge: &domain.PublicChallenge{
+			ID: chID, Type: provider.Type(), ExpiresAt: expiresAt.Unix(),
+			ExpiresIn: int(e.challengeTTL.Seconds()), MaxAttempts: created.MaxAttempts,
+			AttemptsLeft: created.MaxAttempts, Payload: publicJSON,
+		},
+		Report: report,
+	}, nil
+}
+
+func (e *Engine) rateLimited(ctx context.Context, siteID, scope, ipHash string, retry time.Duration) *Error {
+	secs := int(retry.Seconds() + 0.999)
+	if secs < 1 {
+		secs = 1
+	}
+	e.event(ctx, scope, ipHash, siteID, "threshold_exceeded")
+	e.audit(ctx, siteID, "system", "rate.limited", "warn", "request rate limit exceeded", map[string]any{
+		"scope": scope, "retry_after": secs,
+	})
+	return &Error{Code: CodeRateLimited, Message: "too many requests", Status: http.StatusTooManyRequests, RetryAfter: secs}
+}
+
+func (e *Engine) selectProvider(cfg *domain.SiteConfig, band, preferred string) (providers.Provider, string, error) {
+	strength := providers.StrengthInteractive
+	var order []string
+	switch band {
+	case domain.BandMonitor:
+		order = []string{domain.ProviderPoW}
+	case domain.BandStrong:
+		order = cfg.Challenge.StrongOrder
+		strength = providers.StrengthStrong
+		if len(order) == 0 {
+			order = cfg.Challenge.InteractiveOrder
+		}
+	default:
+		order = cfg.Challenge.InteractiveOrder
+	}
+
+	usable := func(t string) bool {
+		if _, ok := e.registry.Get(t); !ok {
+			return false
+		}
+		if t == domain.ProviderAudio && !cfg.Challenge.AudioAlternative {
+			return false
+		}
+		return t == domain.ProviderPoW || t == domain.ProviderArithmetic || t == domain.ProviderImage || t == domain.ProviderText || t == domain.ProviderAudio
+	}
+
+	// Honour an explicit client preference only when the site permits that provider.
+	if preferred != "" && preferred != domain.ProviderPassive && usable(preferred) {
+		if preferred == domain.ProviderPoW || preferred == domain.ProviderAudio {
+			if preferred == domain.ProviderAudio && !cfg.Challenge.AudioAlternative {
+				// fall through
+			} else {
+				if p, ok := e.registry.Get(preferred); ok {
+					return p, strength, nil
+				}
+			}
+		} else if containsFold(cfg.Challenge.InteractiveOrder, preferred) || containsFold(cfg.Challenge.StrongOrder, preferred) {
+			if p, ok := e.registry.Get(preferred); ok {
+				return p, strength, nil
+			}
+		}
+	}
+
+	candidates := make([]string, 0, len(order))
+	for _, t := range order {
+		if usable(t) {
+			candidates = append(candidates, t)
+		}
+	}
+	if len(candidates) == 0 {
+		if band == domain.BandStrong {
+			// Strong order may be empty or only contain unregistered providers.
+			for _, t := range cfg.Challenge.InteractiveOrder {
+				if usable(t) {
+					candidates = append(candidates, t)
+				}
+			}
+		}
+		if len(candidates) == 0 {
+			if p, ok := e.registry.Get(domain.ProviderPoW); ok {
+				return p, providers.StrengthInteractive, nil
+			}
+			return nil, "", errors.New("no challenge provider is available")
+		}
+	}
+	idx := cryptoIntN(len(candidates))
+	typ := candidates[idx]
+	p, ok := e.registry.Get(typ)
+	if !ok {
+		return nil, "", fmt.Errorf("provider %q not registered", typ)
+	}
+	return p, strength, nil
+}
+
+// cryptoIntN returns a uniform random int in [0, n) using crypto/rand.
+func cryptoIntN(n int) int {
+	if n <= 1 {
+		return 0
+	}
+	v, err := rand.Int(rand.Reader, big.NewInt(int64(n)))
+	if err != nil {
+		return 0
+	}
+	return int(v.Int64())
+}
+
+func (e *Engine) decisionData(sessionID, challengeID string, report domain.RiskReport) map[string]any {
+	return map[string]any{
+		"session_id": sessionID, "challenge_id": challengeID,
+		"action": report.Action, "score": report.Score, "band": report.Band,
+		"signals": report.Signals, "summary": report.Summary,
+	}
+}
+
+func topSignals(report domain.RiskReport, n int) []map[string]any {
+	type pair struct {
+		name   string
+		points int
+		disp   string
+	}
+	all := make([]pair, 0, len(report.Signals))
+	for _, s := range report.Signals {
+		if s.Available && s.Points != 0 {
+			all = append(all, pair{s.Name, s.Points, s.Disposition})
+		}
+	}
+	// insertion sort by absolute contribution, descending (small n).
+	for i := 1; i < len(all); i++ {
+		for j := i; j > 0 && absInt(all[j].points) > absInt(all[j-1].points); j-- {
+			all[j], all[j-1] = all[j-1], all[j]
+		}
+	}
+	if len(all) > n {
+		all = all[:n]
+	}
+	out := make([]map[string]any, 0, len(all))
+	for _, p := range all {
+		out = append(out, map[string]any{"name": p.name, "points": p.points, "disposition": p.disp})
+	}
+	return out
+}
+
+func absInt(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+// Pick implements providers.AssetSource.
+func (e *Engine) Pick(ctx context.Context, siteID string, categories []string, limit int) ([]providers.AssetInfo, error) {
+	assets, err := e.store.PickAssets(ctx, siteID, categories, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]providers.AssetInfo, 0, len(assets))
+	for _, a := range assets {
+		out = append(out, providers.AssetInfo{
+			ID: a.ID, Category: a.Category, Label: a.Label,
+			URL: e.assetURL(a.ID),
+		})
+	}
+	return out, nil
+}
+
+// Categories implements providers.AssetSource.
+func (e *Engine) Categories(ctx context.Context, siteID string) ([]string, error) {
+	return e.store.AssetCategories(ctx, siteID)
+}
+
+func (e *Engine) assetURL(id string) string {
+	base := strings.TrimSuffix(e.baseURL, "/")
+	return base + "/api/v1/assets/" + id + "/image"
+}
+
+// VerifyChallenge is the orchestrator entry point for challenge verification.
+func (e *Engine) VerifyChallenge(ctx context.Context, req VerifyRequest) (*VerifyResponse, error) {
+	now := e.now().UTC()
+	ipHash := e.HashIP(req.IP)
+	ch, err := e.store.GetChallenge(ctx, req.ChallengeID)
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			e.event(ctx, domain.ScopeEndpointAbuse, ipHash, "", "unknown challenge id")
+			return nil, errf(http.StatusNotFound, CodeChallengeNotFound, "challenge not found")
+		}
+		e.log.Error("challenge lookup failed", "error", err)
+		return nil, internalErr(err)
+	}
+
+	// The challenge must be verified by the session it was issued to.
+	if req.SessionToken == "" {
+		e.event(ctx, domain.ScopeSessionBad, ipHash, ch.SiteID, "missing session token")
+		return nil, errf(http.StatusForbidden, CodeSessionMismatch, "session token does not match this challenge")
+	}
+	sess, err := e.store.GetSessionByTokenHash(ctx, token.Hash(req.SessionToken))
+	if err != nil || sess.SiteID != ch.SiteID || sess.ID != ch.SessionID || !sess.ExpiresAt.After(now) {
+		if err != nil && !errors.Is(err, storage.ErrNotFound) {
+			e.log.Error("session lookup failed", "error", err)
+			return nil, internalErr(err)
+		}
+		e.event(ctx, domain.ScopeSessionBad, ipHash, ch.SiteID, "session mismatch for challenge")
+		e.audit(ctx, ch.SiteID, "client", "challenge.session_mismatch", "warn", "verification attempted with mismatched session", map[string]any{
+			"challenge_id": ch.ID,
+		})
+		return nil, errf(http.StatusForbidden, CodeSessionMismatch, "session token does not match this challenge")
+	}
+	if ok, retry := e.limiter.Allow("verify:ip:"+ipHash, e.cfg.Limits.VerifyPerMinuteIP, now); !ok {
+		return nil, e.rateLimited(ctx, ch.SiteID, domain.ScopeVerify, ipHash, retry)
+	}
+	if ok, retry := e.limiter.Allow("verify:ses:"+sess.ID, e.cfg.Limits.VerifyPerMinuteSession, now); !ok {
+		return nil, e.rateLimited(ctx, ch.SiteID, domain.ScopeVerify, ipHash, retry)
+	}
+
+	if err := e.rejectUnverifiable(ctx, ch, now); err != nil {
+		return nil, err
+	}
+
+	// Atomic transition into VERIFYING; only one concurrent request can win.
+	started := now
+	ok, err := e.store.BeginChallengeVerify(ctx, ch.ID, started)
+	if err != nil {
+		e.log.Error("begin verify failed", "error", err)
+		return nil, internalErr(err)
+	}
+	if !ok {
+		// Something changed between our read and the guarded update.
+		latest, lerr := e.store.GetChallenge(ctx, ch.ID)
+		if lerr != nil {
+			return nil, internalErr(lerr)
+		}
+		if eerr := e.rejectUnverifiable(ctx, latest, e.now().UTC()); eerr != nil {
+			return nil, eerr
+		}
+		if latest.State == domain.StateVerifying {
+			return nil, errf(http.StatusConflict, CodeVerificationBusy, "verification already in progress")
+		}
+		if latest.State == domain.StateVerified {
+			return nil, errf(http.StatusConflict, CodeAlreadyVerified, "challenge was already verified")
+		}
+		return nil, errf(http.StatusConflict, CodeInvalidState, "challenge cannot be verified in its current state")
+	}
+
+	provider, ok := e.registry.Get(ch.Provider)
+	if !ok {
+		// Roll forward to a failed attempt so the challenge does not stay stuck.
+		_ = e.store.FailChallengeVerify(ctx, ch.ID, e.now().UTC(), ch.Attempts+1 >= ch.MaxAttempts)
+		e.log.Error("provider missing for challenge", "provider", ch.Provider, "challenge_id", ch.ID)
+		return nil, internalErr(fmt.Errorf("provider %q not registered", ch.Provider))
+	}
+	answer := req.Answer
+	if len(answer) == 0 {
+		answer = json.RawMessage("null")
+	}
+	result, verr := provider.Verify(ctx, providers.VerifyInput{Challenge: ch, Answer: answer, Now: started})
+	if verr != nil {
+		e.log.Error("provider verify error", "provider", ch.Provider, "challenge_id", ch.ID, "error", verr)
+		result = providers.VerifyResult{Correct: false, Reason: "error"}
+	}
+	now = e.now().UTC()
+	newAttempts := ch.Attempts + 1
+
+	if result.Correct {
+		plain, hash, terr := token.NewVerificationToken()
+		if terr != nil {
+			return nil, internalErr(terr)
+		}
+		tok := &domain.VerificationToken{
+			ID: token.NewID(token.PrefixTokenID, 12), TokenHash: hash, SiteID: ch.SiteID,
+			ChallengeID: ch.ID, SessionID: ch.SessionID, Action: ch.Action, Hostname: ch.Hostname,
+			CreatedAt: now, ExpiresAt: now.Add(e.tokenTTL), Provider: ch.Provider,
+		}
+		verifyMS := int(now.Sub(started).Milliseconds())
+		if verifyMS < 0 {
+			verifyMS = 0
+		}
+		if err := e.store.CompleteChallengeVerify(ctx, ch, tok, now, verifyMS); err != nil {
+			e.log.Error("complete verify failed", "challenge_id", ch.ID, "error", err)
+			return nil, internalErr(err)
+		}
+		completionMS := int64(-1)
+		fast := false
+		if ch.IssuedAt != nil && ch.Provider != domain.ProviderPoW && ch.Provider != domain.ProviderPassive {
+			completionMS = now.Sub(*ch.IssuedAt).Milliseconds()
+			if completionMS >= 0 && completionMS < fastCompletion.Milliseconds() {
+				fast = true
+				e.event(ctx, domain.ScopeFastComplete, ch.SessionID, ch.SiteID, ch.Provider)
+			}
+		}
+		e.audit(ctx, ch.SiteID, "system", "challenge.verified", "info", "challenge solved", map[string]any{
+			"challenge_id": ch.ID, "provider": ch.Provider, "attempts": newAttempts,
+			"verify_ms": verifyMS, "completion_ms": completionMS, "fast_completion": fast,
+			"risk_score": ch.RiskScore, "risk_band": ch.RiskBand,
+		})
+		return &VerifyResponse{Status: "verified", Token: plain, ExpiresAt: tok.ExpiresAt, ChallengeType: ch.Provider}, nil
+	}
+
+	exhausted := newAttempts >= ch.MaxAttempts
+	if err := e.store.FailChallengeVerify(ctx, ch.ID, now, exhausted); err != nil {
+		e.log.Error("fail verify failed", "challenge_id", ch.ID, "error", err)
+		return nil, internalErr(err)
+	}
+	left := ch.MaxAttempts - newAttempts
+	if left < 0 {
+		left = 0
+	}
+	e.audit(ctx, ch.SiteID, "system", "challenge.failed", "info", "incorrect challenge answer", map[string]any{
+		"challenge_id": ch.ID, "provider": ch.Provider, "reason": result.Reason,
+		"attempts": newAttempts, "max_attempts": ch.MaxAttempts, "attempts_left": left, "exhausted": exhausted,
+	})
+	return &VerifyResponse{Status: "failed", AttemptsLeft: left, ChallengeType: ch.Provider}, nil
+}
+
+// rejectUnverifiable inspects a challenge that cannot be verified right now and
+// returns the appropriate terminal error, expiring it when past its deadline.
+func (e *Engine) rejectUnverifiable(ctx context.Context, ch *domain.Challenge, now time.Time) error {
+	switch ch.State {
+	case domain.StateVerified:
+		return errf(http.StatusConflict, CodeAlreadyVerified, "challenge was already verified")
+	case domain.StateExhausted:
+		return errf(http.StatusGone, CodeChallengeExhausted, "challenge has no attempts left")
+	case domain.StateExpired:
+		return errf(http.StatusGone, CodeChallengeExpired, "challenge has expired")
+	case domain.StateVerifying:
+		return errf(http.StatusConflict, CodeVerificationBusy, "verification already in progress")
+	}
+	if !ch.ExpiresAt.After(now) {
+		_, _ = e.store.ExpireChallengeIfOpen(ctx, ch.ID, now)
+		return errf(http.StatusGone, CodeChallengeExpired, "challenge has expired")
+	}
+	if ch.State == domain.StateCreated {
+		return errf(http.StatusConflict, CodeInvalidState, "challenge was not issued")
+	}
+	if ch.State == domain.StateFailed && ch.Attempts >= ch.MaxAttempts {
+		return errf(http.StatusGone, CodeChallengeExhausted, "challenge has no attempts left")
+	}
+	return nil
+}
+
+// SiteVerify redeems a verification token. It returns a result for every
+// ordinary failure (with reCAPTCHA-style error codes) and an *Error only for
+// rate limiting.
+func (e *Engine) SiteVerify(ctx context.Context, req SiteVerifyRequest) (*SiteVerifyResult, error) {
+	now := e.now().UTC()
+	ipHash := e.HashIP(req.RemoteIP)
+
+	// Limit unauthenticated attempts per IP before doing any hashing/lookups.
+	if ok, retry := e.limiter.Allow("siteverify:ip:"+ipHash, e.cfg.Limits.SiteVerifyPerMinute*2, now); !ok {
+		return nil, e.rateLimited(ctx, "", domain.ScopeSiteVerify, ipHash, retry)
+	}
+	if req.Secret == "" {
+		return failSiteVerify(SiteVerifyMissingSecret), nil
+	}
+	site, err := e.store.FindSiteBySecretHash(ctx, token.Hash(req.Secret))
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			return failSiteVerify(SiteVerifyInvalidSecret), nil
+		}
+		e.log.Error("siteverify secret lookup failed", "error", err)
+		return failSiteVerify(SiteVerifyInvalidSecret), nil
+	}
+	if ok, retry := e.limiter.Allow("siteverify:site:"+site.ID, e.cfg.Limits.SiteVerifyPerMinute, now); !ok {
+		return nil, e.rateLimited(ctx, site.ID, domain.ScopeSiteVerify, ipHash, retry)
+	}
+	if req.Response == "" {
+		return failSiteVerify(SiteVerifyMissingResponse), nil
+	}
+
+	res, err := e.store.ConsumeToken(ctx, token.Hash(req.Response), site.ID, now, ipHash)
+	if err != nil {
+		e.log.Error("token consume failed", "error", err)
+		return failSiteVerify(SiteVerifyInvalidResponse), nil
+	}
+	switch res.Status {
+	case storage.ConsumeOK:
+		tok := res.Token
+		chType := tok.Provider
+		if chType == "" {
+			chType = domain.ProviderPassive
+		}
+		e.audit(ctx, site.ID, "system", "token.consumed", "info", "verification token redeemed", map[string]any{
+			"token_id": tok.ID, "challenge_id": tok.ChallengeID, "challenge_type": chType, "action": tok.Action,
+		})
+		siteKey := ""
+		if keys, kerr := e.store.ListKeys(ctx, site.ID); kerr == nil {
+			for _, k := range keys {
+				if k.RevokedAt == nil {
+					siteKey = k.PublicKey
+					break
+				}
+			}
+		}
+		return &SiteVerifyResult{
+			Success: true, SiteKey: siteKey, Action: tok.Action, Hostname: tok.Hostname,
+			ChallengeTS: tok.CreatedAt.UTC(), ChallengeType: chType, ErrorCodes: []string{},
+		}, nil
+	case storage.ConsumeAlreadyUsed, storage.ConsumeExpired:
+		if res.Status == storage.ConsumeAlreadyUsed {
+			e.event(ctx, domain.ScopeTokenReuse, ipHash, site.ID, "token_id="+tokenID(res.Token))
+			e.audit(ctx, site.ID, "system", "token.reuse", "warn", "verification token reuse attempt", map[string]any{
+				"token_id": tokenID(res.Token),
+			})
+		}
+		return failSiteVerify(SiteVerifyTimeoutOrUsed), nil
+	default: // not found or wrong site
+		e.audit(ctx, site.ID, "system", "token.invalid", "warn", "invalid verification token presented", map[string]any{
+			"reason": "not_found_or_wrong_site",
+		})
+		return failSiteVerify(SiteVerifyInvalidResponse), nil
+	}
+}
+
+func tokenID(t *domain.VerificationToken) string {
+	if t == nil {
+		return ""
+	}
+	return t.ID
+}

@@ -1,0 +1,250 @@
+// Package api wires Verity's HTTP surface: public endpoints, admin endpoints,
+// embedded widget/dashboard assets and shared middleware.
+package api
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"path"
+	"strings"
+
+	"github.com/vaproh/verity/internal/api/admin"
+	"github.com/vaproh/verity/internal/api/middleware"
+	"github.com/vaproh/verity/internal/api/public"
+	"github.com/vaproh/verity/internal/assets"
+	"github.com/vaproh/verity/internal/config"
+	"github.com/vaproh/verity/internal/engine"
+	"github.com/vaproh/verity/internal/storage"
+	"github.com/vaproh/verity/web"
+)
+
+// Options are the dependencies required to build the HTTP server.
+type Options struct {
+	Cfg     *config.Config
+	Store   storage.Store
+	Engine  *engine.Engine
+	Assets  *assets.Service
+	Logger  *slog.Logger
+	Version string
+}
+
+// Server owns the wired HTTP handler.
+type Server struct {
+	handler http.Handler
+	Admin   *admin.Handler
+	Public  *public.Handler
+}
+
+const dashboardCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; " +
+	"frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+
+// New builds the complete HTTP handler.
+func New(ctx context.Context, opts Options) (*Server, error) {
+	if opts.Cfg == nil || opts.Store == nil || opts.Engine == nil || opts.Assets == nil {
+		return nil, errors.New("api: config, store, engine and assets are required")
+	}
+	logger := opts.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	ip := middleware.NewClientIP(opts.Cfg.Prefixes())
+
+	widgetFS := web.WidgetFS()
+	widgetJS, err := fs.ReadFile(widgetFS, "widget.js")
+	if err != nil {
+		return nil, fmt.Errorf("api: read embedded widget.js: %w", err)
+	}
+	widgetCSS, err := fs.ReadFile(widgetFS, "widget.css")
+	if err != nil {
+		return nil, fmt.Errorf("api: read embedded widget.css: %w", err)
+	}
+	pub := &public.Handler{
+		Cfg: opts.Cfg, Store: opts.Store, Engine: opts.Engine, Assets: opts.Assets,
+		IP: ip, Log: logger, Version: opts.Version,
+		WidgetJSBytes: widgetJS, WidgetJSGzipBytes: gzipBytes(widgetJS), WidgetJSEtag: strongETag(widgetJS),
+		WidgetCSSBytes: widgetCSS, WidgetCSSGzipBytes: gzipBytes(widgetCSS), WidgetCSSEtag: strongETag(widgetCSS),
+	}
+	adm, err := admin.NewHandler(ctx, opts.Cfg, opts.Store, opts.Assets, opts.Engine, ip, opts.Version, logger)
+	if err != nil {
+		return nil, err
+	}
+	static, err := newStatic(web.DashboardFS(), dashboardCSP, opts.Cfg)
+	if err != nil {
+		return nil, fmt.Errorf("api: load dashboard assets: %w", err)
+	}
+
+	mux := http.NewServeMux()
+	// Public API.
+	mux.HandleFunc("GET /health", pub.Health)
+	mux.HandleFunc("GET /api/v1/health", pub.Health)
+	mux.HandleFunc("GET /api/v1/sites/{key}/config", pub.SiteConfig)
+	mux.HandleFunc("POST /api/v1/challenges", pub.CreateChallenge)
+	mux.HandleFunc("POST /api/v1/challenges/{id}/verify", pub.VerifyChallenge)
+	mux.HandleFunc("POST /api/v1/siteverify", pub.SiteVerify)
+	mux.HandleFunc("GET /api/v1/assets/{id}/image", pub.AssetImage)
+	mux.HandleFunc("GET /widget.js", pub.WidgetJS)
+	mux.HandleFunc("GET /api/v1/widget.js", pub.WidgetJS)
+	mux.HandleFunc("GET /widget.css", pub.WidgetCSS)
+	mux.HandleFunc("GET /api/v1/widget.css", pub.WidgetCSS)
+	mux.HandleFunc("/api/v1/", pub.NotFound)
+
+	// Admin API.
+	adm.Register(mux)
+
+	// Dashboard + landing.
+	mux.HandleFunc("GET /admin", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/admin/", http.StatusFound)
+	})
+	mux.HandleFunc("GET /admin/", static.serveAdmin)
+	mux.HandleFunc("GET /favicon.svg", static.serveFavicon)
+	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/admin/", http.StatusFound)
+	})
+
+	root := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if ip.Scheme(r) == "https" {
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
+		if r.Method == http.MethodOptions && strings.HasPrefix(r.URL.Path, "/api/v1/") && !strings.HasPrefix(r.URL.Path, "/api/v1/admin") {
+			pub.Preflight(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+	var h http.Handler = root
+	h = middleware.SecurityHeaders(h)
+	h = middleware.RequestLogger(logger)(h)
+	h = middleware.Recover(logger)(h)
+	return &Server{handler: h, Admin: adm, Public: pub}, nil
+}
+
+// Handler returns the root http.Handler.
+func (s *Server) Handler() http.Handler { return s.handler }
+
+func gzipBytes(b []byte) []byte {
+	var buf bytes.Buffer
+	zw, err := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+	if err != nil {
+		return nil
+	}
+	if _, err := zw.Write(b); err != nil {
+		return nil
+	}
+	if err := zw.Close(); err != nil {
+		return nil
+	}
+	return buf.Bytes()
+}
+
+func strongETag(b []byte) string {
+	sum := sha256.Sum256(b)
+	return `"` + hex.EncodeToString(sum[:12]) + `"`
+}
+
+// static serves the embedded dashboard bundle from memory.
+type static struct {
+	files map[string][]byte
+	etags map[string]string
+	csp   string
+	dev   bool
+}
+
+func newStatic(fsys fs.FS, csp string, cfg *config.Config) (*static, error) {
+	s := &static{files: map[string][]byte{}, etags: map[string]string{}, csp: csp, dev: cfg.Env == "development"}
+	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, rerr := fs.ReadFile(fsys, p)
+		if rerr != nil {
+			return rerr
+		}
+		if len(s.files) > 500 {
+			return errors.New("too many dashboard files")
+		}
+		s.files[p] = data
+		s.etags[p] = strongETag(data)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := s.files["index.html"]; !ok {
+		return nil, errors.New("dashboard bundle has no index.html")
+	}
+	return s, nil
+}
+
+func (s *static) serveAdmin(w http.ResponseWriter, r *http.Request) {
+	rel := strings.TrimPrefix(r.URL.Path, "/admin/")
+	if rel == "" {
+		rel = "index.html"
+	}
+	if strings.Contains(rel, "..") || strings.Contains(rel, "\\") || strings.HasPrefix(rel, "/") {
+		http.NotFound(w, r)
+		return
+	}
+	name := path.Clean(rel)
+	data, ok := s.files[name]
+	if !ok {
+		// SPA fallback: extension-less paths resolve to index.html. Missing
+		// files with an extension stay 404 so broken bundles are visible.
+		if path.Ext(name) == "" {
+			data, ok = s.files["index.html"]
+			name = "index.html"
+		}
+	}
+	if !ok {
+		middleware.WriteError(w, http.StatusNotFound, "not_found", "file not found")
+		return
+	}
+	isIndex := name == "index.html"
+	hdr := w.Header()
+	hdr.Set("Content-Type", middleware.ContentTypeByExt(name))
+	hdr.Set("ETag", s.etags[name])
+	if isIndex {
+		hdr.Set("Cache-Control", "no-cache")
+		hdr.Set("Content-Security-Policy", s.csp)
+	} else {
+		hdr.Set("Cache-Control", "public, max-age=300")
+	}
+	if r.Header.Get("If-None-Match") == s.etags[name] {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(data)
+	}
+}
+
+func (s *static) serveFavicon(w http.ResponseWriter, r *http.Request) {
+	data, ok := s.files["favicon.svg"]
+	if !ok {
+		data, ok = s.files["favicon.png"]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+	} else {
+		w.Header().Set("Content-Type", "image/svg+xml")
+	}
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(data)
+	}
+}

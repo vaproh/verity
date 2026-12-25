@@ -1,0 +1,27 @@
+{
+  "name": "verity-web",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Build tooling and tests for Verity's embeddable widget and admin dashboard",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "npm run build:widget && npm run build:dashboard",
+    "build:widget": "node web/widget/build.mjs",
+    "build:dashboard": "node web/dashboard/build.mjs",
+    "typecheck": "tsc -p web/widget/tsconfig.json --noEmit && tsc -p web/dashboard/tsconfig.json --noEmit",
+    "test": "npm run test:widget && npm run test:dashboard",
+    "test:widget": "node --test web/widget/test/",
+    "test:dashboard": "node --test web/dashboard/test/",
+    "test:e2e:widget": "playwright test -c web/widget/playwright.config.ts",
+    "test:e2e:dashboard": "playwright test -c web/dashboard/playwright.config.ts"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.2",
+    "@playwright/test": "^1.56.0",
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.28.2",
+    "jsdom": "^27.0.0",
+    "typescript": "^5.9.0"
+  }
+}

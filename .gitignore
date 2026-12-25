@@ -1,0 +1,44 @@
+# Build output
+/bin/
+/verity
+*.exe
+*.test
+*.out
+coverage.*
+
+# Runtime data and secrets
+/data/
+*.db
+*.db-wal
+*.db-shm
+verity.yaml
+.env
+.env.*
+
+# Dependencies (root dev tooling and every example)
+node_modules/
+examples/*/node_modules/
+examples/*/dist/
+examples/*/.svelte-kit/
+examples/*/.vite/
+web/dashboard/test-results/
+web/dashboard/playwright-report/
+web/widget/test-results/
+web/widget/playwright-report/
+playwright-report/
+test-results/
+.svelte-kit/
+
+# Keep committed bundles and asset packs:
+!web/widget/dist/
+!web/dashboard/dist/
+!web/assets/packs/
+
+# Editor / OS noise
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.tmp
+*.log
+__pycache__/

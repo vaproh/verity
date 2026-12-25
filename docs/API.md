@@ -1,0 +1,289 @@
+# Verity HTTP API
+
+Base URL: `https://<your-verity-host>/api/v1`
+
+All request and response bodies are JSON unless noted. Errors always use the shape:
+
+```json
+{ "error": { "code": "invalid_request", "message": "field 'sitekey' is required" } }
+```
+
+Common error codes: `invalid_request` (400), `invalid_sitekey` (400), `origin_not_allowed` (403), `session_mismatch` (403), `not_found` (404), `challenge_expired` (410), `challenge_exhausted` (410), `already_verified` (409), `verification_in_progress` (409), `payload_too_large` (413), `unsupported_media_type` (415), `rate_limited` (429), `risk_blocked` (429), `internal_error` (500).
+
+Timestamps on the wire are Unix seconds unless stated. IDs are opaque strings.
+
+## Public endpoints
+
+### `GET /health` and `GET /api/v1/health`
+
+```json
+{ "status": "ok", "version": "1.0.0", "time": "2026-01-01T00:00:00Z", "database": "ok" }
+```
+
+Returns `503` with `"status": "error"` when the database is unreachable.
+
+### `GET /api/v1/sites/{public_key}/config`
+
+Returns what the widget needs to render. Never contains secrets, risk thresholds or answers.
+
+```json
+{
+  "sitekey": "pub_...",
+  "widget": {
+    "theme": "auto", "size": "normal", "branding": true, "locale": "auto",
+    "colors": { "primary": "#6366f1", "background": "#ffffff", "text": "#18181b", "border": "#e4e4e7", "muted": "#71717a", "success": "#16a34a", "error": "#dc2626" },
+    "font": "", "radius": 12, "logo": "", "background": ""
+  },
+  "challenges": {
+    "interactive": ["arithmetic", "image", "text"],
+    "audio_available": true,
+    "audio_alternative": true,
+    "pow_difficulty": 18
+  }
+}
+```
+
+### `POST /api/v1/challenges`
+
+Creates a challenge for a site, or returns a token immediately when the adaptive policy chooses passive approval.
+
+Request body:
+
+```json
+{
+  "sitekey": "pub_...",
+  "action": "signup",
+  "hostname": "app.example.com",
+  "preferred_type": "audio",
+  "session": "ses_...",
+  "browser": { "js": true, "webcrypto": true, "worker": true, "init_ms": 14 }
+}
+```
+
+- `sitekey` (required), `action` (optional, `[A-Za-z0-9_.:-]{1,64}`, default `default`).
+- `hostname`: page hostname. The server prefers the `Origin` header when present.
+- `preferred_type`: optional provider hint (for example `audio`), only honoured when the site allows it.
+- `session`: previous session token. Also accepted via `X-Verity-Session` header or `verity_session` cookie.
+- `browser`: optional, privacy-preserving client telemetry. It is treated as an unverified claim and can never grant verification on its own.
+
+Responses (`200`):
+
+```json
+{
+  "status": "challenge",
+  "session": "ses_...",
+  "challenge": {
+    "id": "chl_...",
+    "type": "arithmetic",
+    "expires_at": 1767225600,
+    "expires_in": 120,
+    "max_attempts": 3,
+    "payload": { "expression": "47 + 28" }
+  }
+}
+```
+
+```json
+{ "status": "verified", "session": "ses_...", "token": "vfy_...", "expires_at": 1767225720, "expires_in": 120 }
+```
+
+`429` `rate_limited` or `risk_blocked`; `403` `origin_not_allowed`; `400` `invalid_sitekey`.
+
+Public payloads by provider (`challenge.payload`):
+
+| Type | Payload | `answer` in verify |
+|---|---|---|
+| `pow` | `{"algorithm":"sha256-leading-zero-bits","challenge":"<b64url>","difficulty":18,"expires_at":1767225600,"session":"<session row id>"}` | nonce string |
+| `arithmetic` | `{"expression":"47 + 28"}` | integer or numeric string |
+| `image` | `{"mode":"select_category"\|"odd_one_out"\|"pairs","category":"animals","prompt":"...","columns":3,"tiles":[{"id":"t0","image":"/api/v1/assets/ast_.../image"}]}` | array of selected tile ids |
+| `text` | `{"image":"data:image/png;base64,...","width":260,"height":84,"prompt":"..."}` | string, case-insensitive |
+| `audio` | `{"audio":"data:audio/wav;base64,...","language":"en","length":5,"prompt":"..."}` | digit string |
+
+Proof of work: find a decimal nonce `n` (`0 <= n < 2^32`) such that
+`SHA-256("verity-pow-v1:" + challenge + ":" + session + ":" + expires_at + ":" + n)` has
+`difficulty` leading zero bits. `challenge`, `session` and `expires_at` come from the public payload.
+
+Image modes:
+
+- `select_category`: select every tile whose image belongs to `category`.
+- `odd_one_out`: select the one tile that does not belong with the others.
+- `pairs`: select the two tiles that show the same image.
+
+### `POST /api/v1/challenges/{id}/verify`
+
+Send the session token in `X-Verity-Session` (preferred), body `session`, or the `verity_session` cookie.
+
+```json
+{ "answer": "75" }
+```
+
+Responses:
+
+- `200` `{"status":"verified","token":"vfy_...","expires_at":1767225720,"expires_in":120}`
+- `200` `{"status":"failed","attempts_left":2}` — wrong answer, challenge may be retried
+- `409` `already_verified` / `verification_in_progress`
+- `410` `challenge_expired` / `challenge_exhausted`
+- `403` `session_mismatch`, `404` `not_found`
+
+### `POST /api/v1/siteverify`
+
+Server-to-server token redemption. Accepts JSON or `application/x-www-form-urlencoded`:
+
+```json
+{ "secret": "vsk_...", "response": "vfy_...", "remoteip": "203.0.113.10" }
+```
+
+The response is always HTTP `200` (except rate limiting, `429`) with reCAPTCHA-style semantics:
+
+```json
+{ "success": true, "sitekey": "pub_...", "action": "signup", "hostname": "app.example.com", "challenge_ts": "2026-01-01T00:00:00Z", "challenge_type": "image", "error-codes": [] }
+```
+
+Failure codes: `missing-input-secret`, `invalid-input-secret`, `missing-input-response`, `invalid-input-response`, `timeout-or-duplicate`. Tokens are single-use: only the first of any number of concurrent redemptions succeeds.
+
+### `GET /api/v1/assets/{id}/image`
+
+Serves a built-in or uploaded image (`image/png`, `image/jpeg` or `image/webp`) with `ETag` and long-lived cache headers. Asset IDs are unguessable (`ast_` + 128-bit random for uploads). Never upload sensitive images: anyone holding the URL can view it.
+
+### `GET /widget.js`, `GET /api/v1/widget.js`, `GET /widget.css`, `GET /api/v1/widget.css`
+
+The embeddable widget runtime and its optional standalone stylesheet.
+
+## Admin endpoints
+
+All admin endpoints live under `/api/v1/admin`. Authentication is a cookie session created by `POST /login` (`verity_admin`, `HttpOnly`, `SameSite=Strict`, `Secure` in production, 12 hour lifetime). Every mutating request must send the CSRF token returned by login (or `GET /me`) in the `X-CSRF-Token` header.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/admin/login` | `{username,password}` → `{username, csrf_token}` + cookie |
+| POST | `/admin/logout` | End session |
+| GET | `/admin/me` | Current admin, `csrf_token`, non-secret server info |
+| POST | `/admin/password` | `{current_password,new_password}` |
+| GET | `/admin/sites` | List sites with active public key |
+| POST | `/admin/sites` | `{name}` → site, default config, key pair (secret returned once) |
+| GET | `/admin/sites/{id}` | Site, keys (public only), config, 24h stats |
+| PATCH | `/admin/sites/{id}` | `{name?, config?}`; `config` is a JSON merge patch |
+| DELETE | `/admin/sites/{id}` | Delete site and cascade its data |
+| GET | `/admin/sites/{id}/keys` | Key history (public keys, timestamps, revocation) |
+| POST | `/admin/sites/{id}/keys/rotate` | Revoke active keys, create a new key pair |
+| GET | `/admin/analytics?site_id=&range=24h\|7d\|30d` | Aggregated analytics |
+| GET | `/admin/risk/decisions?site_id=&limit=` | Recent risk decisions with signals |
+| GET | `/admin/assets?site_id=&scope=&category=&q=&limit=&offset=` | List built-in and site assets |
+| POST | `/admin/assets` | Multipart upload: `file` (image or ZIP), `site_id`, `category`, `pack`, `label` |
+| DELETE | `/admin/assets/{id}?site_id=` | Delete an uploaded asset (built-ins are read-only) |
+| GET | `/admin/security` | Server security posture and recent audit log |
+
+### Site config
+
+`config` is a JSON document validated server-side. Defaults:
+
+```json
+{
+  "widget": {
+    "theme": "auto", "size": "normal", "branding": true, "locale": "auto",
+    "colors": { "primary": "#6366f1", "background": "#ffffff", "text": "#18181b", "border": "#e4e4e7", "muted": "#71717a", "success": "#16a34a", "error": "#dc2626" },
+    "font": "", "radius": 12, "logo": "", "background": ""
+  },
+  "challenge": {
+    "passive_approval": true,
+    "interactive_order": ["arithmetic", "image", "text"],
+    "strong_order": ["image", "text"],
+    "audio_alternative": true,
+    "pow": { "difficulty": 18 },
+    "arithmetic": { "operations": ["add", "sub", "mul"], "difficulty": "easy" },
+    "image": { "mode": "mixed", "categories": ["animals","vehicles","food","nature","objects","architecture","household"], "grid_size": 9, "max_attempts": 3 },
+    "text": { "length": 5, "font": "sans", "background": "light", "max_attempts": 3 },
+    "audio": { "language": "en", "length": 5, "max_attempts": 3 }
+  },
+  "risk": {
+    "thresholds": { "passive_approve": 20, "monitor": 40, "challenge": 70, "strong": 90 },
+    "collectors": { "useragent": true, "headers": true, "browser": true, "session": true, "behavior": true, "network": false },
+    "weight_overrides": {}
+  },
+  "origins": [],
+  "hostnames": []
+}
+```
+
+- `thresholds` are exclusive upper bounds: score `< passive_approve` → passive approval, `< monitor` → silent proof of work, `< challenge` → interactive challenge, `< strong` → stronger challenge, otherwise block.
+- `origins`: allowed browser origins (`https://app.example.com`). Empty allows any origin for this public site key. Non-browser requests without an `Origin` header are unaffected.
+- `hostnames`: optional extra hostnames to accept when `Origin` is absent.
+- `weight_overrides`: multiplier per signal name (`0` removes a signal's contribution).
+- `network` collector needs a server-side reputation feed (`risk.network` in `verity.yaml`); without one it stays unavailable and unavailability never raises risk.
+
+### Analytics response
+
+```json
+{
+  "range": "24h", "from": 1767139200000, "to": 1767225600000, "interval": "hour",
+  "totals": { "requests": 1240, "challenges_issued": 730, "passive_approved": 450, "verified": 600, "failed": 44, "success_rate": 0.9317, "blocked": 12, "rate_limited": 8 },
+  "series": [ { "t": 1767222000000, "requests": 14, "verified": 9, "failed": 1, "blocked": 0, "rate_limited": 0 } ],
+  "challenge_types": [ { "type": "image", "issued": 240, "verified": 198, "failed": 12, "avg_verify_ms": 1.8, "p50_completion_ms": 4200, "p95_completion_ms": 9800 } ],
+  "risk_bands": [ { "band": "passive", "count": 450 } ],
+  "latency": { "verify_p50_ms": 1.2, "verify_p95_ms": 3.8 },
+  "completion": { "p50_ms": 4100, "p95_ms": 9600 },
+  "rate_limit_events": 8,
+  "top_actions": [ { "action": "signup", "count": 320 } ]
+}
+```
+
+All analytics values are computed on demand from indexed tables, off the verification hot path.
+
+### Upload rules
+
+- Accepted image types: JPEG, PNG, WebP — detected from content, not file name.
+- Limits (configurable): 5 MiB per image, 4096 px per dimension, 500 assets per site, ZIP up to 20 MiB with at most 200 entries and 60 MiB decompressed.
+- Rejected: SVG, executables, archives nested inside ZIPs, encrypted entries, path traversal, symlinks, entries over the limits.
+
+## Widget JavaScript API
+
+```html
+<script src="https://captcha.example.com/widget.js"></script>
+<div id="captcha"></div>
+<script>
+  const widget = Verity.render("#captcha", {
+    sitekey: "pub_...",
+    action: "signup",
+    theme: "auto",
+    callback(token) { document.querySelector("#token").value = token; },
+    expired() { /* token expired */ },
+    error(err) { /* { code, message } */ }
+  });
+  // widget.reset(), widget.destroy(), widget.getResponse(), widget.execute()
+</script>
+```
+
+Global helpers: `Verity.render(target, options)`, `Verity.reset(target)`, `Verity.destroy(target)`, `Verity.getResponse(target)`.
+
+Render options: `sitekey` (required), `action`, `theme` (`auto|light|dark`), `size` (`compact|normal|expanded`), `colors`, `radius`, `font`, `logo`, `background`, `branding`, `locale` (`auto|en|hi|es|fr|de|pt`), `apiBase`, `preferredType`, `reducedMotion`, `callback(token)`, `expired()`, `error(err)`.
+
+Options override values from `GET /sites/{sitekey}/config`. Styling uses CSS custom properties (`--v-primary`, `--v-background`, `--v-text`, `--v-border`, `--v-radius`, `--v-font`, ...) that can also be set on the container element. The widget isolates its DOM and styles in a Shadow DOM and never creates global variables other than `window.Verity`.
+
+## Go SDK
+
+```go
+package main
+
+import (
+    "net/http"
+    "time"
+
+    "github.com/vaproh/verity/sdk/go/verity"
+)
+
+func main() {
+    cfg := verity.Config{
+        SecretKey: "vsk_...",
+        Action:    "signup",
+        ServerURL: "https://captcha.example.com",
+        Timeout:   5 * time.Second,
+    }
+    mux := http.NewServeMux()
+    mux.Handle("/protected", verity.Middleware(cfg, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+        w.Write([]byte("Verified"))
+    })))
+    http.ListenAndServe(":3000", mux)
+}
+```
+
+The middleware reads the token from the `X-Verity-Token` header, an `Authorization: Bearer vfy_...` header, or a form/query field named `verity_token` (configurable with `TokenSource`). It calls `POST /api/v1/siteverify`, enforces the configured action and returns `403` JSON errors for missing, invalid, expired, replayed or wrong-action tokens. `verity.Client` exposes `SiteVerify(ctx, token, remoteIP)` for custom flows.

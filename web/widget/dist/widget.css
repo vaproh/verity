@@ -1,0 +1,20 @@
+/*
+ * Verity widget optional host defaults (not required by widget.js).
+ * Variables declared here sit on the host element and therefore override
+ * server-side site colors. Omit this file to let site config apply.
+ */
+.verity-host {
+  display: inline-block;
+  width: 100%;
+  --v-primary: #4f46e5;
+  --v-background: #ffffff;
+  --v-text: #18181b;
+  --v-border: #e4e4e7;
+  --v-muted: #71717a;
+  --v-success: #15803d;
+  --v-error: #b91c1c;
+  --v-radius: 12px;
+}
+.verity-host.verity-size-compact { max-width: 320px; }
+.verity-host.verity-size-normal { max-width: 360px; }
+.verity-host.verity-size-expanded { max-width: 420px; }

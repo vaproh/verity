@@ -1,0 +1,413 @@
+// Package config loads Verity's YAML configuration and applies environment
+// variable overrides. It performs the production safety checks that prevent
+// the server from starting with unsafe defaults.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"net/netip"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+type Config struct {
+	Env            string           `yaml:"env"`
+	Listen         string           `yaml:"listen"`
+	BaseURL        string           `yaml:"base_url"`
+	DataDir        string           `yaml:"data_dir"`
+	LogLevel       string           `yaml:"log_level"`
+	Admin          AdminConfig      `yaml:"admin"`
+	TLS            TLSConfig        `yaml:"tls"`
+	TrustedProxies []string         `yaml:"trusted_proxies"`
+	Database       DatabaseConfig   `yaml:"database"`
+	Assets         AssetsConfig     `yaml:"assets"`
+	Limits         LimitsConfig     `yaml:"limits"`
+	Tokens         TokensConfig     `yaml:"tokens"`
+	Sessions       SessionsConfig   `yaml:"sessions"`
+	Risk           RiskServerConfig `yaml:"risk"`
+	Retention      RetentionConfig  `yaml:"retention"`
+}
+
+type AdminConfig struct {
+	Username     string `yaml:"username"`
+	Password     string `yaml:"password"`      // plaintext; hashed in memory at startup, never written to disk
+	PasswordHash string `yaml:"password_hash"` // pbkdf2-sha256$iterations$salt$hash
+}
+
+type TLSConfig struct {
+	Mode     string `yaml:"mode"` // off | behind_proxy | direct
+	CertFile string `yaml:"cert_file"`
+	KeyFile  string `yaml:"key_file"`
+}
+
+type DatabaseConfig struct {
+	Path         string `yaml:"path"`
+	MaxOpenConns int    `yaml:"max_open_conns"`
+}
+
+type AssetsConfig struct {
+	Dir                     string `yaml:"dir"`
+	MaxUploadBytes          int64  `yaml:"max_upload_bytes"`
+	MaxImageDimension       int    `yaml:"max_image_dimension"`
+	MaxZipBytes             int64  `yaml:"max_zip_bytes"`
+	MaxZipEntries           int    `yaml:"max_zip_entries"`
+	MaxZipDecompressedBytes int64  `yaml:"max_zip_decompressed_bytes"`
+	PerSiteQuota            int    `yaml:"per_site_quota"`
+}
+
+type LimitsConfig struct {
+	MaxBodyBytes              int64 `yaml:"max_body_bytes"`
+	AdminLoginPerMinute       int   `yaml:"admin_login_per_minute"`
+	AdminRequestsPerMinute    int   `yaml:"admin_requests_per_minute"`
+	ChallengePerMinuteIP      int   `yaml:"challenge_per_minute_ip"`
+	ChallengePerMinuteSession int   `yaml:"challenge_per_minute_session"`
+	VerifyPerMinuteSession    int   `yaml:"verify_per_minute_session"`
+	VerifyPerMinuteIP         int   `yaml:"verify_per_minute_ip"`
+	SiteVerifyPerMinute       int   `yaml:"siteverify_per_minute"`
+	ReadHeaderTimeoutSeconds  int   `yaml:"read_header_timeout_seconds"`
+	ReadTimeoutSeconds        int   `yaml:"read_timeout_seconds"`
+	WriteTimeoutSeconds       int   `yaml:"write_timeout_seconds"`
+	IdleTimeoutSeconds        int   `yaml:"idle_timeout_seconds"`
+}
+
+type TokensConfig struct {
+	ExpirationSeconds int `yaml:"expiration_seconds"`
+}
+
+type SessionsConfig struct {
+	ExpirationSeconds int `yaml:"expiration_seconds"`
+}
+
+type RiskServerConfig struct {
+	Network NetworkConfig `yaml:"network"`
+}
+
+type NetworkConfig struct {
+	Feeds []NetworkFeed `yaml:"feeds"`
+}
+
+type NetworkFeed struct {
+	Name string `yaml:"name"`
+	Path string `yaml:"path"`
+	Kind string `yaml:"kind"` // blocklist | hosting | vpn | proxy
+}
+
+type RetentionConfig struct {
+	AuditDays           int `yaml:"audit_days"`
+	CleanupIntervalMins int `yaml:"cleanup_interval_minutes"`
+}
+
+// Default returns the built-in defaults. Env defaults to production so that an
+// unconfigured deployment fails closed instead of running insecurely.
+func Default() Config {
+	return Config{
+		Env:      "production",
+		Listen:   ":8080",
+		BaseURL:  "",
+		DataDir:  "/data",
+		LogLevel: "info",
+		Admin: AdminConfig{
+			Username: "admin",
+		},
+		TLS:            TLSConfig{Mode: "off"},
+		TrustedProxies: []string{},
+		Database: DatabaseConfig{
+			Path:         "",
+			MaxOpenConns: 8,
+		},
+		Assets: AssetsConfig{
+			Dir:                     "",
+			MaxUploadBytes:          5 << 20,
+			MaxImageDimension:       4096,
+			MaxZipBytes:             20 << 20,
+			MaxZipEntries:           200,
+			MaxZipDecompressedBytes: 60 << 20,
+			PerSiteQuota:            500,
+		},
+		Limits: LimitsConfig{
+			MaxBodyBytes:              1 << 20,
+			AdminLoginPerMinute:       10,
+			AdminRequestsPerMinute:    600,
+			ChallengePerMinuteIP:      30,
+			ChallengePerMinuteSession: 12,
+			VerifyPerMinuteSession:    30,
+			VerifyPerMinuteIP:         60,
+			SiteVerifyPerMinute:       600,
+			ReadHeaderTimeoutSeconds:  5,
+			ReadTimeoutSeconds:        60,
+			WriteTimeoutSeconds:       60,
+			IdleTimeoutSeconds:        60,
+		},
+		Tokens:    TokensConfig{ExpirationSeconds: 120},
+		Sessions:  SessionsConfig{ExpirationSeconds: 86400},
+		Risk:      RiskServerConfig{Network: NetworkConfig{Feeds: []NetworkFeed{}}},
+		Retention: RetentionConfig{AuditDays: 30, CleanupIntervalMins: 30},
+	}
+}
+
+// Load reads the YAML file at path (if non-empty), applies environment
+// overrides, fills derived paths and validates the result.
+func Load(path string) (*Config, error) {
+	cfg := Default()
+	if path != "" {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("read config: %w", err)
+		}
+		dec := yaml.NewDecoder(strings.NewReader(string(data)))
+		dec.KnownFields(true)
+		if err := dec.Decode(&cfg); err != nil {
+			return nil, fmt.Errorf("parse config %s: %w", path, err)
+		}
+	}
+	if err := applyEnv(&cfg); err != nil {
+		return nil, err
+	}
+	if cfg.BaseURL == "" && cfg.Env == "development" {
+		cfg.BaseURL = "http://localhost" + cfg.Listen
+		if strings.HasPrefix(cfg.Listen, ":") {
+			cfg.BaseURL = "http://localhost" + cfg.Listen
+		}
+	}
+	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
+	if cfg.Database.Path == "" {
+		cfg.Database.Path = filepath.Join(cfg.DataDir, "verity.db")
+	}
+	if cfg.Assets.Dir == "" {
+		cfg.Assets.Dir = filepath.Join(cfg.DataDir, "assets")
+	}
+	cfg.Env = strings.ToLower(strings.TrimSpace(cfg.Env))
+	cfg.LogLevel = strings.ToLower(strings.TrimSpace(cfg.LogLevel))
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	return &cfg, nil
+}
+
+func applyEnv(c *Config) error {
+	set := func(key string, dst *string) {
+		if v, ok := os.LookupEnv(key); ok {
+			*dst = v
+		}
+	}
+	set("VERITY_ENV", &c.Env)
+	set("VERITY_LISTEN", &c.Listen)
+	set("VERITY_BASE_URL", &c.BaseURL)
+	set("VERITY_DATA_DIR", &c.DataDir)
+	set("VERITY_LOG_LEVEL", &c.LogLevel)
+	set("VERITY_ADMIN_USERNAME", &c.Admin.Username)
+	set("VERITY_ADMIN_PASSWORD", &c.Admin.Password)
+	set("VERITY_ADMIN_PASSWORD_HASH", &c.Admin.PasswordHash)
+	set("VERITY_TLS_MODE", &c.TLS.Mode)
+	set("VERITY_TLS_CERT_FILE", &c.TLS.CertFile)
+	set("VERITY_TLS_KEY_FILE", &c.TLS.KeyFile)
+	set("VERITY_DATABASE_PATH", &c.Database.Path)
+	set("VERITY_ASSETS_DIR", &c.Assets.Dir)
+
+	if v, ok := os.LookupEnv("VERITY_TRUSTED_PROXIES"); ok {
+		c.TrustedProxies = splitList(v)
+	}
+	intSet := func(key string, dst *int) error {
+		v, ok := os.LookupEnv(key)
+		if !ok || strings.TrimSpace(v) == "" {
+			return nil
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil {
+			return fmt.Errorf("%s must be an integer", key)
+		}
+		*dst = n
+		return nil
+	}
+	int64Set := func(key string, dst *int64) error {
+		v, ok := os.LookupEnv(key)
+		if !ok || strings.TrimSpace(v) == "" {
+			return nil
+		}
+		n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+		if err != nil {
+			return fmt.Errorf("%s must be an integer", key)
+		}
+		*dst = n
+		return nil
+	}
+	for _, err := range []error{
+		intSet("VERITY_TOKEN_TTL", &c.Tokens.ExpirationSeconds),
+		intSet("VERITY_SESSION_TTL", &c.Sessions.ExpirationSeconds),
+		intSet("VERITY_DB_MAX_CONNS", &c.Database.MaxOpenConns),
+		int64Set("VERITY_MAX_BODY_BYTES", &c.Limits.MaxBodyBytes),
+	} {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func splitList(v string) []string {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return nil
+	}
+	if strings.HasPrefix(v, "[") {
+		v = strings.TrimSuffix(strings.TrimPrefix(v, "["), "]")
+	}
+	parts := strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' })
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.Trim(strings.TrimSpace(p), `"'`)
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+var placeholderPasswords = map[string]bool{
+	"change_this": true, "changeme": true, "change-me": true, "password": true,
+	"admin": true, "verity": true, "secret": true, "12345678": true, "1234567890": true,
+	"your-password": true, "replace-me": true,
+}
+
+// Validate checks configuration values and enforces production safety.
+func (c *Config) Validate() error {
+	if c.Env != "production" && c.Env != "development" {
+		return fmt.Errorf("env must be production or development, got %q", c.Env)
+	}
+	if c.Listen == "" {
+		return errors.New("listen must not be empty")
+	}
+	switch c.LogLevel {
+	case "debug", "info", "warn", "error":
+	default:
+		return fmt.Errorf("log_level must be debug, info, warn or error, got %q", c.LogLevel)
+	}
+	if c.Admin.Username == "" {
+		return errors.New("admin.username must not be empty")
+	}
+	if c.Admin.Password != "" && c.Admin.PasswordHash != "" {
+		return errors.New("set either admin.password or admin.password_hash, not both")
+	}
+	if c.Admin.Password == "" && c.Admin.PasswordHash == "" {
+		return errors.New("admin password is required: set VERITY_ADMIN_PASSWORD or admin.password_hash")
+	}
+	if c.Admin.PasswordHash != "" && !strings.HasPrefix(c.Admin.PasswordHash, "pbkdf2-sha256$") {
+		return errors.New("admin.password_hash must be a pbkdf2-sha256 hash")
+	}
+	if c.Tokens.ExpirationSeconds < 30 || c.Tokens.ExpirationSeconds > 900 {
+		return errors.New("tokens.expiration_seconds must be between 30 and 900")
+	}
+	if c.Sessions.ExpirationSeconds < 300 || c.Sessions.ExpirationSeconds > 30*86400 {
+		return errors.New("sessions.expiration_seconds must be between 300 and 2592000")
+	}
+	if c.Database.MaxOpenConns < 1 || c.Database.MaxOpenConns > 64 {
+		return errors.New("database.max_open_conns must be between 1 and 64")
+	}
+	if c.Assets.MaxUploadBytes < 1024 || c.Assets.MaxUploadBytes > 50<<20 {
+		return errors.New("assets.max_upload_bytes must be between 1 KiB and 50 MiB")
+	}
+	if c.Assets.MaxImageDimension < 64 || c.Assets.MaxImageDimension > 16384 {
+		return errors.New("assets.max_image_dimension must be between 64 and 16384")
+	}
+	if c.Assets.PerSiteQuota < 1 || c.Assets.PerSiteQuota > 100000 {
+		return errors.New("assets.per_site_quota must be between 1 and 100000")
+	}
+	if c.Limits.MaxBodyBytes < 1024 || c.Limits.MaxBodyBytes > 100<<20 {
+		return errors.New("limits.max_body_bytes must be between 1 KiB and 100 MiB")
+	}
+	if c.Retention.AuditDays < 1 || c.Retention.AuditDays > 3650 {
+		return errors.New("retention.audit_days must be between 1 and 3650")
+	}
+	for _, p := range c.TrustedProxies {
+		if _, err := parsePrefix(p); err != nil {
+			return fmt.Errorf("trusted_proxies: %w", err)
+		}
+	}
+	switch c.TLS.Mode {
+	case "off", "behind_proxy", "direct":
+	default:
+		return fmt.Errorf("tls.mode must be off, behind_proxy or direct, got %q", c.TLS.Mode)
+	}
+	if c.TLS.Mode == "direct" && (c.TLS.CertFile == "" || c.TLS.KeyFile == "") {
+		return errors.New("tls.mode direct requires tls.cert_file and tls.key_file")
+	}
+	for i, f := range c.Risk.Network.Feeds {
+		if f.Name == "" || f.Path == "" {
+			return fmt.Errorf("risk.network.feeds[%d] requires name and path", i)
+		}
+		switch f.Kind {
+		case "blocklist", "hosting", "vpn", "proxy":
+		default:
+			return fmt.Errorf("risk.network.feeds[%d].kind must be blocklist, hosting, vpn or proxy", i)
+		}
+	}
+
+	if c.Env == "production" {
+		if c.Admin.Password != "" {
+			pw := strings.ToLower(strings.TrimSpace(c.Admin.Password))
+			if len(c.Admin.Password) < 10 || placeholderPasswords[pw] {
+				return errors.New("refusing production start: admin password must be at least 10 characters and not a placeholder")
+			}
+		}
+		if c.BaseURL == "" {
+			return errors.New("refusing production start: base_url is required (must be https://...)")
+		}
+		u, err := url.Parse(c.BaseURL)
+		if err != nil || u.Scheme != "https" || u.Host == "" {
+			return errors.New("refusing production start: base_url must be an https:// URL")
+		}
+		if u.RawQuery != "" || u.Fragment != "" {
+			return errors.New("base_url must not contain a query string or fragment")
+		}
+	} else {
+		if c.BaseURL != "" {
+			u, err := url.Parse(c.BaseURL)
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				return errors.New("base_url must be an http(s):// URL")
+			}
+		}
+	}
+	return nil
+}
+
+// IsProduction reports whether the server runs in production mode.
+func (c *Config) IsProduction() bool { return c.Env == "production" }
+
+// IsHTTPS reports whether public URLs are served over HTTPS.
+func (c *Config) IsHTTPS() bool {
+	return strings.HasPrefix(c.BaseURL, "https://") || c.TLS.Mode == "direct"
+}
+
+// Prefixes parses TrustedProxies into netip prefixes. Bare IPs become /32 or /128.
+func (c *Config) Prefixes() []netip.Prefix {
+	out := make([]netip.Prefix, 0, len(c.TrustedProxies))
+	for _, p := range c.TrustedProxies {
+		if pfx, err := parsePrefix(p); err == nil {
+			out = append(out, pfx)
+		}
+	}
+	return out
+}
+
+func parsePrefix(s string) (netip.Prefix, error) {
+	s = strings.TrimSpace(s)
+	if strings.Contains(s, "/") {
+		pfx, err := netip.ParsePrefix(s)
+		if err != nil {
+			return netip.Prefix{}, fmt.Errorf("invalid CIDR %q", s)
+		}
+		return pfx.Masked(), nil
+	}
+	addr, err := netip.ParseAddr(s)
+	if err != nil {
+		return netip.Prefix{}, fmt.Errorf("invalid IP %q", s)
+	}
+	addr = addr.Unmap()
+	return netip.PrefixFrom(addr, addr.BitLen()), nil
+}

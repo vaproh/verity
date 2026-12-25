@@ -1,0 +1,162 @@
+import { test, expect, type Page } from "@playwright/test";
+import { loginUI, resetMock, topAction } from "./helpers";
+
+test.beforeEach(async ({ request }) => {
+  await resetMock(request);
+});
+
+async function openSecurity(page: Page): Promise<void> {
+  await loginUI(page);
+  await page.goto("/admin/#/security");
+  await expect(page.locator(".posture-tile").first()).toBeVisible();
+  await expect(page.locator(".audit-row").first()).toBeVisible();
+}
+
+test("security: posture, rate limits and hardening checklist match GET /admin/security", async ({ page }) => {
+  await openSecurity(page);
+  const info = await (await page.request.get("/api/v1/admin/security")).json();
+
+  const tiles = page.locator(".posture-tile");
+  await expect(tiles).toHaveCount(15);
+  const tile = (label: string) => page.locator(".posture-tile").filter({ has: page.locator(".overline", { hasText: new RegExp(`^${label}$`) }) });
+  await expect(tile("Environment")).toContainText("Development");
+  await expect(tile("HTTPS")).toContainText("Disabled");
+  await expect(tile("TLS mode")).toContainText("Off");
+  await expect(tile("Base URL")).toContainText("http://localhost:4173");
+  await expect(tile("Cookie security")).toContainText("Not secure");
+  await expect(tile("Cookie security")).toContainText("SameSite=Strict");
+  await expect(tile("Admin username")).toContainText("admin");
+  await expect(tile("Password source")).toContainText("Config");
+  await expect(tile("Trusted proxies")).toContainText("0");
+  await expect(tile("Token TTL")).toContainText("2 min");
+  await expect(tile("Token TTL")).toContainText("120 seconds");
+  await expect(tile("Session TTL")).toContainText("12 h");
+  await expect(tile("Session TTL")).toContainText("43,200 seconds");
+  await expect(tile("Audit retention")).toContainText("30 days");
+  await expect(tile("Network feeds")).toContainText("0");
+  await expect(tile("Network feeds")).toContainText("Reputation not configured");
+  await expect(tile("Version")).toContainText("v1.0.0");
+
+  // Rate limits table.
+  const limitRows = page.locator("table[aria-label='Rate limits'] tbody tr");
+  await expect(limitRows).toHaveCount(Object.keys(info.posture.rate_limits).length);
+  const adminRow = limitRows.filter({ hasText: "Admin sign-in attempts" });
+  await expect(adminRow).toContainText("per IP");
+  await expect(adminRow.locator("td").last()).toHaveText("10");
+  await expect(limitRows.filter({ hasText: "Server-side token redemption" })).toContainText("600");
+
+  // Hardening checklist.
+  await expect(page.locator(".check-list li")).toHaveCount(8);
+  await expect(page.locator(".check-list")).toContainText("Rotate site keys immediately if a secret key leaks");
+});
+
+test("security: changes the password with inline validation and mock-side checks", async ({ page }) => {
+  await openSecurity(page);
+  const form = page.locator(".password-form");
+  const current = form.getByLabel("Current password", { exact: true });
+  const next = form.getByLabel("New password", { exact: true });
+  const confirm = form.getByLabel("Confirm new password", { exact: true });
+  const submit = form.getByRole("button", { name: "Update password" });
+
+  // Empty submit → three inline errors, no request.
+  await submit.click();
+  await expect(form.locator(".field__error:not([hidden])")).toHaveText(["Enter your current password.", "Use at least 10 characters.", "The new passwords don’t match."]);
+  await expect(current).toHaveAttribute("aria-invalid", "true");
+
+  // Wrong current password → the server rejects it and the form says why.
+  await current.fill("not-the-password");
+  await next.fill("new-verity-pass-1");
+  await confirm.fill("new-verity-pass-1");
+  await submit.click();
+  await expect(form.locator(".callout--danger")).toContainText("Current password is incorrect.");
+  await expect(form.locator(".callout--danger")).toContainText("Couldn’t update the password");
+  await expect(current).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator(".toast").last()).toContainText("Current password is incorrect.");
+
+  // Too short, then mismatch.
+  await current.fill("verity-admin-123");
+  await next.fill("short");
+  await confirm.fill("short");
+  await submit.click();
+  await expect(form.locator(".field__error:not([hidden])")).toHaveText(["Use at least 10 characters."]);
+  await next.fill("new-verity-pass-1");
+  await confirm.fill("new-verity-pass-2");
+  await submit.click();
+  await expect(form.locator(".field__error:not([hidden])")).toHaveText(["The new passwords don’t match."]);
+
+  // Success resets the form and shows confirmation.
+  await confirm.fill("new-verity-pass-1");
+  const req = page.waitForResponse((r) => r.url().endsWith("/api/v1/admin/password") && r.request().method() === "POST");
+  await submit.click();
+  expect((await req).status()).toBe(200);
+  await expect(form.locator(".callout--ok")).toContainText("Password updated");
+  await expect(page.locator(".toast").last()).toContainText("Password updated.");
+  await expect(current).toHaveValue("");
+  await expect(next).toHaveValue("");
+  await expect(confirm).toHaveValue("");
+
+  // The new password is required on the next sign-in.
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("heading", { name: "Sign in to the console" })).toBeVisible();
+  await page.getByLabel("Username").fill("admin");
+  await page.getByLabel("Password", { exact: true }).fill("verity-admin-123");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("alert")).toContainText("Incorrect username or password.");
+  await page.getByLabel("Password", { exact: true }).fill("new-verity-pass-1");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.locator(".sidebar .nav-link").first()).toBeVisible();
+});
+
+test("security: filters the audit log by level, expands JSON data and refreshes", async ({ page }) => {
+  await openSecurity(page);
+  const info = await (await page.request.get("/api/v1/admin/security")).json();
+  const audit = info.audit as { level: string; event: string; data: Record<string, unknown> | null }[];
+  const warnCount = audit.filter((e) => ["warn", "warning"].includes(e.level.toLowerCase())).length;
+  const errorCount = audit.filter((e) => ["error", "critical"].includes(e.level.toLowerCase())).length;
+
+  const rows = page.locator(".audit-row");
+  await expect(rows).toHaveCount(audit.length);
+  await expect(page.locator(".audit-filter[data-audit-filter='all']")).toContainText(String(audit.length));
+  await expect(page.locator(".audit-filter[data-audit-filter='warn']")).toContainText(String(warnCount));
+  await expect(page.locator(".audit-filter[data-audit-filter='error']")).toContainText(String(errorCount));
+
+  // Filter: warnings.
+  await page.locator(".audit-filter[data-audit-filter='warn']").click();
+  await expect(page.locator(".audit-filter[data-audit-filter='warn']")).toHaveAttribute("aria-pressed", "true");
+  await expect(rows).toHaveCount(warnCount);
+  for (const t of await rows.locator(".pill").allTextContents()) expect(t).toBe("Warn");
+  await expect(rows.first()).toBeFocused();
+
+  // Filter: errors.
+  await page.locator(".audit-filter[data-audit-filter='error']").click();
+  await expect(rows).toHaveCount(errorCount);
+  await expect(rows.first()).toContainText("token.reuse_detected");
+  for (const t of await rows.locator(".pill").allTextContents()) expect(t).toBe("Error");
+
+  // Back to all.
+  await page.locator(".audit-filter[data-audit-filter='all']").click();
+  await expect(rows).toHaveCount(audit.length);
+
+  // Expand a row with JSON data.
+  const loginRow = rows.filter({ hasText: "auth.login" }).first();
+  const expander = loginRow.locator(".row-expander");
+  await expect(expander).toHaveAttribute("aria-expanded", "false");
+  await expander.click();
+  await expect(expander).toHaveAttribute("aria-expanded", "true");
+  const pre = page.locator("pre.audit-json:visible");
+  await expect(pre).toHaveCount(1);
+  const parsed = JSON.parse((await pre.textContent()) ?? "{}");
+  expect(parsed).toHaveProperty("ip_hash");
+  // Collapse by clicking the row.
+  await loginRow.locator("td").nth(2).click();
+  await expect(expander).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("pre.audit-json:visible")).toHaveCount(0);
+
+  // Refresh re-fetches the security payload.
+  const refreshed = page.waitForResponse((r) => r.url().endsWith("/api/v1/admin/security") && r.request().method() === "GET");
+  await page.locator("#audit-log").getByRole("button", { name: "Refresh audit log" }).click();
+  await refreshed;
+  await expect(page.locator(".toast").last()).toContainText("Security data refreshed.");
+  await expect(page.locator(".audit-row").first()).toBeVisible();
+  await expect(topAction(page).getByRole("button", { name: "Refresh" })).toBeEnabled();
+});

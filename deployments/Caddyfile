@@ -1,0 +1,10 @@
+# Caddy automatically provisions and renews TLS certificates.
+{$CAPTCHA_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy verity:8080 {
+		header_up X-Forwarded-Proto {scheme}
+	}
+	header {
+		-Server
+	}
+}

@@ -1,0 +1,46 @@
+# systemd unit for a standalone Verity binary on a VPS (no Docker).
+#
+#   sudo useradd --system --home /var/lib/verity --shell /usr/sbin/nologin verity
+#   sudo install -m 0755 verity /usr/local/bin/verity
+#   sudo install -d -o verity -g verity -m 0750 /var/lib/verity
+#   sudo install -d -o root -g verity -m 0750 /etc/verity
+#   sudo install -m 0640 -o root -g verity verity.yaml /etc/verity/verity.yaml
+#   sudo install -m 0640 -o root -g verity verity.env /etc/verity/verity.env   # VERITY_ADMIN_PASSWORD=...
+#   sudo cp deployments/verity.service /etc/systemd/system/verity.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now verity
+[Unit]
+Description=Verity CAPTCHA server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=verity
+Group=verity
+EnvironmentFile=/etc/verity/verity.env
+ExecStart=/usr/local/bin/verity serve --config /etc/verity/verity.yaml
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+KillSignal=SIGTERM
+
+# Hardening: Verity only needs to write its own data directory.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+ReadWritePaths=/var/lib/verity
+CapabilityBoundingSet=
+AmbientCapabilities=
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

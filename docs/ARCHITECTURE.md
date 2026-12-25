@@ -47,7 +47,7 @@ Client telemetry (`browser` object) is a claim, never proof: it can only be one 
 |---|---|---|---|
 | Proof of work | `pow` | nonce | SHA-256 leading-zero-bits Hashcash construction bound to challenge, session and expiry; solved in a Web Worker |
 | Arithmetic | `arithmetic` | integer | add/sub/mul, configurable difficulty, keyboard input |
-| Image selection | `image` | tile ids | modes `select_category`, `odd_one_out`, `pairs` over built-in and per-site assets |
+| Image selection | `image` | tile ids | modes `select_category`, `odd_one_out`, `pairs` over built-in and per-site assets (154 original PNG illustrations + uploads) |
 | Text recognition | `text` | string | PNG rendered server-side with embedded Go fonts, noise and lines; never exposes the code in the payload |
 | Audio | `audio` | digits | concatenated embedded TTS digit samples with noise; no runtime TTS dependency |
 
@@ -78,9 +78,17 @@ SQLite (pure-Go `modernc.org/sqlite`, WAL, foreign keys, busy timeout, bounded c
 
 See [SECURITY.md](SECURITY.md) for the full model and operational guidance.
 
-## Performance
+## Performance and write path
 
-Design choices that keep the hot path small: single process, no ORM, no external cache, in-memory rate limiting, indexed SQLite queries, prepared statements, embedded immutable assets, a widget under 15 KB gzipped and a pure-Go binary. `docs/PERFORMANCE.md` records measured numbers and how to reproduce them.
+Design choices that keep the hot path small: single process, no ORM, no external cache, in-memory rate limiting, indexed SQLite queries, embedded immutable assets and a pure-Go binary. `docs/PERFORMANCE.md` records measured numbers and how to reproduce them.
+
+The hot path uses three write patterns:
+
+1. **Create (passive or interactive)** — one transaction (`CreatePassiveVerification` or `CreateIssuedChallenge`) inserts the new session if any, the challenge, its lifecycle state, the token (passive), session counters and the per-request audit rows.
+2. **Verify** — `BeginChallengeVerify` atomically claims the attempt, then `CompleteChallengeVerify` or `FailChallengeVerify` finishes it (and inserts a token on success) in one transaction.
+3. **Redeem (`siteverify`)** — `ConsumeToken` is a single conditional `UPDATE`.
+
+Non-critical audit rows (risk decisions, challenge events, token events) are queued and written by a background goroutine in batches (up to 128 rows or every 20 ms) off the request path. If the queue is full the write happens synchronously instead of dropping data. Admin audit entries and rate-limit/abuse events are written synchronously. `Engine.Close` drains the queue during graceful shutdown.
 
 ## Known limitations
 

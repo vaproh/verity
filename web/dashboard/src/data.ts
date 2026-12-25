@@ -371,6 +371,8 @@ export interface SiteItem {
   updated_at: string;
   public_key: string;
   stats: Stats24h;
+  /** True when the response actually carried 24h counters. */
+  stats_known: boolean;
 }
 
 export interface KeyItem {
@@ -436,6 +438,7 @@ export function normalizeSiteItem(raw: unknown, keys: KeyItem[] = []): SiteItem 
   const base = asObj(outer.site ?? outer);
   const merged = { ...outer, ...base };
   const statsRaw = merged.stats_24h ?? merged.stats ?? merged.stats24h ?? null;
+  const flatStats = "requests_24h" in merged || "verified_24h" in merged || "passive_24h" in merged;
   const stats = statsRaw
     ? normalizeStats(statsRaw)
     : {
@@ -450,6 +453,7 @@ export function normalizeSiteItem(raw: unknown, keys: KeyItem[] = []): SiteItem 
     updated_at: pickStr(merged, "updated_at", pickStr(merged, "created_at")),
     public_key: pickPublicKey(outer, base, keys),
     stats,
+    stats_known: statsRaw !== null || flatStats,
   };
 }
 

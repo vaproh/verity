@@ -57,7 +57,7 @@ All randomness comes from `crypto/rand`. Verification tokens live 120 seconds by
 - No canvas, audio, font or hardware fingerprinting. The browser report is limited to booleans (`js`, `webcrypto`, `worker`) and an initialization time.
 - Raw IPs and raw user agents are not stored in the database.
 - Session records store a hash of the IP, a hash of the User-Agent and counters.
-- `audit_logs` keep decisions, scores, reasons and signal summaries for administrator visibility and are pruned by the retention job (default 30 days). They never contain cookies, session tokens or full headers.
+- `audit_logs` keep decisions, scores, reasons and signal summaries for administrator visibility and are pruned by the retention job (default 30 days). They never contain cookies, session tokens or full headers. Non-critical audit rows are written from an in-memory queue in small batches (20 ms); admin actions and abuse events are synchronous. A hard crash can lose the last few milliseconds of queued audit rows — never tokens, rate limits or consumption state.
 
 ## Secure deployment checklist
 
@@ -70,6 +70,8 @@ All randomness comes from `crypto/rand`. Verification tokens live 120 seconds by
 7. Back up `/data/verity.db` (using `sqlite3 .backup` or the built-in `verity backup` command) and `/data/assets`.
 8. Monitor `rate_limited`, `risk_blocked` and `token_reuse` events in the dashboard audit log.
 9. Rotate site keys from the dashboard if a secret key leaks. Old keys are revoked immediately.
+10. Send `trusted_proxies` only the reverse proxy addresses; otherwise clients can spoof their IP for rate limiting and risk analysis.
+11. Keep the admin password in `VERITY_ADMIN_PASSWORD` or `VERITY_ADMIN_PASSWORD_HASH`, or change it from the dashboard (stored as a PBKDF2 hash in the database).
 
 ## Out of scope for V1
 

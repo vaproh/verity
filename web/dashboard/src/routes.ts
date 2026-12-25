@@ -81,7 +81,7 @@ export function parseRoute(hash: string): Route {
   const raw = (hash ?? "").trim();
   let path = raw.replace(/^#\/?/, "").split(/[?&]/)[0] ?? "";
   path = path.replace(/\/+$/, "").toLowerCase();
-  if (path === "") return { page: "overview", known: raw === "#/overview" || raw === "#/overview/" || raw === "" || raw === "#" || raw === "#/" };
+  if (path === "") return { page: "overview", known: raw === "#/overview" || raw === "#/overview/" || raw === "" || raw === "#" || raw === "#/", raw };
   if (path === "login") return { page: "login", known: true, raw };
   if (PAGE_SET.has(path)) return { page: path as ConsolePage, known: true, raw };
   return { page: "overview", known: false, raw };

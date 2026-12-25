@@ -349,8 +349,8 @@ CATS.animals = (() => {
         E(168, 86, 27, 21, brown, 'transform="rotate(10 168 86)"') +
         E(193, 96, 16, 12, sand) + C(205, 92, 5, ink) +
         Eye(167, 82, 4.5, ink) + S('M192 104 Q200 108 206 100', ink, 3) + Blush(176, 96, 6, 4, pink) +
-        E(148, 48, 9, 26, brown, 'transform="rotate(-18 148 48)"') + E(148, 50, 4.5, 16, pink, 'transform="rotate(-18 148 50)"') +
-        E(170, 42, 9, 26, brown, 'transform="rotate(8 170 42)"') + E(170, 44, 4.5, 16, pink, 'transform="rotate(8 170 44)"'),
+        E(146, 52, 10, 22, brown, 'transform="rotate(-26 146 52)"') + E(146, 54, 4.5, 13, pink, 'transform="rotate(-26 146 54)"') +
+        E(170, 46, 10, 22, brown, 'transform="rotate(14 170 46)"') + E(170, 48, 4.5, 13, pink, 'transform="rotate(14 170 48)"'),
     },
   };
 })();
@@ -697,7 +697,6 @@ CATS.food = (() => {
       strawberry: () => Shadow(128, 224, 48, 5) +
         P('M128 212 C90 194 56 156 60 112 C64 82 98 72 128 90 C158 72 192 82 196 112 C200 156 166 194 128 212 Z', '#E3494A') +
         S('M80 118 Q80 136 90 150', '#F58078', 6) +
-        repeat(0, () => '') +
         E(100, 118, 3, 5, '#F8D66B') + E(128, 110, 3, 5, '#F8D66B') + E(156, 118, 3, 5, '#F8D66B') +
         E(88, 146, 3, 5, '#F8D66B') + E(116, 142, 3, 5, '#F8D66B') + E(144, 142, 3, 5, '#F8D66B') + E(172, 148, 3, 5, '#F8D66B') +
         E(102, 172, 3, 5, '#F8D66B') + E(128, 176, 3, 5, '#F8D66B') + E(154, 174, 3, 5, '#F8D66B') + E(128, 198, 3, 5, '#F8D66B') +
@@ -998,6 +997,636 @@ CATS.nature = (() => {
         S('M121 96 L121 182', '#E4F3FA', 5) + S('M131 100 L131 176', '#E4F3FA', 5) + S('M139 94 L139 184', '#E4F3FA', 4) +
         P('M48 204 Q88 190 128 200 Q168 190 208 204 Q216 214 206 220 L54 220 Q40 214 48 204 Z', skyD) +
         C(116, 196, 10, white) + C(132, 198, 12, white) + C(102, 200, 8, white) + C(146, 201, 8, white) + C(124, 186, 7, white),
+    },
+  };
+})();
+
+// ===================== OBJECTS =====================
+CATS.objects = (() => {
+  const indigo = '#4B4FA8', indigoD = '#363A86', indigoL = '#9DA2E0', lavender = '#D9D8F5';
+  const amber = '#F0A93A', amberD = '#D68A24', amberL = '#F8D28C', cream = '#FFF6E6', charcoal = '#33344A';
+  const coral = '#E56B5C', coralD = '#C9503F', teal = '#3C9A93', tealL = '#9AD6D0', white = '#FFFDF8';
+  const gray = '#A8B0C2', grayD = '#7C86A0', pink = '#F29BB0', green = '#6CAE6B', wood = '#C98B52', woodD = '#A96F3C';
+  const glassBlue = '#8FB7DB';
+  return {
+    title: 'Objects',
+    tints: [
+      ['#ECEAFA', '#D7D3F3', '#E4E1F7'],
+      ['#FBF0DC', '#F2E1BD', '#F7E9D0'],
+      ['#E9EEF9', '#D1DDF2', '#DFE7F6'],
+      ['#F7EBF4', '#EAD2E5', '#F1DFEE'],
+    ],
+    items: {
+      book: () => Shadow(128, 220, 66, 7) +
+        P('M128 190 Q90 170 34 178 L34 76 Q90 68 128 90 Q166 68 222 76 L222 178 Q166 170 128 190 Z', indigo) +
+        P('M128 182 Q92 162 44 168 L44 76 Q92 66 128 86 Z', cream) +
+        P('M128 182 Q164 162 212 168 L212 76 Q164 66 128 86 Z', cream) +
+        R(158, 70, 22, 42, 0, coral) + P('M158 112 L169 101 L180 112 Z', cream) +
+        S('M128 88 L128 182', indigoD, 5) +
+        S('M58 98 Q84 93 112 104', indigoL, 5) + S('M58 116 Q84 111 112 122', indigoL, 5) + S('M58 134 Q84 129 112 140', indigoL, 5) + S('M58 152 Q78 148 98 154', indigoL, 5) +
+        S('M144 104 Q172 93 198 98', indigoL, 5) + S('M144 122 Q172 111 198 116', indigoL, 5) + S('M144 140 Q172 129 198 134', indigoL, 5) + S('M144 154 Q164 149 182 153', indigoL, 5),
+
+      clock: () => Shadow(128, 230, 54, 5) +
+        S('M80 204 L64 222', indigoD, 9) + S('M176 204 L192 222', indigoD, 9) +
+        C(74, 74, 22, amber) + C(74, 74, 8, amberD) + C(182, 74, 22, amber) + C(182, 74, 8, amberD) +
+        S('M128 46 L128 60', indigoD, 6) + C(128, 43, 6, indigoD) +
+        C(128, 138, 82, indigo) + C(128, 138, 66, cream) +
+        repeat(12, (i) => { const [x, y] = Pt(128, 138, i * 30, i % 3 === 0 ? 49 : 56), [x2, y2] = Pt(128, 138, i * 30, 61);
+          return L(x, y, x2, y2, i % 3 === 0 ? indigoD : indigoL, i % 3 === 0 ? 5 : 3); }) +
+        S('M128 138 L128 100', indigoD, 9) + S('M128 138 L158 154', coral, 8) +
+        C(128, 138, 8, indigoD) + C(128, 138, 3.5, coral),
+
+      key: () => Shadow(128, 222, 50, 6) +
+        Rot(-32, 128, 128,
+          Ring(128, 66, 26, indigo, 16) + C(128, 66, 6, amberD) +
+          R(120, 88, 16, 116, 7, indigo) +
+          R(112, 118, 32, 13, 5, amber) + R(134, 148, 28, 14, 4, indigo) + R(134, 174, 22, 12, 4, indigo) +
+          S('M126 98 L126 112', indigoL, 4)),
+
+      lamp: () => Shadow(128, 224, 58, 6) +
+        S('M38 92 L24 86', amberD, 5) + S('M32 120 L18 120', amberD, 5) + S('M218 92 L232 86', amberD, 5) + S('M224 120 L238 120', amberD, 5) +
+        S('M168 136 L168 170', amberD, 4) + C(168, 174, 6, coral) +
+        P('M76 62 L180 62 L208 126 Q210 136 200 136 L56 136 Q46 136 48 126 Z', amber) +
+        S('M60 120 L196 120', amberL, 6) + S('M92 74 L72 110', amberL, 6) +
+        S('M128 136 L128 196', indigoD, 10) +
+        P('M104 190 Q128 178 152 190 L164 212 Q164 220 156 220 L100 220 Q92 220 92 212 Z', indigo) + S('M110 198 Q128 188 146 198', indigoL, 5),
+
+      umbrella: () => S('M128 40 L128 198 Q128 220 108 220 Q90 220 90 202', charcoal, 9) +
+        P('M28 132 C34 78 76 38 128 38 C180 38 222 78 228 132 Q203 112 178 132 Q153 112 128 132 Q103 112 78 132 Q53 112 28 132 Z', indigo) +
+        P('M128 38 Q168 62 178 132 Q153 112 128 132 Z', indigoL) +
+        S('M128 38 L78 132', indigoD, 4) + S('M128 38 L178 132', indigoD, 4) +
+        C(128, 36, 7, amber),
+
+      camera: () => Shadow(128, 216, 70, 8) +
+        P('M92 90 L104 66 Q108 58 118 58 L146 58 Q156 58 160 66 L170 90 Z', indigoD) +
+        R(166, 68, 30, 14, 7, coral) +
+        R(34, 88, 188, 114, 22, indigo) +
+        R(50, 102, 28, 14, 6, cream) + R(150, 102, 18, 10, 4, amberL) +
+        C(128, 146, 52, charcoal) + C(128, 146, 41, grayD) + C(128, 146, 32, glassBlue) +
+        S('M108 132 Q116 122 128 120', white, 5) + C(146, 158, 5, '#BFE0EF'),
+
+      guitar: () => Shadow(128, 232, 44, 4) +
+        R(118, 38, 20, 102, 6, woodD) +
+        R(108, 16, 40, 32, 8, charcoal) + C(102, 26, 5, amberD) + C(102, 40, 5, amberD) + C(154, 26, 5, amberD) + C(154, 40, 5, amberD) +
+        E(128, 178, 58, 48, amber) + E(128, 120, 42, 38, amber) +
+        S('M88 156 Q90 172 104 180', amberL, 6) +
+        P('M148 128 Q170 144 160 166 Q150 156 140 142 Z', coral) +
+        Ring(128, 126, 22, amberD, 4) + C(128, 126, 19, '#6B4329') +
+        R(102, 180, 52, 12, 6, charcoal) +
+        repeat(4, (i) => L(119 + i * 6, 34, 119 + i * 6, 184, cream, 2)),
+
+      pencil: () => Shadow(128, 224, 52, 5) +
+        Rot(-45, 128, 128,
+          P('M14 112 Q12 106 20 106 L34 106 L34 150 L20 150 Q12 150 14 142 Z', pink) +
+          R(32, 106, 24, 44, 4, gray) + S('M40 106 L40 150', grayD, 3) + S('M48 106 L48 150', grayD, 3) +
+          R(54, 106, 130, 44, 5, amber) + R(58, 120, 122, 10, 0, coral) + S('M60 138 L170 138', amberD, 4) +
+          P('M182 106 L222 124 Q228 128 222 132 L182 150 Z', '#F1D3A4') +
+          P('M212 120 L236 128 L212 136 Z', charcoal)),
+
+      scissors: () => Ring(84, 202, 22, indigo, 12) + Ring(172, 202, 22, indigo, 12) +
+        S('M96 184 L128 122', indigo, 12) + S('M160 184 L128 122', indigo, 12) +
+        P('M122 116 L44 34 Q38 26 48 28 L136 104 Z', gray) + P('M134 116 L212 34 Q218 26 208 28 L120 104 Z', gray) +
+        S('M58 46 L122 110', '#D5DBE3', 4) + S('M198 46 L134 110', '#D5DBE3', 4) +
+        C(128, 118, 9, amber) + C(128, 118, 4, amberD),
+
+      glasses: () => R(32, 102, 82, 64, 22, '#BFE2EE', `stroke="${indigo}" stroke-width="10"`) + R(142, 102, 82, 64, 22, '#BFE2EE', `stroke="${indigo}" stroke-width="10"`) +
+        S('M114 120 Q128 104 142 120', indigo, 10) +
+        S('M32 122 L16 112', indigo, 9) + S('M224 122 L240 112', indigo, 9) +
+        S('M50 122 L68 112', white, 5) + S('M160 122 L178 112', white, 5),
+
+      phone: () => Shadow(128, 228, 44, 5) +
+        R(78, 28, 100, 194, 24, indigo) + R(88, 46, 80, 146, 10, '#DDEBFA') +
+        R(116, 35, 24, 5, 3, indigoD) + C(154, 38, 3, indigoD) +
+        [coral, amber, teal, indigoL, green, pink, amberD, indigo, coralD].map((col, i) =>
+          R(94 + (i % 3) * 25, 58 + Math.floor(i / 3) * 27, 18, 18, 5, col)).join('') +
+        R(100, 170, 56, 10, 5, indigoL) + R(112, 202, 32, 5, 2.5, indigoL),
+
+      laptop: () => Shadow(128, 214, 84, 7) +
+        R(42, 46, 172, 120, 12, charcoal) + R(54, 58, 148, 96, 6, glassBlue) +
+        R(68, 72, 72, 10, 5, white) + R(68, 90, 96, 8, 4, '#C7E0F2') + R(68, 104, 60, 8, 4, '#C7E0F2') +
+        R(126, 108, 12, 30, 3, indigo) + R(144, 96, 12, 42, 3, amber) + R(162, 116, 12, 22, 3, coral) + R(180, 102, 10, 36, 3, teal) +
+        P('M22 170 L234 170 L224 198 Q220 206 210 206 L46 206 Q36 206 32 198 Z', gray) + R(106, 172, 44, 8, 4, grayD),
+
+      watch: () => R(104, 14, 48, 64, 14, amber) + R(104, 172, 48, 64, 14, amber) +
+        R(100, 14, 56, 12, 5, amberD) + C(128, 198, 4, amberD) + C(128, 214, 4, amberD) + C(128, 226, 4, amberD) +
+        R(186, 118, 12, 20, 4, amberD) +
+        C(128, 128, 58, indigo) + C(128, 128, 48, indigoD) + C(128, 128, 42, cream) +
+        L(128, 94, 128, 101, indigoD, 4) + L(128, 155, 128, 162, indigoD, 4) + L(94, 128, 101, 128, indigoD, 4) + L(155, 128, 162, 128, indigoD, 4) +
+        S('M128 128 L128 100', charcoal, 6) + S('M128 128 L148 136', charcoal, 6) + C(128, 128, 5, coral),
+
+      bell: () => Shadow(128, 222, 46, 5) +
+        S('M48 90 Q38 104 42 120', amberD, 5) + S('M208 90 Q218 104 214 120', amberD, 5) +
+        C(128, 44, 10, amberD) +
+        P('M128 52 C168 52 184 84 184 124 L188 160 Q190 172 178 172 L78 172 Q66 172 68 160 L72 124 C72 84 88 52 128 52 Z', amber) +
+        S('M102 96 Q94 112 94 132', amberL, 8) +
+        R(62, 168, 132, 16, 8, amberD) +
+        C(128, 196, 12, indigo) + C(124, 192, 3, indigoL),
+
+      gift: () => Shadow(128, 224, 78, 7) +
+        R(52, 112, 152, 104, 12, coral) + R(52, 150, 152, 20, 0, cream) +
+        R(40, 90, 176, 34, 10, coralD) +
+        R(116, 88, 24, 128, 0, cream) +
+        P('M128 92 C104 56 62 56 66 82 C68 102 104 100 128 92 Z', cream) + P('M128 92 C152 56 194 56 190 82 C188 102 152 100 128 92 Z', cream) +
+        C(128, 92, 12, amberD) + C(128, 90, 7, amber),
+
+      hammer: () => Shadow(128, 222, 54, 6) +
+        Rot(-38, 128, 128,
+          R(40, 116, 154, 24, 12, wood) + S('M64 128 L160 128', woodD, 3) + R(34, 116, 14, 24, 7, woodD) +
+          P('M190 84 Q172 54 146 66 Q172 76 190 100 Z', gray) +
+          R(186, 76, 32, 78, 8, grayD) + R(214, 80, 10, 70, 5, gray)),
+
+      anchor: () => Shadow(128, 222, 52, 6) +
+        Ring(128, 46, 16, indigo, 10) +
+        R(86, 84, 84, 14, 7, indigo) + C(84, 91, 7, amberD) + C(172, 91, 7, amberD) +
+        R(121, 68, 14, 124, 6, indigo) +
+        S('M54 146 Q64 196 128 198 Q192 196 202 146', indigo, 16) +
+        P('M58 150 L38 138 L44 170 Z', indigo) + P('M198 150 L218 138 L212 170 Z', indigo) +
+        S('M126 72 L126 104', indigoL, 4),
+
+      compass: () => Shadow(128, 224, 56, 6) +
+        Ring(128, 46, 13, indigo, 8) +
+        C(128, 136, 82, indigo) + C(128, 136, 70, amber) + C(128, 136, 60, cream) +
+        repeat(8, (i) => { const [x, y] = Pt(128, 136, i * 45, i % 2 ? 50 : 48), [x2, y2] = Pt(128, 136, i * 45, 57);
+          return L(x, y, x2, y2, indigo, i % 2 ? 3 : 5); }) +
+        P('M128 80 L144 136 L112 136 Z', coral) + P('M128 192 L112 136 L144 136 Z', indigoD) +
+        C(128, 136, 8, indigo) + C(128, 136, 3.5, amberL),
+
+      magnet: () => Shadow(128, 216, 56, 6) +
+        S('M110 44 L104 34', amber, 4) + S('M146 44 L152 34', amber, 4) + Spark(128, 32, 8, amber) +
+        P('M54 64 L90 64 L90 130 Q90 170 128 170 Q166 170 166 130 L166 64 L202 64 L202 132 Q202 208 128 208 Q54 208 54 132 Z', coral) +
+        S('M66 100 L66 134', '#F09082', 6) +
+        R(54, 56, 36, 26, 4, cream) + R(166, 56, 36, 26, 4, cream) +
+        S('M54 82 L90 82', coralD, 3) + S('M166 82 L202 82', coralD, 3),
+
+      kite: () => {
+        const bow = (x, y, c1, c2) => P(`M${x} ${y} L${x - 18} ${y - 9} L${x - 15} ${y + 9} Z`, c1) + P(`M${x} ${y} L${x + 18} ${y - 9} L${x + 15} ${y + 9} Z`, c2);
+        return S('M128 198 C150 216 140 234 114 234 L60 224', indigo, 4) +
+          bow(116, 234, amber, teal) + bow(74, 227, teal, amber) +
+          P('M128 28 L128 108 L50 108 Z', coral) + P('M128 28 L206 108 L128 108 Z', cream) +
+          P('M50 108 L128 196 L128 108 Z', teal) + P('M128 108 L206 108 L128 196 Z', amber) +
+          S('M128 30 L128 194', indigo, 4) + S('M52 108 L204 108', indigo, 4);
+      },
+
+      trophy: () => Shadow(128, 222, 52, 6) +
+        S('M84 68 Q46 66 52 100 Q58 124 90 122', amberD, 12) + S('M172 68 Q210 66 204 100 Q198 124 166 122', amberD, 12) +
+        R(118, 148, 20, 32, 4, amberD) +
+        P('M80 52 L176 52 Q176 108 152 130 Q140 142 136 148 L120 148 Q116 142 104 130 Q80 108 80 52 Z', amber) +
+        S('M96 68 Q96 92 108 108', amberL, 6) +
+        Poly(starPts(128, 92, 20, 8.5), cream, `stroke="${cream}" stroke-width="4" stroke-linejoin="round"`) +
+        R(100, 178, 56, 14, 5, amberD) +
+        R(84, 188, 88, 26, 10, indigo) + R(110, 196, 36, 10, 4, amberL),
+
+      backpack: () => Shadow(128, 224, 56, 6) +
+        S('M74 94 Q48 122 58 176', indigoD, 12) + S('M182 94 Q208 122 198 176', indigoD, 12) +
+        S('M108 78 Q108 52 128 52 Q148 52 148 78', indigoD, 9) +
+        P('M70 102 Q70 76 94 76 L162 76 Q186 76 186 102 L190 194 Q190 216 168 216 L88 216 Q66 216 66 194 Z', indigo) +
+        P('M70 102 Q70 80 94 80 L162 80 Q186 80 186 102 L186 116 Q128 138 70 116 Z', indigoD) +
+        S('M78 116 Q128 134 178 116', amber, 5) + C(176, 118, 5, amber) + S('M176 118 L182 130', amber, 4) +
+        R(114, 132, 28, 10, 4, cream) +
+        R(90, 150, 76, 50, 16, indigoD) + S('M98 164 L158 164', amber, 5) + C(158, 164, 5, amber) + S('M158 164 L164 176', amber, 4),
+    },
+  };
+})();
+
+// ===================== ARCHITECTURE =====================
+CATS.architecture = (() => {
+  const slate = '#4C6278', slateD = '#364A5E', slateL = '#8FA6BA', slateXL = '#C9D6E2';
+  const sand = '#E4C594', sandD = '#C7A36C', sandL = '#F3E2C0', cream = '#FBF3E3';
+  const brick = '#C96A4E', brickD = '#A5503A', charcoal = '#2E3846', green = '#5B8F78', greenD = '#3F6E5A';
+  const gold = '#E2B04A', goldL = '#F6D98A', blueL = '#BFD9EC', white = '#FFFDF8', roof = '#B65C46';
+  const water = '#6FA8CF';
+  return {
+    title: 'Architecture',
+    tints: [
+      ['#EBF0F5', '#D5DFE9', '#E2E9F0'],
+      ['#F6EFE3', '#E9DCC6', '#F1E8D8'],
+      ['#E9F0EE', '#D3E1DD', '#DFE9E6'],
+      ['#F4EEEA', '#E6D9D2', '#EEE4DE'],
+    ],
+    items: {
+      house: () => Shadow(128, 224, 76, 7) +
+        R(166, 58, 22, 50, 4, brickD) + R(162, 52, 30, 10, 5, brickD) +
+        R(56, 122, 144, 96, 6, sandL) +
+        P('M28 128 L128 46 L228 128 Z', roof, `stroke="${roof}" stroke-width="10" stroke-linejoin="round"`) +
+        C(128, 104, 14, blueL, `stroke="${cream}" stroke-width="5"`) +
+        R(74, 144, 32, 32, 6, blueL, `stroke="${cream}" stroke-width="5"`) + S('M90 146 L90 174', cream, 4) + S('M76 160 L104 160', cream, 4) +
+        R(150, 144, 32, 32, 6, blueL, `stroke="${cream}" stroke-width="5"`) + S('M166 146 L166 174', cream, 4) + S('M152 160 L180 160', cream, 4) +
+        R(112, 160, 32, 56, 14, slate) + C(136, 190, 4, gold) +
+        R(102, 216, 52, 8, 4, slateL),
+
+      castle: () => {
+        const merlons = (x0, y, n, step, w, h, fill) => repeat(n, (i) => R(x0 + i * step, y, w, h, 2, fill));
+        return Shadow(128, 224, 88, 7) +
+          R(58, 112, 140, 102, 4, sand) + merlons(58, 98, 6, 24, 14, 18, sand) +
+          R(36, 86, 46, 128, 6, slate) + merlons(36, 72, 3, 16, 12, 18, slateD) +
+          R(174, 86, 46, 128, 6, slate) + merlons(174, 72, 3, 16, 12, 18, slateD) +
+          R(53, 116, 10, 22, 5, slateD) + R(191, 116, 10, 22, 5, slateD) + R(53, 154, 10, 22, 5, slateD) + R(191, 154, 10, 22, 5, slateD) +
+          R(100, 66, 56, 148, 4, sand) + merlons(100, 52, 4, 15, 10, 18, sandD) +
+          S('M128 52 L128 26', slateD, 5) + P('M128 26 L158 34 L128 42 Z', brick) +
+          R(120, 82, 16, 26, 8, slateD) +
+          P('M106 214 L106 172 Q106 148 128 148 Q150 148 150 172 L150 214 Z', slateD) +
+          S('M118 156 L118 214', '#5E7389', 3) + S('M128 150 L128 214', '#5E7389', 3) + S('M138 156 L138 214', '#5E7389', 3) +
+          S('M108 178 L148 178', '#5E7389', 3) + S('M108 196 L148 196', '#5E7389', 3);
+      },
+
+      tower: () => Shadow(128, 224, 66, 7) +
+        P('M78 74 L128 24 L178 74 Z', slate, `stroke="${slate}" stroke-width="8" stroke-linejoin="round"`) +
+        P('M86 214 L96 96 L160 96 L170 214 Z', sand) +
+        S('M94 132 L162 132', sandD, 3) + S('M90 170 L166 170', sandD, 3) + S('M86 198 L170 198', sandD, 3) +
+        R(120, 104, 16, 26, 8, slateD) + R(120, 142, 16, 24, 8, slateD) +
+        R(78, 212, 100, 12, 5, slateL) +
+        P('M112 214 L112 198 Q112 180 128 180 Q144 180 144 198 L144 214 Z', slateD) +
+        R(88, 86, 80, 14, 5, slateD) + repeat(5, (i) => R(88 + i * 17, 72, 10, 16, 2, slate)),
+
+      bridge: () => P('M20 190 Q40 184 60 190 T100 190 T140 190 T180 190 T220 190 L232 190 L232 214 Q232 220 226 220 L30 220 Q22 220 22 214 Z', water) +
+        P('M24 214 L24 128 Q24 118 36 118 L220 118 Q232 118 232 128 L232 214 L188 214 L188 178 Q188 132 142 132 L114 132 Q68 132 68 178 L68 214 Z', '#D7E1EA') +
+        S('M68 212 L68 178 Q68 132 114 132 L142 132 Q188 132 188 178 L188 212', slate, 8) +
+        S('M86 202 q10 -6 20 0 t20 0 t20 0 t20 0', white, 4) +
+        R(16, 108, 224, 14, 6, slate) +
+        S('M22 92 L234 92', slateD, 6) + L(34, 92, 34, 108, slateD, 5) + L(82, 92, 82, 108, slateD, 5) + L(128, 92, 128, 108, slateD, 5) + L(174, 92, 174, 108, slateD, 5) + L(222, 92, 222, 108, slateD, 5),
+
+      lighthouse: () => P('M112 72 L30 46 L30 96 Z', '#F6E3A8') + P('M144 72 L226 46 L226 96 Z', '#F6E3A8') +
+        (() => {
+          const tower = 'M98 186 L110 92 L146 92 L158 186 Z';
+          return P(tower, cream) + Clip(tower, R(80, 108, 100, 18, 0, brick), R(80, 144, 100, 18, 0, brick)) +
+            R(123, 128, 10, 14, 4, slateD) + R(121, 158, 14, 28, 7, slateD) +
+            R(100, 84, 56, 10, 4, slateD) +
+            R(112, 62, 32, 24, 4, gold) + R(118, 66, 20, 17, 3, '#FBE7A1') + S('M128 66 L128 83', slateD, 2.5) +
+            P('M104 64 L128 34 L152 64 Z', slateD, `stroke="${slateD}" stroke-width="6" stroke-linejoin="round"`) + C(128, 32, 6, slateD) +
+            P('M64 206 Q86 186 112 196 Q128 184 148 194 Q176 184 194 206 Q200 216 190 220 L72 220 Q60 216 64 206 Z', slate) +
+            P('M84 204 Q98 194 112 202 Q102 212 90 214 Z', slateL) + P('M156 196 Q172 190 184 204 Q172 210 160 212 Z', slateL);
+        })(),
+
+      windmill: () => Shadow(128, 224, 62, 7) +
+        P('M94 108 Q94 76 128 72 Q162 76 162 108 Z', slate) +
+        P('M90 214 L102 106 L154 106 L166 214 Z', cream) +
+        R(84, 204, 88, 14, 6, slateL) +
+        R(116, 174, 24, 40, 12, slateD) +
+        C(128, 140, 11, blueL, `stroke="${slateD}" stroke-width="4"`) + S('M128 129 L128 151', slateD, 3) + S('M117 140 L139 140', slateD, 3) +
+        repeat(4, (i) => G(`rotate(${i * 90 + 20} 128 96)`,
+          L(128, 96, 128, 10, slateD, 6),
+          R(132, 28, 24, 52, 5, '#F3E7D3', `stroke="${slateL}" stroke-width="3"`),
+          S('M132 46 L156 46', slateL, 3) + S('M132 62 L156 62', slateL, 3) + S('M144 28 L144 80', slateL, 3))) +
+        C(128, 96, 12, brick) + C(128, 96, 5, slateD),
+
+      tent: () => {
+        const body = 'M28 212 L128 54 L228 212 Z';
+        return Shadow(128, 220, 82, 7) +
+          S('M128 58 L34 212', sandL, 4) + S('M128 58 L222 212', sandL, 4) +
+          S('M32 216 L42 208', slateD, 5) + S('M224 216 L214 208', slateD, 5) +
+          S('M128 58 L128 34', slateD, 5) + P('M130 34 L152 41 L130 48 Z', gold) +
+          P(body, green, `stroke="${green}" stroke-width="8" stroke-linejoin="round"`) +
+          S('M112 78 L50 196', '#79A98C', 5) +
+          P('M96 212 L118 130 Q123 116 128 116 Q133 116 138 130 L160 212 Z', slateD) +
+          P('M104 212 L122 140 L128 128 L128 212 Z', '#263648') +
+          S('M128 118 L128 212', '#48607A', 3);
+      },
+
+      pyramid: () => C(206, 56, 20, gold) +
+        P('M20 200 Q128 184 236 200 L236 222 Q236 226 230 226 L26 226 Q20 226 20 220 Z', '#F0DDB8') +
+        P('M112 204 L172 98 L232 204 Z', '#D9B884') + P('M172 98 L232 204 L192 204 Z', '#C7A36C') +
+        P('M24 204 L128 56 L128 204 Z', '#EDCF97') + P('M128 56 L212 204 L128 204 Z', sandD) +
+        S('M66 150 L112 150', '#D9B884', 3) + S('M52 176 L118 176', '#D9B884', 3) + S('M40 196 L118 196', '#D9B884', 3) +
+        S('M144 150 L178 150', '#B38F5C', 3) + S('M136 176 L192 176', '#B38F5C', 3) + S('M130 196 L202 196', '#B38F5C', 3),
+
+      temple: () => R(36, 200, 184, 12, 4, sandD) + R(26, 212, 204, 12, 4, sand) +
+        repeat(5, (i) => { const x = 56 + i * 32;
+          return R(x, 104, 18, 96, 3, sandL) + S(`M${x + 9} 112 L${x + 9} 196`, '#DBBE8E', 2.5) + R(x - 3, 98, 24, 8, 3, sand); }) +
+        R(46, 88, 164, 12, 4, sand) +
+        P('M36 90 L128 34 L220 90 Z', slate, `stroke="${slate}" stroke-width="8" stroke-linejoin="round"`) +
+        P('M86 82 L128 58 L170 82 Z', sandL),
+
+      skyscraper: () => {
+        let win = '';
+        for (let r = 0; r < 8; r++) for (let c = 0; c < 3; c++)
+          win += R(96 + c * 22, 72 + r * 18, 14, 12, 2, (c * 3 + r * 2) % 11 === 0 ? goldL : blueL);
+        for (let r = 0; r < 5; r++) win += R(72, 134 + r * 18, 12, 12, 2, r === 2 ? goldL : blueL) + R(172, 116 + r * 18, 12, 12, 2, r === 1 ? goldL : blueL);
+        return Shadow(128, 224, 70, 6) +
+          S('M128 56 L128 24', slateD, 5) + C(128, 22, 5, brick) +
+          R(60, 122, 36, 94, 4, slateL) + R(160, 104, 36, 112, 4, slateL) +
+          R(88, 58, 80, 158, 6, slate) + R(82, 50, 92, 12, 5, slateD) +
+          win + R(52, 212, 152, 10, 4, slateD);
+      },
+
+      barn: () => Shadow(128, 224, 82, 7) +
+        R(58, 122, 140, 92, 4, brick) +
+        R(66, 144, 24, 24, 4, cream) + S('M66 144 L90 168', brick, 3) + S('M90 144 L66 168', brick, 3) +
+        R(166, 144, 24, 24, 4, cream) + S('M166 144 L190 168', brick, 3) + S('M190 144 L166 168', brick, 3) +
+        R(94, 150, 68, 64, 4, cream) + R(100, 156, 56, 58, 3, brickD) +
+        S('M100 156 L156 214', cream, 6) + S('M156 156 L100 214', cream, 6) + S('M128 156 L128 214', cream, 5) +
+        P('M42 124 L72 62 L184 62 L214 124 Z', slate, `stroke="${slate}" stroke-width="8" stroke-linejoin="round"`) +
+        R(112, 84, 32, 26, 4, cream) + S('M112 84 L144 110', brick, 4) + S('M144 84 L112 110', brick, 4) +
+        S('M128 58 L128 38', slateD, 4) + L(116, 42, 142, 42, slateD, 4) + P('M142 36 L152 42 L142 48 Z', slateD),
+
+      igloo: () => Shadow(128, 212, 84, 6) +
+        P('M30 208 C30 122 76 66 128 66 C180 66 226 122 226 208 Z', '#F2F7FB') +
+        P('M128 66 C180 66 226 122 226 208 L176 208 C190 150 172 96 128 66 Z', '#D6E6F1') +
+        S('M42 154 Q128 130 214 154', '#B9D2E2', 4) + S('M34 182 Q128 158 222 182', '#B9D2E2', 4) +
+        S('M92 142 L90 158', '#B9D2E2', 4) + S('M164 142 L166 158', '#B9D2E2', 4) + S('M66 170 L62 184', '#B9D2E2', 4) + S('M190 170 L194 184', '#B9D2E2', 4) +
+        S('M58 150 Q66 110 100 86', white, 6) +
+        P('M86 208 L86 170 Q86 136 118 136 Q150 136 150 170 L150 208 Z', '#B9D2E2') +
+        S('M86 170 L150 170', '#F2F7FB', 4) +
+        P('M96 208 L96 174 Q96 148 118 148 Q140 148 140 174 L140 208 Z', slateD),
+
+      church: () => Shadow(128, 224, 78, 7) +
+        R(58, 128, 140, 86, 4, cream) +
+        P('M44 132 L128 78 L212 132 Z', slate, `stroke="${slate}" stroke-width="8" stroke-linejoin="round"`) +
+        R(74, 152, 18, 34, 9, blueL) + S('M83 160 L83 178', cream, 3) + R(164, 152, 18, 34, 9, blueL) + S('M173 160 L173 178', cream, 3) +
+        R(102, 66, 52, 148, 4, sandL) +
+        S('M108 72 L108 210', '#E4CDA0', 3) + S('M148 72 L148 210', '#E4CDA0', 3) +
+        R(118, 84, 20, 32, 10, slateD) + S('M128 88 L128 112', gold, 3) +
+        P('M98 68 L128 28 L158 68 Z', slateD, `stroke="${slateD}" stroke-width="6" stroke-linejoin="round"`) +
+        S('M128 26 L128 12', gold, 5) + S('M121 17 L135 17', gold, 5) +
+        P('M110 214 L110 174 Q110 152 128 152 Q146 152 146 174 L146 214 Z', brick) + C(136, 190, 3.5, gold),
+
+      factory: () => {
+        const wins = repeat(4, (i) => { const x = 52 + i * 42;
+          return R(x, 156, 26, 22, 4, blueL) + S(`M${x + 13} 158 L${x + 13} 176`, slateL, 3) + S(`M${x + 2} 167 L${x + 24} 167`, slateL, 3); });
+        return R(38, 134, 180, 80, 4, slateL) + wins + R(54, 194, 26, 20, 3, slateD) +
+          R(196, 52, 22, 84, 4, brick) + R(192, 46, 30, 10, 4, brickD) +
+          R(160, 74, 18, 62, 4, brickD) + R(157, 69, 24, 8, 3, '#B35A41') +
+          P('M38 134 L38 106 L94 134 Z', slate) + P('M94 134 L94 106 L150 134 Z', slate) + P('M150 134 L150 106 L206 134 Z', slate) +
+          R(30, 212, 196, 10, 4, slateD) +
+          C(206, 42, 12, '#D9E2EA') + C(224, 28, 13, '#E3EAF0') + C(202, 24, 9, '#E3EAF0');
+      },
+
+      fountain: () => Shadow(128, 218, 80, 6) +
+        P('M36 166 L220 166 Q214 208 184 212 L72 212 Q42 208 36 166 Z', slateL) +
+        E(128, 166, 86, 10, water) + E(128, 166, 92, 14, 'none', `stroke="${sandL}" stroke-width="10"`) +
+        R(118, 120, 20, 46, 4, sand) +
+        P('M82 118 L174 118 Q166 142 128 144 Q90 142 82 118 Z', sandL) + E(128, 118, 46, 8, sand) +
+        S('M86 126 Q64 142 54 162', water, 5) + S('M170 126 Q192 142 200 162', water, 5) +
+        R(123, 82, 10, 36, 4, sand) + P('M108 84 L148 84 Q142 98 128 100 Q114 98 108 84 Z', sandD) + C(128, 72, 8, gold) +
+        S('M110 88 Q90 98 92 116', water, 4) + S('M146 88 Q166 98 164 116', water, 4),
+
+      arch: () => {
+        const block = 'M48 200 L48 96 L208 96 L208 200 Z M92 200 L92 142 Q92 104 128 104 Q164 104 164 142 L164 200 Z';
+        return Shadow(128, 224, 88, 5) +
+          S('M84 200 L84 140 Q84 96 128 96 Q172 96 172 140 L172 200', sandD, 10) +
+          P(block, sand, 'fill-rule="evenodd"') +
+          R(66, 106, 4, 86, 2, sandD) + R(74, 106, 4, 86, 2, sandD) + R(178, 106, 4, 86, 2, sandD) + R(186, 106, 4, 86, 2, sandD) +
+          P('M117 92 L139 92 L134 112 L122 112 Z', sandD) +
+          R(40, 78, 176, 20, 5, sandL) +
+          R(60, 52, 136, 28, 4, sandL) + R(80, 60, 96, 12, 4, sand) +
+          R(36, 200, 184, 14, 5, sandD) + R(26, 214, 204, 10, 5, sand);
+      },
+
+      pagoda: () =>
+        Shadow(128, 228, 66, 5) +
+        S('M128 22 L128 64', gold, 5) + C(128, 32, 4, gold) + C(128, 42, 6, gold) + C(128, 52, 4, gold) +
+        P('M96 86 Q110 80 116 62 L140 62 Q146 80 160 86 Q128 94 96 86 Z', slate) +
+        R(112, 84, 32, 30, 2, brick) + R(122, 92, 12, 16, 5, cream) +
+        P('M74 128 Q98 122 106 108 L150 108 Q158 122 182 128 Q128 140 74 128 Z', slate) +
+        R(96, 124, 64, 38, 2, brick) + R(107, 134, 13, 18, 4, cream) + R(136, 134, 13, 18, 4, cream) +
+        P('M52 178 Q86 170 96 156 L160 156 Q170 170 204 178 Q128 192 52 178 Z', slate) +
+        R(80, 174, 96, 42, 2, brick) + R(92, 186, 12, 16, 4, cream) + R(152, 186, 12, 16, 4, cream) +
+        R(64, 214, 128, 10, 5, slateD) + P('M114 214 L114 194 Q114 180 128 180 Q142 180 142 194 L142 214 Z', slateD) +
+        C(96, 86, 4, gold) + C(160, 86, 4, gold) + C(74, 128, 4, gold) + C(182, 128, 4, gold) + C(52, 178, 4, gold) + C(204, 178, 4, gold),
+
+      stadium: () => Shadow(128, 214, 80, 6) +
+        S('M46 112 L46 62', slateD, 6) + R(28, 46, 36, 16, 4, gold) +
+        S('M210 112 L210 62', slateD, 6) + R(192, 46, 36, 16, 4, gold) +
+        S('M36 52 L36 58', cream, 3) + S('M44 52 L44 58', cream, 3) + S('M52 52 L52 58', cream, 3) + S('M200 52 L200 58', cream, 3) + S('M208 52 L208 58', cream, 3) + S('M216 52 L216 58', cream, 3) +
+        E(128, 148, 98, 62, slate) + E(128, 146, 86, 50, slateL) + E(128, 152, 74, 40, slateXL) +
+        E(128, 158, 62, 26, green) +
+        E(128, 158, 62, 26, 'none', `stroke="${white}" stroke-width="3"`) + S('M128 132 L128 184', white, 3) + E(128, 158, 14, 7, 'none', `stroke="${white}" stroke-width="3"`) +
+        E(128, 148, 98, 62, 'none', `stroke="${slateD}" stroke-width="5"`),
+
+      'water-well': () => Shadow(128, 222, 64, 6) +
+        R(72, 86, 12, 80, 4, sand) + R(172, 86, 12, 80, 4, sand) +
+        P('M46 96 L128 44 L210 96 Z', brick, `stroke="${brick}" stroke-width="8" stroke-linejoin="round"`) +
+        S('M112 60 L58 94', '#DD8167', 5) +
+        P('M62 210 L62 166 L194 166 L194 210 Q194 218 186 218 L70 218 Q62 218 62 210 Z', slateXL) +
+        S('M62 184 L194 184', slateL, 4) + S('M104 166 L104 184', slateL, 4) + S('M152 166 L152 184', slateL, 4) +
+        S('M84 184 L84 218', slateL, 4) + S('M128 184 L128 218', slateL, 4) + S('M172 184 L172 218', slateL, 4) +
+        E(128, 166, 74, 15, sand) + E(128, 166, 58, 9, slateD) + E(128, 168, 50, 6, water) +
+        R(84, 104, 88, 12, 6, sand) + S('M172 110 L192 110 L192 130', slateD, 6) + C(192, 134, 6, slateD) +
+        S('M128 116 L128 150', sandD, 4) +
+        P('M112 148 L144 148 L140 174 L116 174 Z', sandD) + R(109, 143, 38, 9, 4, sand) + S('M118 143 Q128 128 138 143', slateD, 4) + S('M115 160 L141 160', sand, 3),
+
+      cabin: () => Shadow(128, 220, 84, 7) +
+        R(166, 60, 22, 46, 4, slateL) + R(162, 54, 30, 10, 4, slateD) +
+        R(54, 116, 148, 92, 10, '#B07B52') +
+        S('M66 136 L190 136', '#94643F', 4) + S('M66 154 L190 154', '#94643F', 4) + S('M66 172 L190 172', '#94643F', 4) + S('M66 190 L190 190', '#94643F', 4) +
+        C(60, 134, 6, '#D9AE7C') + C(196, 134, 6, '#D9AE7C') + C(60, 152, 6, '#D9AE7C') + C(196, 152, 6, '#D9AE7C') +
+        C(60, 170, 6, '#D9AE7C') + C(196, 170, 6, '#D9AE7C') + C(60, 188, 6, '#D9AE7C') + C(196, 188, 6, '#D9AE7C') +
+        P('M28 122 L128 50 L228 122 Z', slate, `stroke="${slate}" stroke-width="8" stroke-linejoin="round"`) +
+        R(112, 158, 32, 50, 14, '#80552F') + C(136, 184, 4, gold) +
+        R(152, 144, 30, 26, 4, blueL, `stroke="${cream}" stroke-width="5"`) + S('M167 146 L167 170', cream, 4) + S('M154 157 L180 157', cream, 4) +
+        R(102, 208, 52, 8, 4, slateL),
+
+      greenhouse: () => Shadow(128, 222, 84, 7) +
+        P('M52 192 L52 122 Q52 96 78 88 L128 56 L178 88 Q204 96 204 122 L204 192 Z', blueL) +
+        P('M80 88 L128 57 L176 88 Z', '#D9ECF6') +
+        C(76, 182, 16, green) + C(98, 174, 18, greenD) + C(122, 182, 16, green) + C(148, 174, 18, greenD) + C(174, 182, 16, green) +
+        C(92, 162, 5, brick) + C(140, 158, 5, gold) + C(166, 166, 5, '#E9A5A0') + C(116, 166, 4, brick) +
+        S('M52 192 L52 122 Q52 96 78 88 L128 56 L178 88 Q204 96 204 122 L204 192', slateD, 5) +
+        S('M79 192 L79 90', slateD, 4) + S('M104 192 L104 79', slateD, 4) + S('M128 192 L128 56', slateD, 4) + S('M152 192 L152 79', slateD, 4) + S('M177 192 L177 90', slateD, 4) +
+        S('M52 140 L204 140', slateD, 4) +
+        R(42, 190, 172, 22, 5, brick) + R(36, 208, 184, 10, 5, slateL) + C(128, 52, 6, gold),
+
+      observatory: () => Spark(48, 62, 10, gold) + Spark(206, 42, 9, gold) + C(36, 104, 4, gold) + C(216, 78, 4, gold) +
+        R(68, 144, 120, 72, 10, cream) +
+        P('M50 142 A78 78 0 0 1 206 142 Z', slateL) +
+        P('M128 64 A78 78 0 0 1 206 142 L128 142 Z', slate) +
+        R(117, 96, 22, 46, 6, slateD) +
+        P('M120 92 L152 40 L170 52 L142 100 Z', gold) + E(162, 45, 11, 5, slateD, 'transform="rotate(-32 162 45)"') +
+        R(44, 138, 168, 14, 7, slateD) +
+        P('M114 216 L114 190 Q114 168 128 168 Q142 168 142 190 L142 216 Z', slateD) +
+        C(92, 178, 7, blueL, `stroke="${slate}" stroke-width="4"`) + C(164, 178, 7, blueL, `stroke="${slate}" stroke-width="4"`),
+    },
+  };
+})();
+
+// ===================== HOUSEHOLD =====================
+CATS.household = (() => {
+  const blue = '#4E7EA8', blueD = '#3A648C', blueL = '#A9C6DC', blueXL = '#DCE9F3', blueM = '#6896C2';
+  const cream = '#FFF8EE', white = '#F7FAFC', line = '#AFC3D6', charcoal = '#3D4048', ink = '#2B2E35', gray = '#8E97A3', steel = '#B8C2CC';
+  const terra = '#CF7B5A', terraD = '#AD5F43', terraL = '#E8A080', wood = '#A97B52', woodD = '#835C3A', woodM = '#B98B60', woodL = '#D3AE82';
+  const mustard = '#E8B04A', mustardD = '#C9922F', green = '#6FA57C', pink = '#E9A6A0', gold = '#E2B04A';
+  return {
+    title: 'Household',
+    tints: [
+      ['#F6EFE6', '#EADDCB', '#F1E8DC'],
+      ['#E9F0F6', '#D3E0EC', '#DEE8F1'],
+      ['#F5EEEA', '#E6D8D2', '#EEE4DF'],
+      ['#EEF2EA', '#DAE4D3', '#E4EBE0'],
+    ],
+    items: {
+      chair: () => Shadow(128, 222, 56, 6) +
+        R(84, 46, 88, 80, 18, blue) + R(96, 62, 64, 8, 4, blueL) + R(96, 80, 64, 8, 4, blueL) + R(96, 98, 64, 8, 4, blueL) +
+        R(60, 122, 136, 24, 10, blueD) + S('M74 132 L186 132', blue, 4) +
+        R(70, 140, 16, 72, 7, blueD) + R(170, 140, 16, 72, 7, blueD) +
+        S('M86 184 L170 184', blueD, 8),
+
+      table: () => Shadow(128, 222, 80, 7) +
+        R(56, 124, 11, 50, 4, woodD) + R(164, 118, 11, 56, 4, woodD) +
+        R(82, 146, 14, 66, 4, wood) + R(188, 146, 14, 66, 4, wood) +
+        P('M40 108 L180 108 L212 136 L72 136 Z', woodL) +
+        P('M40 108 L72 136 L72 148 L40 120 Z', woodD) + R(72, 136, 140, 12, 4, woodD) +
+        S('M72 122 L194 122', '#E3C69D', 3),
+
+      bed: () => Shadow(128, 224, 88, 6) +
+        R(42, 76, 28, 126, 10, wood) +
+        R(54, 162, 162, 16, 5, woodD) + R(52, 194, 12, 20, 4, woodD) + R(204, 194, 12, 20, 4, woodD) +
+        R(62, 130, 152, 36, 10, '#FBF4E8') +
+        Rot(-6, 104, 124, R(74, 110, 62, 30, 12, white) + S('M86 126 Q104 132 124 124', '#DCE5ED', 3)) +
+        R(132, 128, 84, 44, 12, blue) + R(140, 129, 10, 42, 0, blueL) +
+        C(172, 148, 4, blueL) + C(190, 160, 4, blueL) + C(194, 142, 4, blueL) +
+        R(206, 102, 22, 102, 8, woodD),
+
+      sofa: () => Shadow(128, 222, 88, 7) +
+        R(54, 196, 14, 16, 4, wood) + R(188, 196, 14, 16, 4, wood) +
+        R(44, 84, 168, 76, 24, blue) +
+        R(62, 96, 64, 48, 14, blueM) + R(130, 96, 64, 48, 14, blueM) +
+        R(26, 124, 42, 74, 18, blueD) + R(188, 124, 42, 74, 18, blueD) +
+        R(56, 162, 144, 34, 12, blue) +
+        R(62, 150, 64, 36, 12, blueM) + R(130, 150, 64, 36, 12, blueM) +
+        Rot(-12, 104, 132, R(86, 116, 36, 32, 10, mustard) + S('M96 124 L112 140', mustardD, 3)),
+
+      bathtub: () => Shadow(128, 224, 80, 6) +
+        P('M62 184 Q56 204 42 208 Q64 212 74 188 Z', mustard) + P('M194 184 Q200 204 214 208 Q192 212 182 188 Z', mustard) +
+        S('M204 106 L204 72 Q204 58 190 58 L178 58', gray, 9) + C(204, 94, 9, blue) + C(178, 66, 4, blueL) +
+        P('M32 108 L224 108 L212 164 Q206 184 182 184 L74 184 Q50 184 44 164 Z', white, `stroke="${line}" stroke-width="3"`) +
+        S('M42 160 Q128 176 214 160', blueXL, 5) +
+        E(128, 108, 98, 15, white, `stroke="${line}" stroke-width="3"`) + E(128, 109, 86, 10, blueL) +
+        C(94, 84, 16, white) + C(120, 68, 20, white) + C(150, 74, 14, white) + C(168, 88, 10, white) + C(76, 94, 10, white) +
+        C(88, 80, 3, '#CFE2F0') + C(114, 62, 3.5, '#CFE2F0') + C(146, 70, 3, '#CFE2F0'),
+
+      toilet: () => Shadow(128, 222, 54, 6) +
+        R(86, 56, 84, 86, 14, white, `stroke="${line}" stroke-width="3"`) +
+        R(82, 46, 92, 14, 7, blueL) + C(128, 58, 8, blue) +
+        P('M104 196 L152 196 L166 218 L90 218 Z', white, `stroke="${line}" stroke-width="3"`) +
+        P('M72 142 L184 142 L180 160 Q170 200 128 202 Q86 200 76 160 Z', white, `stroke="${line}" stroke-width="3"`) +
+        E(128, 140, 64, 15, blueL) + E(128, 140, 44, 8, '#C3D8E8'),
+
+      sink: () => Shadow(128, 224, 56, 6) +
+        P('M108 154 L148 154 L144 218 L112 218 Z', white, `stroke="${line}" stroke-width="3"`) +
+        S('M128 108 L128 78 Q128 64 142 64 L154 64', gray, 9) + C(154, 68, 3.5, blueL) +
+        P('M56 108 L200 108 L188 144 Q182 158 166 158 L90 158 Q74 158 68 144 Z', white, `stroke="${line}" stroke-width="3"`) +
+        E(128, 108, 72, 12, white, `stroke="${line}" stroke-width="3"`) + E(128, 109, 58, 8, blueXL) +
+        C(128, 142, 5, '#9FB2C4') + C(92, 108, 7, blue) + C(164, 108, 7, blue) +
+        S('M80 126 Q86 142 102 150', '#DCE9F3', 5),
+
+      fridge: () => Shadow(128, 226, 56, 5) +
+        R(80, 218, 18, 8, 4, ink) + R(158, 218, 18, 8, 4, ink) +
+        R(66, 34, 124, 190, 18, blue) +
+        R(78, 48, 8, 66, 4, '#6C9AC2') + R(78, 140, 8, 70, 4, '#6C9AC2') +
+        S('M66 126 L190 126', blueD, 5) +
+        R(166, 78, 10, 34, 5, cream) + R(166, 140, 10, 44, 5, cream) +
+        Rot(-8, 96, 160, R(84, 150, 26, 20, 3, mustard) + C(97, 152, 3, terra)),
+
+      oven: () => Shadow(128, 226, 74, 5) +
+        R(56, 216, 18, 8, 4, ink) + R(182, 216, 18, 8, 4, ink) +
+        R(44, 88, 168, 130, 14, steel) +
+        R(40, 76, 176, 18, 8, ink) + E(86, 76, 26, 5, '#4E5562') + E(170, 76, 26, 5, '#4E5562') +
+        C(70, 106, 7, ink) + C(96, 106, 7, ink) + C(122, 106, 7, ink) + C(148, 106, 7, ink) + C(182, 106, 7, mustard) +
+        R(58, 126, 140, 80, 10, ink) + R(72, 124, 112, 10, 5, cream) +
+        R(74, 146, 108, 42, 8, '#7C8FA3') + S('M86 158 L100 152', '#9FB2C4', 4),
+
+      'washing-machine': () => Shadow(128, 226, 68, 6) +
+        R(58, 220, 20, 6, 3, ink) + R(178, 220, 20, 6, 3, ink) +
+        R(44, 42, 168, 180, 18, white, `stroke="${line}" stroke-width="3"`) +
+        R(58, 54, 140, 28, 9, blueL) + C(176, 68, 9, ink) + C(174, 64, 3, blueL) + C(76, 68, 5, blueD) + C(92, 68, 5, blueD) + C(108, 68, 5, mustard) +
+        C(128, 152, 54, blueL) + C(128, 152, 40, '#8FB7D8') +
+        S('M98 158 Q128 172 158 158', '#C7E2F5', 6) + P('M114 160 Q128 150 142 158 L138 174 Q128 168 118 176 Z', cream) +
+        S('M108 140 Q116 128 130 126', white, 5),
+
+      mirror: () => Shadow(128, 224, 58, 5) +
+        S('M100 206 L82 224', woodD, 8) + S('M156 206 L174 224', woodD, 8) + R(104, 196, 48, 12, 5, woodD) +
+        C(128, 34, 8, woodD) +
+        C(128, 122, 86, wood) +
+        C(128, 122, 76, '#CFE3F2') +
+        Clip('M52 122 a76 76 0 1 0 152 0 a76 76 0 1 0 -152 0 Z',
+          P('M92 60 L116 50 L176 152 L154 164 Z', '#E6F2FA') + P('M128 48 L142 44 L196 130 L184 140 Z', '#E6F2FA')) +
+        Ring(128, 122, 76, woodD, 4) + S('M68 88 Q86 62 112 50', '#C79A6C', 6),
+
+      vase: () => Shadow(128, 222, 50, 6) +
+        P('M104 44 L152 44 Q144 60 150 76 Q188 92 188 132 Q188 168 164 196 Q156 208 152 216 L104 216 Q100 208 92 196 Q68 168 68 132 Q68 92 106 76 Q112 60 104 44 Z', blue) +
+        R(100, 38, 56, 12, 6, blueD) +
+        S('M74 124 Q128 142 182 124', cream, 8) + S('M80 156 Q128 172 176 156', cream, 6) +
+        C(104, 142, 4, cream) + C(128, 148, 4, cream) + C(152, 142, 4, cream) +
+        S('M86 100 Q82 116 84 128', '#7FA6CB', 6),
+
+      candle: () => Shadow(128, 224, 58, 5) +
+        Ring(194, 200, 12, mustard, 7) +
+        R(98, 86, 60, 116, 10, cream) + R(144, 90, 14, 108, 7, '#F1E6D2') +
+        E(128, 88, 30, 10, '#F3E7D2') +
+        S('M128 84 L128 68', ink, 4) +
+        P('M128 28 Q152 52 143 70 Q137 82 128 82 Q119 82 113 70 Q104 52 128 28 Z', '#F5B23E') +
+        P('M128 50 Q139 62 135 73 Q131 80 128 80 Q125 80 121 73 Q117 62 128 50 Z', '#FBE28A') +
+        P('M70 200 Q128 186 186 200 L192 212 Q194 218 186 218 L70 218 Q62 218 64 212 Z', mustard),
+
+      broom: () => Shadow(128, 224, 66, 6) +
+        S('M114 142 L184 42', wood, 12) +
+        P('M86 134 L134 160 L112 214 Q108 222 96 220 L36 202 Q28 198 34 190 Z', mustard) +
+        S('M92 140 L52 192', mustardD, 4) + S('M102 146 L64 204', mustardD, 4) + S('M112 150 L80 212', mustardD, 4) + S('M122 156 L98 214', mustardD, 4) +
+        G('translate(110 147) rotate(28.5)',
+          R(-32, -8, 64, 16, 6, terra) + S('M-16 -7 L-16 7', terraD, 3) + S('M0 -7 L0 7', terraD, 3) + S('M16 -7 L16 7', terraD, 3)),
+
+      bucket: () => Shadow(128, 228, 52, 5) +
+        S('M64 102 Q58 30 128 30 Q198 30 192 102', gray, 8) + R(106, 24, 44, 14, 7, blueD) +
+        P('M62 100 L194 100 L178 214 Q176 224 166 224 L90 224 Q80 224 78 214 Z', steel) +
+        P('M72 110 L84 206 L94 206 L84 110 Z', '#D3DEE8') +
+        S('M68 134 Q128 148 188 134', blue, 10) + S('M78 186 Q128 197 178 186', blue, 10) +
+        E(128, 100, 66, 14, blueD) + E(128, 101, 56, 9, '#2F5578') + E(128, 103, 50, 6, blueL),
+
+      teapot: () => Shadow(128, 212, 58, 7) +
+        P('M76 126 Q44 124 36 98 Q34 90 42 92 Q58 114 80 110 Z', blue) +
+        Ring(192, 144, 28, blue, 12) +
+        C(128, 148, 58, blue) +
+        S('M88 128 Q82 148 88 168', '#7FA6CB', 6) +
+        S('M82 168 Q128 184 174 168', cream, 7) +
+        C(104, 140, 4, cream) + C(128, 134, 4, cream) + C(152, 140, 4, cream) +
+        P('M102 92 Q106 72 128 70 Q150 72 154 92 Z', blueD) + C(128, 64, 9, mustard),
+
+      kettle: () => Shadow(128, 216, 64, 7) +
+        S('M78 124 Q70 52 128 52 Q186 52 178 124', charcoal, 11) + R(104, 42, 48, 14, 7, ink) +
+        P('M190 150 Q222 146 224 122 Q226 114 218 116 Q212 134 186 136 Z', terra) +
+        P('M58 194 Q54 132 96 104 L160 104 Q202 132 198 194 Q198 206 186 206 L70 206 Q58 206 58 194 Z', terra) +
+        S('M86 134 Q80 158 88 182', terraL, 7) +
+        S('M62 190 Q128 202 194 190', terraD, 8) +
+        E(128, 106, 42, 10, terraD) + P('M102 104 Q106 86 128 84 Q150 86 154 104 Z', terraD) + C(128, 78, 9, charcoal),
+
+      iron: () => Shadow(128, 214, 78, 6) +
+        P('M76 112 Q76 62 128 62 Q180 62 180 112 L162 112 Q162 84 128 84 Q94 84 94 112 Z', charcoal) +
+        P('M32 186 L214 178 Q230 178 230 190 Q230 200 216 202 L46 206 Q30 206 32 186 Z', steel) +
+        P('M46 186 L58 130 Q62 110 84 110 L152 110 Q186 112 216 162 L216 180 L46 186 Z', blue) +
+        S('M76 124 L126 124', '#7FA6CB', 6) +
+        R(136, 128, 36, 10, 5, blueL) +
+        C(210, 190, 3, '#8FA3B5') + C(200, 190, 3, '#8FA3B5') + C(190, 191, 3, '#8FA3B5'),
+
+      fan: () => Shadow(128, 220, 54, 6) +
+        E(128, 206, 52, 12, blueD) + S('M128 162 L128 204', blueD, 12) +
+        C(128, 120, 84, blue) + C(128, 120, 74, blueXL) +
+        repeat(4, (i) => E(128, 82, 21, 34, '#7FA6CB', `transform="rotate(${i * 90} 128 120)"`)) +
+        Ring(128, 120, 58, blueD, 3) + Ring(128, 120, 40, blueD, 3) +
+        C(128, 120, 18, blueD) + C(128, 120, 7, cream) +
+        S('M64 84 Q84 50 122 40', '#7FA6CB', 6),
+
+      door: () => Shadow(128, 230, 64, 4) +
+        R(56, 26, 144, 198, 10, blueD) +
+        R(72, 40, 112, 184, 5, wood) +
+        R(88, 56, 80, 62, 6, woodM) + R(96, 64, 64, 46, 4, woodL) +
+        R(88, 132, 80, 72, 6, woodM) + R(96, 140, 64, 56, 4, woodL) +
+        R(164, 118, 8, 34, 4, woodD) + C(168, 136, 8, mustard) + C(165, 133, 2.5, '#F6D488') + C(168, 145, 2.5, ink) +
+        R(50, 218, 156, 10, 5, blueD),
+
+      window: () => Shadow(128, 224, 76, 5) +
+        R(54, 38, 148, 172, 10, blueD) +
+        R(66, 50, 55, 72, 3, blueL) + R(135, 50, 55, 72, 3, blueL) + R(66, 134, 55, 64, 3, blueL) + R(135, 134, 55, 64, 3, blueL) +
+        C(170, 68, 10, gold) +
+        S('M82 78 q5 -5 10 0 q5 -5 10 0', '#EAF3FA', 3) + S('M144 158 L166 138', '#E6F1F9', 5) + S('M74 178 L92 162', '#E6F1F9', 4) +
+        R(40, 206, 176, 14, 7, blue),
+
+      rug: () => Rot(-4, 128, 128) +
+        repeat(6, (i) => L(26, 86 + i * 18, 38, 86 + i * 18, cream, 5) + L(218, 86 + i * 18, 230, 86 + i * 18, cream, 5)) +
+        R(36, 74, 184, 116, 10, terra) +
+        R(48, 86, 160, 92, 6, 'none', `stroke="${cream}" stroke-width="5"`) +
+        P('M128 96 L170 132 L128 168 L86 132 Z', blue) +
+        P('M128 112 L152 132 L128 152 L104 132 Z', mustard) +
+        P('M128 124 L136 132 L128 140 L120 132 Z', cream) +
+        C(66, 104, 5, cream) + C(190, 104, 5, cream) + C(66, 160, 5, cream) + C(190, 160, 5, cream),
     },
   };
 })();

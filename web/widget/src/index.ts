@@ -21,8 +21,8 @@ interface VerityGlobal {
 const version = typeof __VERITY_VERSION__ !== "undefined" ? __VERITY_VERSION__ : "1.0.0";
 const g = globalThis as unknown as { Verity?: VerityGlobal };
 
-// Guard against loading widget.js twice: the first copy wins, the second is a no-op.
-if (!(g.Verity && g.Verity.__verity)) {
+// Guard against loading widget.js twice: if a Verity global already exists, keep it.
+if (!g.Verity) {
   g.Verity = {
     version,
     __verity: true,

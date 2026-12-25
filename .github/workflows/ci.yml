@@ -1,0 +1,155 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: go · lint, vet, race tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: gofmt
+        run: |
+          out=$(gofmt -l cmd internal sdk examples/go scripts/loadtest)
+          if [ -n "$out" ]; then echo "gofmt needed for:"; echo "$out"; exit 1; fi
+
+      - name: go vet
+        run: |
+          go vet ./...
+          (cd examples/go && go vet ./...)
+
+      - name: go test -race
+        run: go test -race -count=1 ./...
+
+      - name: Build static binary
+        run: |
+          mkdir -p bin
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.Version=ci" -o bin/verity ./cmd/verity
+          ls -lh bin/verity
+
+      - name: Build Go example (SDK consumer)
+        run: cd examples/go && go build ./...
+
+  web:
+    name: web · typecheck, unit tests, bundles, e2e
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Bundles are reproducible and within budget
+        run: |
+          npm run build
+          git diff --exit-code -- web/widget/dist web/dashboard/dist
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Widget e2e
+        run: npm run test:e2e:widget
+
+      - name: Dashboard e2e
+        run: npm run test:e2e:dashboard
+
+      - name: Upload Playwright traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-web-artifacts
+          path: |
+            web/widget/test-results
+            web/dashboard/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+  stack:
+    name: stack · full-stack e2e + docker smoke
+    runs-on: ubuntu-latest
+    needs: [go, web]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: mkdir -p bin && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.Version=ci" -o bin/verity ./cmd/verity
+
+      - name: Full-stack Playwright suite (real server, widget and dashboard)
+        run: npm run test:e2e:stack
+
+      - name: Upload stack artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-stack-artifacts
+          path: web/e2e/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Docker image smoke test
+        run: |
+          docker build -t verity:ci --build-arg VERSION=ci .
+          docker run -d --name verity-ci -p 8080:8080 \
+            -e VERITY_ENV=development -e VERITY_ADMIN_PASSWORD=ci-password-123 verity:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/health; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8080/health | tee /dev/stderr | grep -q '"status":"ok"'
+          curl -fsS http://127.0.0.1:8080/widget.js | head -c 80 >/dev/null
+          curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/admin/ | grep -q 200
+          docker rm -f verity-ci
+          docker image ls verity:ci
+
+  fuzz:
+    name: fuzz smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Fuzz untrusted input parsers for 10s each
+        run: |
+          go test -run '^$' -fuzz FuzzMergeConfig -fuzztime 10s ./internal/domain/
+          go test -run '^$' -fuzz FuzzImportZip -fuzztime 10s ./internal/assets/
+          go test -run '^$' -fuzz FuzzProviderVerify -fuzztime 10s ./internal/providers/

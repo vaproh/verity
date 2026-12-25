@@ -1,0 +1,181 @@
+# Verity Widget
+
+Framework-independent embeddable verification widget. TypeScript source compiles to a single minified IIFE (`dist/widget.js`) with no runtime dependencies. All markup and CSS live in a Shadow DOM; the only global created is `window.Verity`.
+
+## Embed
+
+```html
+<script src="https://captcha.example.com/widget.js"></script>
+<div id="captcha"></div>
+<script>
+  const widget = Verity.render("#captcha", {
+    sitekey: "pub_example",
+    action: "signup",
+    theme: "auto",
+    callback(token) {
+      document.querySelector("#token").value = token;
+    },
+    expired() {
+      // challenge or verification token expired
+    },
+    error(err) {
+      // { code, message }
+    },
+  });
+
+  // widget.reset();     // clears the token and starts a new challenge
+  // widget.execute();   // starts a challenge only if none is active and no token exists
+  // widget.getResponse(); // current token or null
+  // widget.destroy();   // removes the widget and all listeners/timers/workers
+</script>
+```
+
+Global helpers mirror the instance methods and accept a selector or an `Element`:
+
+```js
+Verity.version;                 // "1.0.0"
+Verity.render(target, options); // returns { el, reset(), execute(), getResponse(), destroy() }
+Verity.reset(target);           // Promise<void>
+Verity.destroy(target);
+Verity.getResponse(target);     // string | null
+```
+
+> The global helper set is `render`, `reset`, `destroy`, `getResponse` (per `docs/API.md`); use the returned instance for `execute()` and `el`.
+
+Calling `render()` on an element that already has a widget destroys the old instance first. Loading `widget.js` twice is a no-op: an existing `window.Verity` is kept.
+
+`apiBase` defaults to the origin the script was loaded from (`document.currentScript.src` captured at load time), falling back to `window.location.origin`. Endpoint paths are `{apiBase}/api/v1/...`; a trailing slash or `/api/v1` suffix in `apiBase` is normalized away.
+
+## Options
+
+Options override values from `GET /api/v1/sites/{sitekey}/config` (cached in module memory per `apiBase + sitekey`; if the config request fails the widget falls back to built-in defaults and still requests a challenge).
+
+| Option | Type | Default | Notes |
+|---|---|---|---|
+| `sitekey` | `string` | required | Public site key. |
+| `action` | `string` | `"default"` | Sent with challenge creation; `[A-Za-z0-9_.:-]{1,64}`. |
+| `theme` | `"auto" \| "light" \| "dark"` | `"auto"` | `auto` follows `prefers-color-scheme` live. |
+| `size` | `"compact" \| "normal" \| "expanded"` | `"normal"` | compact = slim ~48–60px bar; normal = 360px card; expanded = 420px card + helper line. |
+| `colors` | `{ primary?, background?, text?, border?, muted?, success?, error? }` | — | Hex colors only (`#rgb` / `#rrggbb`). Applied inline on the host element. |
+| `radius` | `number \| string` | `12` | Number → px; or CSS length (`px`, `rem`, `em`, `%`, `0`). |
+| `font` | `string` | system UI stack | CSS `font-family` value. |
+| `logo` | `string` | — | `http(s)://…` or single-leading-slash absolute path (`/logo.svg`). `javascript:`, `data:`, `//host/...` are rejected and the default brand mark is shown. On image load error the logo is hidden. Replaces mark + wordmark. |
+| `background` | `string` | — | CSS `background` value for the card. `url()`, `expression()`, `javascript:`, `;`, `{}`, `<>` are rejected. |
+| `branding` | `boolean` | `true` | Shows the "Protected by Verity" footer when true. |
+| `locale` | `"auto" \| "en" \| "hi" \| "es" \| "fr" \| "de" \| "pt"` | `"auto"` | `auto` uses the `navigator.language` prefix when supported, otherwise `en`. Sets `lang` on the shadow container. |
+| `apiBase` | `string` | script origin | Root of the Verity server; `/api/v1` suffix is accepted. |
+| `preferredType` | `string` | — | Sent as `preferred_type` (e.g. `"audio"`). Reused on Refresh and `reset()`. |
+| `reducedMotion` | `boolean` | `false` | Disables animations/transforms in addition to `prefers-reduced-motion`. |
+| `callback` | `(token: string) => void` | — | Fired once per token when verification succeeds (passive, interactive or PoW). |
+| `expired` | `() => void` | — | Fired once when a challenge expires (`challenge_expired` or local countdown) and when a verification token's `expires_at` passes. |
+| `error` | `(err: { code, message }) => void` | — | Fired on 429/rate-limit, network failures, invalid responses and internal errors. `message` is localized; `code` is the server code or `network_error` / `worker_unavailable` / `internal_error`. |
+
+Callback exceptions are caught and logged with `console.debug`; they never break the widget.
+
+## Styling and theming precedence
+
+Lowest to highest:
+
+1. **Built-in theme defaults** (light and dark palettes) in the shadow stylesheet.
+2. **Server site config** (`widget.colors`, `widget.font`, `widget.radius`, `widget.logo`, `widget.background`, `widget.branding`, `widget.theme`, `widget.size`, `widget.locale`), emitted as a `:host { --v-… }` rule inside the shadow `<style>`.
+3. **Page CSS custom properties** on the host/target container, e.g. `.verity-widget { --v-primary: #0ea5e9; }` or `#captcha { --v-radius: 8px; }`. Because the server colors are a `:host` rule, normal page CSS on the host wins over them.
+4. **Explicit `render()` options** (`colors`, `radius`, `font`, `background`), applied as inline styles on the host element.
+
+### Supported CSS custom properties
+
+| Property | Purpose |
+|---|---|
+| `--v-primary` | Accent: buttons, focus outline, selection border/badge, spinner. |
+| `--v-background` | Card background color (base for surfaces). |
+| `--v-text` | Primary text color. |
+| `--v-border` | Card, input, tile and secondary button borders. |
+| `--v-muted` | Footer, timers, helper text. |
+| `--v-success` | Success checkmark/icon. |
+| `--v-error` | Error indicator border/icon. |
+| `--v-radius` | Corner radius (`12px` default). |
+| `--v-font` | Font family stack. |
+| `--v-font-mono` | Monospace stack used by the countdown (defaults to the system mono stack). |
+| `--v-on-primary` | Text color on primary buttons; auto-computed (white/black) when server or explicit `primary` is set. |
+| `--v-on-mark` | Check color inside the brand mark; auto-computed for at least 3:1 on the primary color. |
+| `--v-card-background` | Full CSS `background` for the card (set by `background` config/option). |
+
+Dark mode and server colors: `primary`, `success` and `error` always apply to both themes. Server `background`/`text`/`border`/`muted` are a light palette; they are applied in light theme, and in dark theme they are ignored unless the site customized at least one of them away from the API defaults (then the full server palette is honored so text and background stay consistent). Built-in dark surfaces are deep slate (`#0f172a`), soft slate borders and an indigo accent. Explicit `colors` options are always applied literally, so if you set a light `background` explicitly in dark mode, also set a dark `text` color.
+
+Button label color is computed from the effective primary color for at least 4.5:1 contrast (`#000` on `#6366f1`, `#fff` on `#4f46e5`).
+
+### Optional standalone stylesheet
+
+`dist/widget.css` contains optional `.verity-host` / `.verity-size-*` host defaults generated from the same theme defaults. It is **not required** by `widget.js`. Including it sets variables on the host element, which overrides server-side site colors; omit it to let site configuration apply.
+
+## Flow and callbacks
+
+States: `loading` → passive `success` or a `challenge` → `verifying` → `success` | `failed` (inline error, retry) | `expired` | `exhausted` | `error`.
+
+- **Create**: `POST {apiBase}/api/v1/challenges` with JSON `{sitekey, action, hostname, preferred_type?, session?, browser: {js, webcrypto, worker, init_ms}}`, `credentials: "include"`, `Accept: application/json`. The returned `session` is persisted and reused on subsequent challenges in the same instance.
+- **Passive approval** (`{status:"verified", token, expires_at}`): success UI immediately, token stored, `callback(token)` called once.
+- **Verify**: `POST {apiBase}/api/v1/challenges/{id}/verify` with `Content-Type: application/json`, `X-Verity-Session: session`, body `{answer, session}`, `credentials: "include"`.
+  - `200 verified` → success, token stored, `callback(token)`.
+  - `200 failed {attempts_left}` → inline `role="alert"` "Incorrect, try again", attempts indicator, focus returns to input/first tile. At `attempts_left == 0` → exhausted state ("Too many attempts", Try again); `expired()` is **not** called.
+  - `410 challenge_expired` → expired state + `expired()` once. `410 challenge_exhausted` → exhausted state, no `expired()`.
+  - `409 already_verified` → new challenge. `409 verification_in_progress` → retries the verify call up to 4 times, 500 ms apart.
+  - `403 session_mismatch` → new challenge with the session cleared.
+  - `429 rate_limited` / `risk_blocked` → error state with Retry disabled for `Retry-After` seconds (capped at 60s) when the header is present; `error({code, message})`.
+  - Network failure → error state; Retry re-renders the same challenge and re-submits the last answer if it is still valid. `error({code: "network_error", message})`.
+- **Reset**: clears the token, bumps the request generation, aborts in-flight requests, terminates the PoW worker, clears timers and starts a new challenge. Resolves once the new challenge/result/error is rendered. No callbacks are called by `reset()` itself.
+- **Execute**: starts a new challenge only when there is no active challenge, no token and no in-flight request; otherwise it is a no-op and resolves.
+- **Token expiry**: after success, when the verified `expires_at` passes, `expired()` fires once. The token is **kept** (`getResponse()` still returns it) and the widget stays in the success state until the host calls `reset()` or `destroy()`.
+- **Destroy**: aborts requests, terminates the worker, revokes the Blob URL, clears timers/listeners, cleans the shadow root and removes only the host classes/inline styles it added (restoring prior inline custom property values).
+- Each widget also defines a non-enumerable `__verity` property on its host element and is tracked in a `WeakMap` for the global helpers.
+
+## Supported challenge types
+
+| Type | UI / answer |
+|---|---|
+| `pow` | Silent solve in an inline Blob Web Worker using pure-JS SHA-256 over `verity-pow-v1:{challenge}:{session}:{expires_at}:{nonce}` until `difficulty` leading zero bits; progress bar updates as chunks finish; auto-submits `{answer: "<nonce>"}`. If `Worker`/Blob URLs are unavailable or the worker errors, requests a new challenge with `preferred_type: "arithmetic"` once; if the server still returns `pow`, shows "Verification requires a modern browser" (`worker_unavailable`). |
+| `arithmetic` | Localized "What is {expression}?" with `*` → `×`, ` - ` → `−`; numeric input, Enter or Verify submits trimmed string. |
+| `image` | Modes `select_category` (multi-select, ≥1), `odd_one_out` (single-select, exactly 1), `pairs` (max 2, exactly 2). Tiles are buttons with `aria-pressed`, visible check badge, border and scale; images use `alt=""` and `aria-label="Option N"`. Root-relative image URLs are prefixed with `apiBase`. |
+| `text` | Shows payload image (`data:image/...`, alt "Text challenge image"), text input `maxlength=12`, case-insensitive server check. |
+| `audio` | Hidden `<audio>` using `data:audio/...`; custom Play audio button (user gesture calls `play()`), "Playing…" state, "Replay" after first play/ended, and an error hint plus secondary Play audio button if `play()` rejects. Numeric digit input. |
+
+Every interactive challenge also has Refresh and, when `challenges.audio_available && challenges.audio_alternative` and the type is not `audio`, an Audio challenge button that requests a new challenge with `preferred_type: "audio"`. A countdown (`mm:ss`) appears in the footer when expiry is within 10 minutes; the footer shows attempts left once any attempt has been used.
+
+## Accessibility
+
+- Semantic shadow DOM: root `role="group"` with accessible name ("Verity verification" localized), challenge group labelled by its prompt (`aria-labelledby`), polite `role="status"` live region for state announcements, inline and state errors with `role="alert"`.
+- Focus moves to the input/first tile when a challenge appears (`preventScroll`), returns after a wrong answer, stays on the widget root after interactive success (passive success never steals focus), and moves to Try again/Retry when appropriate.
+- Visible `:focus-visible` outline (`2px solid var(--v-primary)`, 2px offset) on all interactive elements; buttons/tiles meet 40–44px minimum targets; all providers are keyboard solvable (Tab/Shift+Tab, Enter on inputs, Space/Enter on buttons).
+- Axe (wcag2a/2aa/21a/21aa) reports zero violations across light/dark, all challenge types, errors, compact/expanded and Hindi in the Playwright suite.
+- `prefers-reduced-motion: reduce` and `reducedMotion: true` disable animations, transforms and spinner motion (checkmark is shown in its final state).
+
+## Framework notes
+
+- **Plain HTML**: see embed snippet above.
+- **React / Vue / Svelte / etc.**: load `widget.js` once (script tag or dynamic import of the file URL), render a container element, call `Verity.render(ref.current, options)` after mount, and call `widget.destroy()` on unmount. Do not pass callback closures through serialization; keep options in a ref or create the widget inside the mount lifecycle. The widget owns its DOM inside the container's shadow root; avoid re-rendering the container's children.
+- **CSP**: no inline event handlers or `eval` in the widget; PoW creates a `blob:` worker URL, so `worker-src blob:` (or `child-src blob:`) must be allowed for silent PoW. If blocked, the widget falls back to `preferred_type: "arithmetic"`.
+- **Cross-origin API**: the widget sends `credentials: "include"` on challenge/verify and `"omit"` on config; configure CORS on the Verity server for your site origin.
+
+## Build and tests
+
+From the repository root:
+
+```bash
+npm run build:widget   # node web/widget/build.mjs -> dist/widget.js + dist/widget.css (fails if gzip > 35 KB)
+npm run typecheck      # tsc -p web/widget/tsconfig.json --noEmit (plus dashboard when present)
+npm run test:widget    # node --test web/widget/test/ (jsdom unit/flow tests, 37 tests)
+npm run test:e2e:widget # playwright test -c web/widget/playwright.config.ts (real Chromium + mock API, 32 tests)
+```
+
+Playwright uses `VERITY_CHROMIUM_PATH` or the local `~/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome` when present, with `--no-sandbox`. The mock server (`test/mock-server.mjs`) serves the harness, widget assets and a docs-conformant subset of the API (including server-side PoW verification with Node crypto).
+
+## Size
+
+- `dist/widget.js`: ~68.5 KB raw, ~20.0 KB gzip (budget: 35 KB; includes embedded CSS, PoW worker source and six locales).
+- `dist/widget.css`: ~0.63 KB raw, ~0.35 KB gzip.
+
+## Known limitations
+
+- No framework wrapper is shipped here; integrations mount/destroy the widget imperatively.
+- Inline `data:` audio/visual playback depends on browser codec support; audio needs a user gesture.
+- Color options accept hex only; `radius` accepts plain lengths; custom `background` rejects `url()`.
+- Explicit per-color overrides are applied literally in both themes; pair a custom background with a readable text color for dark mode.
+- The token is not auto-cleared after its `expires_at`; call `reset()` from the `expired` callback if needed.

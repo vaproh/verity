@@ -1,0 +1,402 @@
+#!/usr/bin/env node
+// Tiny mock Verity API + static harness for Playwright e2e tests (implements docs/API.md subset).
+import http from "node:http";
+import crypto from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const PORT = Number(process.env.VERITY_MOCK_PORT || 4173);
+const WIDGET_DIR = path.resolve(here, "../dist");
+const BASE = `http://127.0.0.1:${PORT}`;
+
+const challenges = new Map();
+let seq = 0;
+let limitedOnce = 0;
+
+function json(res, status, body, headers = {}) {
+  const data = JSON.stringify(body);
+  res.writeHead(status, {
+    "Content-Type": "application/json",
+    "Cache-Control": "no-store",
+    "Content-Length": Buffer.byteLength(data),
+    ...headers,
+  });
+  res.end(data);
+}
+
+function send(res, status, type, body) {
+  res.writeHead(status, { "Content-Type": type, "Cache-Control": "no-store" });
+  res.end(body);
+}
+
+function nowSec() {
+  return Math.floor(Date.now() / 1000);
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      try {
+        resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {});
+      } catch (e) {
+        reject(e);
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+// ---------- mock media ----------
+
+function svgTile(kind, i) {
+  const palettes = [
+    ["#dbeafe", "#1d4ed8", "#93c5fd"],
+    ["#dcfce7", "#15803d", "#86efac"],
+    ["#fef3c7", "#b45309", "#fcd34d"],
+    ["#fae8ff", "#a21caf", "#f0abfc"],
+    ["#ffe4e6", "#be123c", "#fda4af"],
+    ["#e0f2fe", "#0369a1", "#7dd3fc"],
+    ["#ede9fe", "#5b21b6", "#c4b5fd"],
+    ["#ffedd5", "#c2410c", "#fdba74"],
+    ["#ccfbf1", "#0f766e", "#5eead4"],
+  ];
+  const [bg, dark, light] = palettes[i % palettes.length];
+  const shapes = [
+    // cat-like face
+    `<circle cx="100" cy="112" r="46" fill="${dark}"/><path d="M62 82l8-34 30 20zM138 82l-8-34-30 20z" fill="${dark}"/><circle cx="84" cy="106" r="6" fill="${bg}"/><circle cx="116" cy="106" r="6" fill="${bg}"/><path d="M92 124h16l-8 8z" fill="${light}"/>`,
+    // bird-like
+    `<ellipse cx="100" cy="112" rx="50" ry="36" fill="${dark}"/><circle cx="142" cy="86" r="22" fill="${dark}"/><path d="M160 84l20 8-20 8z" fill="${light}"/><circle cx="148" cy="82" r="4" fill="${bg}"/><path d="M60 116c20-22 44-22 62 0-18 20-44 20-62 0z" fill="${light}"/>`,
+    // car-like
+    `<rect x="34" y="106" width="132" height="34" rx="12" fill="${dark}"/><path d="M62 106l18-28h46l18 28z" fill="${dark}"/><circle cx="66" cy="142" r="13" fill="${light}"/><circle cx="134" cy="142" r="13" fill="${light}"/><rect x="78" y="86" width="44" height="18" rx="4" fill="${bg}"/>`,
+    // boat-like
+    `<path d="M36 124h128l-20 28H56z" fill="${dark}"/><rect x="94" y="52" width="6" height="72" fill="${dark}"/><path d="M102 60l40 44h-40z" fill="${light}"/>`,
+    // fruit
+    `<circle cx="100" cy="118" r="46" fill="${dark}"/><path d="M100 72c4-16 18-22 28-18-2 14-14 22-28 18z" fill="${light}"/><path d="M100 72v-16" stroke="${dark}" stroke-width="6" stroke-linecap="round"/>`,
+    // leaf / nature
+    `<path d="M52 146c0-56 44-88 96-92 4 56-30 96-96 92z" fill="${dark}"/><path d="M62 138c26-30 48-48 78-72" stroke="${light}" stroke-width="6" fill="none" stroke-linecap="round"/>`,
+    // house
+    `<path d="M46 106l54-48 54 48z" fill="${dark}"/><rect x="62" y="104" width="76" height="54" rx="4" fill="${dark}"/><rect x="90" y="122" width="20" height="36" fill="${light}"/><rect x="118" y="116" width="14" height="14" fill="${bg}"/>`,
+    // object: lamp/ball
+    `<circle cx="100" cy="110" r="44" fill="${dark}"/><path d="M56 110h88M100 66v88" stroke="${light}" stroke-width="5"/><circle cx="100" cy="110" r="18" fill="${light}"/>`,
+    // mountain/architecture
+    `<path d="M30 152l42-70 30 42 22-30 46 58z" fill="${dark}"/><circle cx="142" cy="68" r="16" fill="${light}"/>`,
+  ];
+  let shape = shapes[i % shapes.length];
+  if (kind === "tile") shape = shapes[i % shapes.length];
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200"><rect width="200" height="200" fill="${bg}"/><rect x="10" y="10" width="180" height="180" rx="18" fill="none" stroke="${light}" stroke-width="4"/>${shape}</svg>`;
+}
+
+function textImageDataUrl(code) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="260" height="84" viewBox="0 0 260 84">
+  <rect width="260" height="84" rx="8" fill="#f8fafc"/>
+  <path d="M8 58 C 60 22, 110 78, 252 30" stroke="#94a3b8" stroke-width="2" fill="none"/>
+  <path d="M4 28 C 80 62, 150 12, 256 56" stroke="#cbd5e1" stroke-width="2" fill="none"/>
+  <g transform="rotate(-4 130 46)" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="44" letter-spacing="10" fill="#0f172a">
+    <text x="26" y="62">${code}</text>
+  </g>
+  <path d="M18 68 L 240 14" stroke="#64748b" stroke-width="1.6" opacity=".55"/>
+  <circle cx="30" cy="18" r="2" fill="#475569"/><circle cx="214" cy="68" r="2.4" fill="#475569"/><circle cx="126" cy="40" r="1.6" fill="#475569"/>
+</svg>`;
+  return "data:image/svg+xml;base64," + Buffer.from(svg).toString("base64");
+}
+
+function wavDataUrl(freq = 520, duration = 0.45, rate = 8000) {
+  const samples = Math.floor(rate * duration);
+  const buf = Buffer.alloc(44 + samples * 2);
+  buf.write("RIFF", 0);
+  buf.writeUInt32LE(36 + samples * 2, 4);
+  buf.write("WAVE", 8);
+  buf.write("fmt ", 12);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(rate, 24);
+  buf.writeUInt32LE(rate * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write("data", 36);
+  buf.writeUInt32LE(samples * 2, 40);
+  for (let i = 0; i < samples; i++) {
+    const t = i / rate;
+    const env = Math.min(1, i / 400) * Math.min(1, (samples - i) / 400);
+    const v = Math.sin(2 * Math.PI * freq * t) * 0.35 * env;
+    buf.writeInt16LE(Math.round(v * 32767), 44 + i * 2);
+  }
+  return "data:audio/wav;base64," + buf.toString("base64");
+}
+
+const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="150" height="36" viewBox="0 0 150 36"><rect x="2" y="4" width="28" height="28" rx="9" fill="#0f766e"/><path d="M10 18l4 4 8-9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><text x="38" y="24" font-family="Arial, Helvetica, sans-serif" font-size="17" font-weight="700" fill="#0f766e">Acme Labs</text></svg>`;
+
+function widgetConfig(sitekey) {
+  const widget = {
+    theme: "auto",
+    size: "normal",
+    branding: true,
+    locale: "auto",
+    colors: {
+      primary: "#6366f1",
+      background: "#ffffff",
+      text: "#18181b",
+      border: "#e4e4e7",
+      muted: "#71717a",
+      success: "#16a34a",
+      error: "#dc2626",
+    },
+    font: "",
+    radius: 12,
+    logo: "",
+    background: "",
+  };
+  const challengesCfg = {
+    interactive: ["arithmetic", "image", "text"],
+    audio_available: true,
+    audio_alternative: true,
+    pow_difficulty: 10,
+  };
+  if (sitekey === "pub_logo") {
+    widget.logo = `${BASE}/logo.svg`;
+    widget.background = "linear-gradient(135deg, #eef2ff 0%, #ffffff 70%)";
+    widget.radius = 16;
+  }
+  if (sitekey === "pub_brandless") {
+    widget.branding = false;
+    widget.theme = "light";
+  }
+  if (sitekey === "pub_audio_off") {
+    challengesCfg.audio_available = false;
+    challengesCfg.audio_alternative = false;
+  }
+  if (sitekey === "pub_hi") {
+    widget.locale = "hi";
+  }
+  return { sitekey, widget, challenges: challengesCfg };
+}
+
+function makeChallenge(sitekey, body) {
+  seq++;
+  const id = "chl_" + seq + "_" + crypto.randomBytes(3).toString("hex");
+  const session = "ses_" + id;
+  const preferred = body.preferred_type;
+  let type = "arithmetic";
+  if (preferred === "audio") type = "audio";
+  else if (sitekey === "pub_image") type = "image";
+  else if (sitekey === "pub_odd") type = "image";
+  else if (sitekey === "pub_pairs") type = "image";
+  else if (sitekey === "pub_text") type = "text";
+  else if (sitekey === "pub_audio") type = "audio";
+  else if (sitekey === "pub_pow") type = "pow";
+  else if (sitekey === "pub_expired") type = "arithmetic";
+  else if (sitekey === "pub_verify_ratelimit") type = "arithmetic";
+
+  const expiresIn = sitekey === "pub_expired" ? 1 : 120;
+  const expiresAt = nowSec() + expiresIn;
+  const maxAttempts = 3;
+  const record = {
+    id,
+    sitekey,
+    type,
+    session,
+    expiresAt,
+    expiresIn,
+    maxAttempts,
+    attemptsLeft: maxAttempts,
+    expected: null,
+    payload: {},
+    state: "issued",
+  };
+
+  if (type === "arithmetic") {
+    record.expected = "75";
+    record.payload = { expression: "47 + 28" };
+  } else if (type === "text") {
+    record.expected = "k7m2";
+    record.payload = { image: textImageDataUrl("K7M2"), width: 260, height: 84, prompt: "Enter the characters shown" };
+  } else if (type === "audio") {
+    record.expected = "4821";
+    record.payload = { audio: wavDataUrl(), language: "en", length: 4, prompt: "Listen and enter the digits" };
+  } else if (type === "image") {
+    const mode = sitekey === "pub_odd" ? "odd_one_out" : sitekey === "pub_pairs" ? "pairs" : "select_category";
+    const tiles = Array.from({ length: 9 }, (_, i) => ({ id: "t" + i, image: `/api/v1/assets/tile_${i}/image` }));
+    record.expected = mode === "odd_one_out" ? ["t4"] : mode === "pairs" ? ["t1", "t6"] : ["t0", "t2", "t5"];
+    record.payload = { mode, category: mode === "select_category" ? "animals" : undefined, prompt: "Select the images", columns: 3, tiles };
+  } else if (type === "pow") {
+    const powSession = "pow_" + id;
+    const challenge = crypto.randomBytes(16).toString("base64url");
+    record.expected = "pow";
+    record.payload = { algorithm: "sha256-leading-zero-bits", challenge, difficulty: 10, expires_at: expiresAt, session: powSession };
+  }
+  record.expires_at = expiresAt;
+  challenges.set(id, record);
+  return {
+    status: "challenge",
+    session,
+    challenge: {
+      id,
+      type,
+      expires_at: expiresAt,
+      expires_in: expiresIn,
+      max_attempts: maxAttempts,
+      payload: record.payload,
+    },
+  };
+}
+
+function leadingZeroBits(buf) {
+  let bits = 0;
+  for (const b of buf) {
+    if (b === 0) {
+      bits += 8;
+      continue;
+    }
+    bits += Math.clz32(b) - 24;
+    break;
+  }
+  return bits;
+}
+
+function checkPow(record, answer) {
+  const s = String(answer).trim();
+  if (!/^\d+$/.test(s)) return false;
+  const n = Number(s);
+  if (!Number.isSafeInteger(n) || n < 0 || n > 0xffffffff) return false;
+  const input = `verity-pow-v1:${record.payload.challenge}:${record.payload.session}:${record.payload.expires_at}:${n}`;
+  const digest = crypto.createHash("sha256").update(input).digest();
+  return leadingZeroBits(digest) >= record.payload.difficulty;
+}
+
+async function handleVerify(req, res, id) {
+  const record = challenges.get(id);
+  if (!record) return json(res, 404, { error: { code: "not_found", message: "challenge not found" } });
+  let body;
+  try {
+    body = await readBody(req);
+  } catch {
+    return json(res, 400, { error: { code: "invalid_request", message: "bad json" } });
+  }
+  const session = req.headers["x-verity-session"] || body.session || "";
+  if (record.sitekey === "pub_verify_ratelimit") {
+    return json(res, 429, { error: { code: "rate_limited", message: "Too many attempts" } }, { "Retry-After": "1" });
+  }
+  if (record.state === "exhausted") return json(res, 410, { error: { code: "challenge_exhausted", message: "No attempts left" } });
+  if (record.state === "verified") return json(res, 409, { error: { code: "already_verified", message: "Already verified" } });
+  if (nowSec() > record.expiresAt) {
+    record.state = "expired";
+    return json(res, 410, { error: { code: "challenge_expired", message: "Challenge expired" } });
+  }
+  if (!session || session !== record.session) {
+    return json(res, 403, { error: { code: "session_mismatch", message: "Session mismatch" } });
+  }
+  const answer = body.answer;
+  let ok = false;
+  if (record.type === "arithmetic" || record.type === "text" || record.type === "audio") {
+    ok = String(answer ?? "").trim().toLowerCase() === String(record.expected).trim().toLowerCase();
+  } else if (record.type === "image") {
+    ok =
+      Array.isArray(answer) &&
+      answer.length === record.expected.length &&
+      answer
+        .slice()
+        .sort()
+        .every((v, i) => v === record.expected.slice().sort()[i]);
+  } else if (record.type === "pow") {
+    ok = checkPow(record, answer);
+  }
+  if (!ok) {
+    record.attemptsLeft -= 1;
+    if (record.attemptsLeft <= 0) {
+      // report failed with attempts_left 0 (client transitions to exhausted)
+      record.state = "exhausted";
+      return json(res, 200, { status: "failed", attempts_left: 0 });
+    }
+    return json(res, 200, { status: "failed", attempts_left: record.attemptsLeft });
+  }
+  record.state = "verified";
+  record.token = "vfy_" + crypto.randomBytes(8).toString("hex");
+  record.tokenExpiresAt = nowSec() + 120;
+  return json(res, 200, { status: "verified", token: record.token, expires_at: record.tokenExpiresAt, expires_in: 120 });
+}
+
+const HARNESS = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verity widget harness</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 24px; background: #f1f5f9; font-family: system-ui, sans-serif; }
+  @media (max-width: 380px) { body { padding: 8px; } }
+  @media (prefers-color-scheme: dark) { body { background: #020617; } }
+  .harness { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+</style>
+</head>
+<body>
+<div class="harness"><div id="captcha"></div><div id="captcha2"></div></div>
+<script src="/widget.js"></script>
+</body>
+</html>`;
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, BASE);
+    const p = url.pathname;
+
+    if (p === "/healthz") return send(res, 200, "text/plain", "ok");
+    if (p === "/harness") return send(res, 200, "text/html; charset=utf-8", HARNESS);
+    if (p === "/widget.js") return send(res, 200, "application/javascript; charset=utf-8", readFileSync(path.join(WIDGET_DIR, "widget.js")));
+    if (p === "/widget.css") return send(res, 200, "text/css; charset=utf-8", readFileSync(path.join(WIDGET_DIR, "widget.css")));
+    if (p === "/logo.svg") return send(res, 200, "image/svg+xml", LOGO_SVG);
+
+    const assetMatch = p.match(/^\/api\/v1\/assets\/([^/]+)\/image$/);
+    if (assetMatch && req.method === "GET") {
+      const m = assetMatch[1].match(/(\d+)$/);
+      const i = m ? Number(m[1]) : 0;
+      return send(res, 200, "image/svg+xml", svgTile("tile", i));
+    }
+
+    const configMatch = p.match(/^\/api\/v1\/sites\/([^/]+)\/config$/);
+    if (configMatch && req.method === "GET") {
+      return json(res, 200, widgetConfig(decodeURIComponent(configMatch[1])));
+    }
+
+    if (p === "/api/v1/challenges" && req.method === "POST") {
+      let body;
+      try {
+        body = await readBody(req);
+      } catch {
+        return json(res, 400, { error: { code: "invalid_request", message: "bad json" } });
+      }
+      const sitekey = String(body.sitekey || "");
+      if (sitekey === "pub_ratelimit" || (sitekey === "pub_ratelimit_once" && limitedOnce++ === 0)) {
+        seq++;
+        return json(res, 429, { error: { code: "rate_limited", message: "Too many requests" } }, { "Retry-After": "2" });
+      }
+      if (sitekey === "pub_risk") {
+        seq++;
+        return json(res, 429, { error: { code: "risk_blocked", message: "Risk too high" } }, { "Retry-After": "120" });
+      }
+      if (sitekey === "pub_passive") {
+        seq++;
+        return json(res, 200, { status: "verified", session: "ses_passive_" + seq, token: "vfy_passive_" + seq, expires_at: nowSec() + 120, expires_in: 120 });
+      }
+      return json(res, 200, makeChallenge(sitekey, body));
+    }
+
+    const verifyMatch = p.match(/^\/api\/v1\/challenges\/([^/]+)\/verify$/);
+    if (verifyMatch && req.method === "POST") {
+      return await handleVerify(req, res, decodeURIComponent(verifyMatch[1]));
+    }
+
+    json(res, 404, { error: { code: "not_found", message: "Not found: " + p } });
+  } catch (e) {
+    json(res, 500, { error: { code: "internal_error", message: String(e && e.message ? e.message : e) } });
+  }
+});
+
+server.listen(PORT, "127.0.0.1", () => {
+  console.log(`Verity mock server listening on ${BASE}`);
+});

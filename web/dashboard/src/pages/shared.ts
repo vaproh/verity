@@ -41,8 +41,3 @@ export function topSignals(signals: Signal[], n = 2): Signal[] {
 export function pointsLabel(points: number): string {
   return points > 0 ? `+${points}` : points < 0 ? `−${Math.abs(points)}` : "0";
 }
-
-/** Compact brand lockup for mobile login. */
-export function brandLockup(size = 28): HTMLElement {
-  return h("div", { class: "login__wordmark" }, brandMark(size), h("span", { text: "Verity" }), h("span", { class: "brand-tag", text: "CONSOLE" }));
-}

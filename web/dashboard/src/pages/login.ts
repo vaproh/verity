@@ -69,7 +69,7 @@ function brandPanel(): HTMLElement {
 export function renderLogin(container: HTMLElement, opts: LoginOptions): void {
   const alertSlot = h("div", { class: "login__alert" });
   const username = input({ id: "login-username", name: "username", autocomplete: "username", placeholder: "admin", attrs: { autocapitalize: "none", spellcheck: "false" }, required: true });
-  const password = input({ id: "login-password", name: "password", type: "password", autocomplete: "current-password", placeholder: "••••••••••••", required: true });
+  const password = input({ id: "login-password", name: "password", type: "password", autocomplete: "current-password", placeholder: "Enter your password", required: true });
   username.value = "";
   const userField = field({ label: "Username", control: username });
   const passField = field({ label: "Password", control: password });

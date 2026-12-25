@@ -108,7 +108,7 @@ function openDrawer(): void {
   document.addEventListener("keydown", drawerKey, true);
   requestAnimationFrame(() => {
     if (!shell || !drawerOpen) return;
-    const first = shell.sidebar.querySelector<HTMLElement>(".nav-link[aria-current='page'], .nav-link, a, button");
+    const first = shell.sidebar.querySelector<HTMLElement>(".nav-link[aria-current='page']") ?? shell.sidebar.querySelector<HTMLElement>(".nav-link") ?? shell.sidebar.querySelector<HTMLElement>("a, button");
     first?.focus();
   });
 }
@@ -199,7 +199,7 @@ function buildShell(): void {
   const root = h("div", { class: "app-shell" }, sidebar, scrim, h("div", { class: "main-col" }, topbar, content, footer));
   app.replaceChildren(root);
 
-  shell = { root, sidebar, scrim, topbar, content, topAction, sitePicker, siteSelect, siteSig: "", crumbGroup, crumbPage, navLinks, envChip, adminName, adminRole, adminAvatar, hamburger, footMeta };
+  shell = { root, sidebar, scrim, topbar, content, topAction, sitePicker, siteSelect, siteSig: "\u0000unset", crumbGroup, crumbPage, navLinks, envChip, adminName, adminRole, adminAvatar, hamburger, footMeta };
   unsubStore = store.subscribe(() => syncShell());
   syncShell();
   applySidebarInert();

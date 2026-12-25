@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/vaproh/verity/internal/config"
@@ -61,6 +62,13 @@ type Engine struct {
 	sessionTTL   time.Duration
 	tokenTTL     time.Duration
 	challengeTTL time.Duration
+
+	// Audit entries are batched off the request path (see auditLoop). Call
+	// FlushAudits in tests and Close on shutdown to drain the queue.
+	auditCh    chan *domain.AuditLog
+	auditFlush chan chan struct{}
+	auditDone  chan struct{}
+	closeOnce  sync.Once
 }
 
 // New builds an engine and loads or creates the per-installation secret used
@@ -76,7 +84,7 @@ func New(ctx context.Context, cfg *config.Config, store storage.Store, registry 
 	if err != nil {
 		return nil, fmt.Errorf("engine: server secret: %w", err)
 	}
-	return &Engine{
+	eng := &Engine{
 		cfg:          cfg,
 		store:        store,
 		registry:     registry,
@@ -90,7 +98,12 @@ func New(ctx context.Context, cfg *config.Config, store storage.Store, registry 
 		sessionTTL:   time.Duration(cfg.Sessions.ExpirationSeconds) * time.Second,
 		tokenTTL:     time.Duration(cfg.Tokens.ExpirationSeconds) * time.Second,
 		challengeTTL: ChallengeTTL,
-	}, nil
+		auditCh:      make(chan *domain.AuditLog, 8192),
+		auditFlush:   make(chan chan struct{}),
+		auditDone:    make(chan struct{}),
+	}
+	go eng.auditLoop()
+	return eng, nil
 }
 
 func loadServerSecret(ctx context.Context, store storage.Store) ([]byte, error) {
@@ -196,20 +209,149 @@ func failSiteVerify(code string) *SiteVerifyResult {
 	return &SiteVerifyResult{Success: false, ErrorCodes: []string{code}}
 }
 
-func (e *Engine) audit(ctx context.Context, siteID, actor, event, level, message string, data any) {
+func (e *Engine) buildAudit(siteID, actor, event, level, message string, data any) *domain.AuditLog {
 	raw := json.RawMessage("{}")
 	if data != nil {
 		if b, err := json.Marshal(data); err == nil {
 			raw = b
 		}
 	}
-	entry := &domain.AuditLog{
+	return &domain.AuditLog{
 		TS: e.now(), SiteID: siteID, Actor: actor, Event: event,
 		Level: level, Message: message, Data: raw,
 	}
-	if err := e.store.InsertAudit(ctx, entry); err != nil {
+}
+
+// audit enqueues an audit entry for the background batch writer. Audit rows
+// are for administrator visibility and analytics, not authorization, so a
+// short write delay is acceptable. If the queue is saturated the entry is
+// written synchronously instead of being dropped.
+func (e *Engine) audit(ctx context.Context, siteID, actor, event, level, message string, data any) {
+	entry := e.buildAudit(siteID, actor, event, level, message, data)
+	select {
+	case e.auditCh <- entry:
+		return
+	default:
+	}
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	if err := e.store.InsertAudit(wctx, entry); err != nil {
 		e.log.Warn("audit insert failed", "event", event, "error", err)
 	}
+}
+
+const (
+	auditBatchSize  = 128
+	auditBatchDelay = 20 * time.Millisecond
+)
+
+func (e *Engine) auditLoop() {
+	batch := make([]*domain.AuditLog, 0, auditBatchSize)
+	var timer *time.Timer
+	var timerC <-chan time.Time
+	stopTimer := func() {
+		if timer != nil {
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer = nil
+			timerC = nil
+		}
+	}
+	flush := func() {
+		if len(batch) == 0 {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if err := e.store.InsertAudits(ctx, batch); err != nil {
+			e.log.Warn("audit batch insert failed", "entries", len(batch), "error", err)
+		}
+		cancel()
+		for i := range batch {
+			batch[i] = nil
+		}
+		batch = batch[:0]
+	}
+	for {
+		select {
+		case entry, ok := <-e.auditCh:
+			if !ok {
+				flush()
+				stopTimer()
+				close(e.auditDone)
+				return
+			}
+			batch = append(batch, entry)
+			if len(batch) >= auditBatchSize {
+				flush()
+				stopTimer()
+				continue
+			}
+			if timer == nil {
+				timer = time.NewTimer(auditBatchDelay)
+				timerC = timer.C
+			}
+		case <-timerC:
+			timer = nil
+			timerC = nil
+			flush()
+		case done := <-e.auditFlush:
+			stopTimer()
+		drain:
+			for {
+				select {
+				case entry, ok := <-e.auditCh:
+					if !ok {
+						flush()
+						close(done)
+						close(e.auditDone)
+						return
+					}
+					batch = append(batch, entry)
+					if len(batch) >= auditBatchSize {
+						flush()
+					}
+				default:
+					break drain
+				}
+			}
+			flush()
+			close(done)
+		}
+	}
+}
+
+// FlushAudits blocks until every audit entry queued so far has been written.
+// It is intended for tests and graceful shutdown; request handlers do not call it.
+func (e *Engine) FlushAudits(ctx context.Context) error {
+	done := make(chan struct{})
+	select {
+	case e.auditFlush <- done:
+	case <-e.auditDone:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-e.auditDone:
+		return nil
+	}
+}
+
+// Close stops the engine's background workers after flushing pending audit
+// entries. It is safe to call more than once; no requests may run after Close.
+func (e *Engine) Close() {
+	e.closeOnce.Do(func() {
+		close(e.auditCh)
+		<-e.auditDone
+	})
 }
 
 func (e *Engine) event(ctx context.Context, scope, bucketKey, siteID, detail string) {
@@ -347,6 +489,7 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 	uaHash := token.Hash(req.HTTP.UserAgent)
 	var (
 		session     *domain.Session
+		newSession  *domain.Session // set when session was created in memory and is not persisted yet
 		newToken    string
 		sessionFact domain.SessionFacts
 	)
@@ -375,16 +518,15 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 		if terr != nil {
 			return nil, internalErr(terr)
 		}
+		// The new session is persisted together with the challenge in one
+		// transaction once the risk policy has chosen an action.
 		s := &domain.Session{
 			ID: token.NewID("ses", token.IDBytes), SiteID: site.ID, TokenHash: hash,
 			UAHash: uaHash, IPHash: ipHash, CreatedAt: now, LastSeenAt: now,
 			ExpiresAt: now.Add(e.sessionTTL),
 		}
-		if err := e.store.CreateSession(ctx, s); err != nil {
-			e.log.Error("session create failed", "error", err)
-			return nil, internalErr(err)
-		}
 		session = s
+		newSession = s
 		newToken = plain
 		sessionFact.New = true
 	}
@@ -408,10 +550,13 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 
 	// 3. Collect available signals.
 	since10 := now.Add(-10 * time.Minute)
-	stats, err := e.store.SessionStatsSince(ctx, session.ID, since10)
-	if err != nil {
-		e.log.Error("session stats failed", "error", err)
-		return nil, internalErr(err)
+	var stats domain.SessionStats
+	if newSession == nil {
+		stats, err = e.store.SessionStatsSince(ctx, session.ID, since10)
+		if err != nil {
+			e.log.Error("session stats failed", "error", err)
+			return nil, internalErr(err)
+		}
 	}
 	reuse, _ := e.store.CountEventsSince(ctx, domain.ScopeTokenReuse, ipHash, "", since10)
 	mismatch, _ := e.store.CountEventsSince(ctx, domain.ScopeSessionBad, ipHash, "", since10)
@@ -467,7 +612,9 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 		e.audit(ctx, site.ID, "system", "risk.blocked", "warn", "request blocked by risk policy", map[string]any{
 			"session_id": session.ID, "score": report.Score, "band": report.Band, "summary": report.Summary,
 		})
-		_ = e.store.TouchSession(ctx, session.ID, now)
+		if newSession == nil {
+			_ = e.store.TouchSession(ctx, session.ID, now)
+		}
 		return nil, &Error{Code: CodeRiskBlocked, Message: "request blocked by risk policy", Status: http.StatusTooManyRequests, RetryAfter: 60}
 	}
 
@@ -484,25 +631,24 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 			MaxAttempts: 1, RiskScore: report.Score, RiskBand: report.Band,
 			CreatedAt: now, ExpiresAt: now.Add(e.challengeTTL), UpdatedAt: now,
 		}
-		if err := e.store.CreateChallenge(ctx, ch); err != nil {
-			e.log.Error("challenge create failed", "error", err)
-			return nil, internalErr(err)
-		}
 		tok := &domain.VerificationToken{
 			ID: token.NewID(token.PrefixTokenID, 12), TokenHash: tokHash, SiteID: site.ID,
 			ChallengeID: chID, SessionID: session.ID, Action: action, Hostname: hostname,
 			CreatedAt: now, ExpiresAt: now.Add(e.tokenTTL),
 		}
-		if err := e.store.CompletePassiveChallenge(ctx, ch, tok, now); err != nil {
+		audits := []*domain.AuditLog{
+			e.buildAudit(site.ID, "system", "risk.decision", "info", "risk evaluated", e.decisionData(session.ID, chID, report)),
+			e.buildAudit(site.ID, "system", "challenge.verified", "info", "passive verification issued a token", map[string]any{
+				"challenge_id": chID, "provider": domain.ProviderPassive, "risk_score": report.Score, "risk_band": report.Band,
+			}),
+		}
+		// One transaction: new session (if any), challenge lifecycle, token, audits.
+		if err := e.store.CreatePassiveVerification(ctx, newSession, ch, tok, audits, now); err != nil {
 			e.log.Error("passive verification failed", "error", err)
 			return nil, internalErr(err)
 		}
 		e.counter.Inc("chal:"+ipHash, now)
-		_ = e.store.TouchSession(ctx, session.ID, now)
-		e.audit(ctx, site.ID, "system", "risk.decision", "info", "risk evaluated", e.decisionData(session.ID, chID, report))
-		e.audit(ctx, site.ID, "system", "challenge.verified", "info", "passive verification issued a token", map[string]any{
-			"challenge_id": chID, "provider": domain.ProviderPassive, "risk_score": report.Score, "risk_band": report.Band,
-		})
+		tok.Provider = domain.ProviderPassive
 		return &CreateResponse{
 			Status: "verified", SessionToken: newToken, Token: plainTok,
 			ExpiresAt: tok.ExpiresAt, Report: report,
@@ -552,23 +698,19 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 		RiskScore: report.Score, RiskBand: report.Band,
 		CreatedAt: now, ExpiresAt: expiresAt, UpdatedAt: now,
 	}
-	if err := e.store.CreateChallenge(ctx, ch); err != nil {
-		e.log.Error("challenge create failed", "error", err)
-		return nil, internalErr(err)
+	audits := []*domain.AuditLog{
+		e.buildAudit(site.ID, "system", "risk.decision", "info", "risk evaluated", e.decisionData(session.ID, chID, report)),
+		e.buildAudit(site.ID, "system", "challenge.issued", "info", "challenge issued", map[string]any{
+			"challenge_id": chID, "provider": provider.Type(), "strength": strength,
+			"risk_score": report.Score, "risk_band": report.Band, "signals": topSignals(report, 4),
+		}),
 	}
-	if err := e.store.MarkChallengeIssued(ctx, chID, now); err != nil {
+	// One transaction: new session (if any), CREATED → ISSUED challenge, audits.
+	if err := e.store.CreateIssuedChallenge(ctx, newSession, ch, audits, now); err != nil {
 		e.log.Error("challenge issue failed", "error", err)
-		// The challenge exists in CREATED state and cannot be verified (begin
-		// verify requires ISSUED/FAILED). Fail the request rather than pretend.
 		return nil, internalErr(err)
 	}
 	e.counter.Inc("chal:"+ipHash, now)
-	_ = e.store.TouchSession(ctx, session.ID, now)
-	e.audit(ctx, site.ID, "system", "risk.decision", "info", "risk evaluated", e.decisionData(session.ID, chID, report))
-	e.audit(ctx, site.ID, "system", "challenge.issued", "info", "challenge issued", map[string]any{
-		"challenge_id": chID, "provider": provider.Type(), "strength": strength,
-		"risk_score": report.Score, "risk_band": report.Band, "signals": topSignals(report, 4),
-	})
 	return &CreateResponse{
 		Status: "challenge", SessionToken: newToken,
 		Challenge: &domain.PublicChallenge{

@@ -144,7 +144,7 @@ export function callout(tone: "info" | "warn" | "danger" | "ok", title?: string,
   const ico: IconName = tone === "warn" || tone === "danger" ? "alert" : tone === "ok" ? "check" : "info";
   return h(
     "div",
-    { class: `callout callout--${tone} ${extraClass}`.trim(), attrs: tone === "danger" ? { role: "alert" } : undefined },
+    { class: `callout callout--${tone} ${extraClass}`.trim(), attrs: { role: tone === "danger" ? "alert" : "status" } },
     h("span", { class: "callout__icon" }, icon(ico, 17)),
     h("div", { class: "callout__body" }, title ? h("div", { class: "callout__title", text: title }) : null, body ? h("div", { class: "callout__text" }, body) : null),
   );
@@ -587,7 +587,8 @@ export async function copyText(text: string): Promise<boolean> {
 export function copyButton(getText: () => string, opts: { label?: string; title?: string; onCopied?: () => void } = {}): HTMLButtonElement {
   const baseLabel = opts.label ?? "Copy";
   const labelEl = h("span", { class: "copy-label", text: baseLabel });
-  const b = h("button", { class: "btn btn-secondary btn-sm copy-btn", attrs: { type: "button", "aria-label": opts.title ?? `Copy ${baseLabel.toLowerCase()}` } }, icon("copy", 14), labelEl);
+  const defaultAria = opts.title ?? baseLabel;
+  const b = h("button", { class: "btn btn-secondary btn-sm copy-btn", attrs: { type: "button", "aria-label": defaultAria } }, icon("copy", 14), labelEl);
   let timer = 0;
   b.addEventListener("click", async () => {
     const ok = await copyText(getText());
@@ -599,6 +600,7 @@ export function copyButton(getText: () => string, opts: { label?: string; title?
     b.classList.add("is-copied");
     replace(b, icon("check", 14), labelEl);
     labelEl.textContent = "Copied";
+    b.setAttribute("aria-label", "Copied");
     opts.onCopied?.();
     window.clearTimeout(timer);
     timer = window.setTimeout(() => {
@@ -606,6 +608,7 @@ export function copyButton(getText: () => string, opts: { label?: string; title?
       b.classList.remove("is-copied");
       replace(b, icon("copy", 14), labelEl);
       labelEl.textContent = baseLabel;
+      b.setAttribute("aria-label", defaultAria);
     }, 1800);
   });
   return b;
@@ -886,4 +889,31 @@ export function secretDialog(opts: { title?: string; publicKey?: string; secretK
   });
   doneBtn.addEventListener("click", () => modal.close());
   return modal;
+}
+
+/** Icon-only copy button for dense rows; swaps to a check mark briefly. */
+export function copyIconButton(getText: () => string, title = "Copy"): HTMLButtonElement {
+  const b = h("button", { class: "icon-btn icon-btn--sm copy-icon-btn", attrs: { type: "button", "aria-label": title, title } }, icon("copy", 15));
+  let timer = 0;
+  b.addEventListener("click", async () => {
+    const ok = await copyText(getText());
+    if (!ok) {
+      toast("Couldn’t copy automatically. Select the text and copy it manually.", "error");
+      return;
+    }
+    b.dataset.copied = "true";
+    b.classList.add("is-copied");
+    b.replaceChildren(icon("check", 15));
+    b.setAttribute("aria-label", "Copied");
+    b.title = "Copied";
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      delete b.dataset.copied;
+      b.classList.remove("is-copied");
+      b.replaceChildren(icon("copy", 15));
+      b.setAttribute("aria-label", title);
+      b.title = title;
+    }, 1600);
+  });
+  return b;
 }

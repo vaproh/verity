@@ -1,0 +1,74 @@
+# Verity configuration. Copy to verity.yaml (or pass --config) and adjust.
+# Every value can also be set through environment variables (see docs/DEVELOPMENT.md).
+# In production Verity refuses to start without a strong admin password and an
+# https:// base_url. Use `env: development` only for local work.
+
+env: production                      # production | development
+listen: ":8080"
+base_url: "https://captcha.example.com"   # public origin, no trailing slash
+data_dir: "/data"                    # SQLite database + uploaded assets live here
+log_level: "info"                    # debug | info | warn | error
+
+admin:
+  username: "admin"
+  # Set via VERITY_ADMIN_PASSWORD (preferred) or a PBKDF2 hash generated with
+  #   printf '%s' 'your long password' | verity hash-password
+  # password_hash: "pbkdf2-sha256$600000$...$..."
+
+tls:
+  mode: "off"                        # off (behind a TLS-terminating proxy) | behind_proxy | direct
+  # cert_file: "/etc/verity/fullchain.pem"
+  # key_file: "/etc/verity/privkey.pem"
+
+# Only these peers may supply X-Forwarded-For / X-Forwarded-Proto.
+trusted_proxies:
+  - "127.0.0.1/32"
+  - "::1/128"
+  # - "172.16.0.0/12"                # Docker bridge network when using the bundled Caddy example
+
+database:
+  # path: "/data/verity.db"          # default: <data_dir>/verity.db
+  max_open_conns: 8
+
+assets:
+  # dir: "/data/assets"              # default: <data_dir>/assets
+  max_upload_bytes: 5242880          # 5 MiB per image
+  max_image_dimension: 4096
+  max_zip_bytes: 20971520            # 20 MiB archive
+  max_zip_entries: 200
+  max_zip_decompressed_bytes: 62914560   # 60 MiB
+  per_site_quota: 500
+
+limits:
+  max_body_bytes: 1048576            # JSON request body limit (1 MiB)
+  admin_login_per_minute: 10
+  admin_requests_per_minute: 600
+  challenge_per_minute_ip: 30
+  challenge_per_minute_session: 12
+  verify_per_minute_ip: 60
+  verify_per_minute_session: 30
+  siteverify_per_minute: 600
+  read_header_timeout_seconds: 5
+  read_timeout_seconds: 60
+  write_timeout_seconds: 60
+  idle_timeout_seconds: 60
+
+tokens:
+  expiration_seconds: 120            # verification token lifetime (30–900)
+
+sessions:
+  expiration_seconds: 86400          # widget session lifetime (5 min – 30 days)
+
+# Optional network reputation feeds. Verity works without them; unavailable
+# feeds never raise a risk score. Each file holds one IP or CIDR per line, '#'
+# starts a comment. Kinds: blocklist | hosting | vpn | proxy.
+risk:
+  network:
+    feeds: []
+    # - name: "example-blocklist"
+    #   path: "/data/feeds/blocklist.txt"
+    #   kind: "blocklist"
+
+retention:
+  audit_days: 30
+  cleanup_interval_minutes: 30

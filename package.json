@@ -14,7 +14,9 @@
     "test:widget": "node --test web/widget/test/",
     "test:dashboard": "node --test web/dashboard/test/",
     "test:e2e:widget": "playwright test -c web/widget/playwright.config.ts",
-    "test:e2e:dashboard": "playwright test -c web/dashboard/playwright.config.ts"
+    "test:e2e:dashboard": "playwright test -c web/dashboard/playwright.config.ts",
+    "test:e2e:stack": "go build -trimpath -o bin/verity ./cmd/verity && playwright test -c web/e2e/playwright.config.ts",
+    "test:e2e": "npm run test:e2e:widget && npm run test:e2e:dashboard && npm run test:e2e:stack"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.10.2",

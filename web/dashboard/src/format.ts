@@ -390,7 +390,6 @@ export interface ThresholdValidation {
  */
 export function validateThresholds(t: Thresholds): ThresholdValidation {
   const fields: Partial<Record<ThresholdKey, string>> = {};
-  const all = [t.passive_approve, t.monitor, t.challenge, t.strong];
   const labels: Record<ThresholdKey, string> = {
     passive_approve: "Passive approval",
     monitor: "Monitor",

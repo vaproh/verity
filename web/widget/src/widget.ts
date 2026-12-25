@@ -105,7 +105,7 @@ const SCRIPT_ORIGIN = (() => {
 })();
 
 const MARK_SVG =
-  '<svg class="v-mark" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><rect x="1" y="1" width="26" height="26" rx="8" fill="var(--p)"/><path d="M8.2 14.6l3.8 3.8 7.8-8.8" fill="none" stroke="var(--on-p)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  '<svg class="v-mark" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><rect x="1" y="1" width="26" height="26" rx="8" fill="var(--p)"/><path d="M8.2 14.6l3.8 3.8 7.8-8.8" fill="none" stroke="var(--on-m)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const CHECK_SMALL =
   '<span class="v-title-check" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg></span>';
 const CHECK_BIG =
@@ -168,6 +168,12 @@ function onPrimary(hex: string): string {
   return contrast(l, 1) >= contrast(l, 0) ? "#ffffff" : "#000000";
 }
 
+/** Brand mark check: white when it reaches 3:1 (non-text contrast), otherwise black. */
+function onMark(hex: string): string {
+  const l = luminance(validColor(hex) || THEME.light.primary);
+  return contrast(l, 1) >= 3 ? "#ffffff" : "#000000";
+}
+
 function normalizeRadius(v: unknown): string {
   if (typeof v === "number") {
     if (!isFinite(v) || v < 0) return "";
@@ -200,7 +206,14 @@ function validLogo(v: unknown): string {
   if (typeof v !== "string") return "";
   const s = v.trim();
   if (!s) return "";
-  if (/^https?:\/\//i.test(s)) return s;
+  if (/^https?:\/\//i.test(s)) {
+    try {
+      const u = new URL(s);
+      return u.hostname ? s : "";
+    } catch {
+      return "";
+    }
+  }
   if (s.charAt(0) === "/" && s.charAt(1) !== "/" && s.charAt(1) !== "\\") return s;
   return "";
 }
@@ -333,6 +346,7 @@ class Widget implements VerityInstance {
   private audioPlaying = false;
   private audioPlayed = false;
   private audioFailed = false;
+  private hadFocusForVerify = false;
 
   constructor(host: HTMLElement, options: VerityOptions) {
     this.el = host;
@@ -350,12 +364,7 @@ class Widget implements VerityInstance {
     this.live = this.shadow.querySelector(".v-live") as HTMLElement;
 
     this.hadStyleAttr = host.hasAttribute("style");
-    for (const c of ["verity-widget", "verity-host"]) {
-      if (!host.classList.contains(c)) {
-        host.classList.add(c);
-        this.addedClasses.push(c);
-      }
-    }
+    for (const c of ["verity-widget", "verity-host"]) this.addHostClass(c);
     this.applyExplicitHostVars();
 
     try {
@@ -510,7 +519,7 @@ class Widget implements VerityInstance {
     const decls: string[] = [];
     const surfaceCustom = SURFACE_KEYS.some((k) => sc[k] && sc[k]!.toLowerCase() !== API_DEFAULT_COLORS[k].toLowerCase());
     if (sc.primary) {
-      decls.push("--v-primary:" + sc.primary, "--v-on-primary:" + onPrimary(sc.primary));
+      decls.push("--v-primary:" + sc.primary, "--v-on-primary:" + onPrimary(sc.primary), "--v-on-mark:" + onMark(sc.primary));
     }
     if (sc.success) decls.push("--v-success:" + sc.success);
     if (sc.error) decls.push("--v-error:" + sc.error);
@@ -527,10 +536,22 @@ class Widget implements VerityInstance {
     return decls.length ? ":host{" + decls.join(";") + "}" : "";
   }
 
+  private addHostClass(c: string): void {
+    if (!this.el.classList.contains(c)) {
+      this.el.classList.add(c);
+      this.addedClasses.push(c);
+    }
+  }
+
   private updateVisuals(): void {
     const r = this.resolved;
-    for (const c of ["verity-size-compact", "verity-size-normal", "verity-size-expanded"]) this.el.classList.remove(c);
-    this.el.classList.add("verity-size-" + r.size);
+    for (const c of ["verity-size-compact", "verity-size-normal", "verity-size-expanded"]) {
+      if (this.addedClasses.indexOf(c) >= 0) {
+        this.el.classList.remove(c);
+        this.addedClasses = this.addedClasses.filter((x) => x !== c);
+      }
+    }
+    this.addHostClass("verity-size-" + r.size);
     this.root.dataset.size = r.size;
     this.root.dataset.theme = this.effectiveTheme();
     this.root.dataset.reduced = r.reducedMotion ? "true" : "false";
@@ -552,7 +573,10 @@ class Widget implements VerityInstance {
     if (o.colors && typeof o.colors === "object") {
       const colors = sanitizeColors(o.colors);
       for (const k of COLOR_KEYS) if (colors[k]) this.setHostVar("--v-" + k, colors[k]!);
-      if (colors.primary) this.setHostVar("--v-on-primary", onPrimary(colors.primary));
+      if (colors.primary) {
+        this.setHostVar("--v-on-primary", onPrimary(colors.primary));
+        this.setHostVar("--v-on-mark", onMark(colors.primary));
+      }
     }
     if (o.radius !== undefined && o.radius !== null) {
       const r = normalizeRadius(o.radius);
@@ -609,6 +633,7 @@ class Widget implements VerityInstance {
     this.audioPlaying = false;
     this.audioPlayed = false;
     this.audioFailed = false;
+    this.hadFocusForVerify = false;
     this.powFallbackUsed = opts.fromPowFallback === true;
     if (opts.resetSession) this.session = null;
     this.state = "loading";
@@ -765,6 +790,7 @@ class Widget implements VerityInstance {
     this.inlineError = "";
     this.selected = [];
     this.verifying = false;
+    this.hadFocusForVerify = false;
     this.audioPlaying = false;
     this.audioPlayed = false;
     this.audioFailed = false;
@@ -788,7 +814,8 @@ class Widget implements VerityInstance {
 
   private enterSuccess(token: string, expiresAtSec: number, expiresInSec?: number): void {
     if (this.destroyed) return;
-    const hadFocus = this.hasFocusWithin();
+    const hadFocus = this.hasFocusWithin() || this.hadFocusForVerify;
+    this.hadFocusForVerify = false;
     this.gen++;
     this.abort?.abort();
     this.abort = null;
@@ -817,7 +844,8 @@ class Widget implements VerityInstance {
 
   private enterExpired(): void {
     if (this.destroyed || this.state === "expired") return;
-    const hadFocus = this.hasFocusWithin();
+    const hadFocus = this.hasFocusWithin() || this.hadFocusForVerify;
+    this.hadFocusForVerify = false;
     this.gen++;
     this.abort?.abort();
     this.abort = null;
@@ -841,7 +869,8 @@ class Widget implements VerityInstance {
 
   private enterExhausted(): void {
     if (this.destroyed) return;
-    const hadFocus = this.hasFocusWithin();
+    const hadFocus = this.hasFocusWithin() || this.hadFocusForVerify;
+    this.hadFocusForVerify = false;
     this.gen++;
     this.abort?.abort();
     this.abort = null;
@@ -861,7 +890,8 @@ class Widget implements VerityInstance {
 
   private enterError(code: string, message: string, retryAction: RetryAction, retryAfterSec: number, emitCb: boolean): void {
     if (this.destroyed) return;
-    const hadFocus = this.hasFocusWithin();
+    // Controls were disabled while verifying, which drops focus to <body>; remember it was inside.
+    const hadFocus = this.hasFocusWithin() || (retryAction === "verify" && this.hadFocusForVerify);
     this.abort?.abort();
     this.abort = null;
     this.stopTick();
@@ -912,6 +942,7 @@ class Widget implements VerityInstance {
   private startVerify(answer: unknown): void {
     if (!this.challenge || this.verifying) return;
     this.lastAnswer = answer;
+    this.hadFocusForVerify = this.hasFocusWithin();
     this.verifying = true;
     this.clearInlineError();
     this.syncControls();
@@ -1022,6 +1053,7 @@ class Widget implements VerityInstance {
         }
         this.errorInfo = null;
         this.retryUntil = 0;
+        this.hadFocusForVerify = true;
         this.state = "challenge";
         this.verifying = true;
         this.render();

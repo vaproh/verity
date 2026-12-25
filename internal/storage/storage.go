@@ -128,6 +128,18 @@ type Store interface {
 	// VERIFIED and tok is inserted, in one transaction.
 	CompletePassiveChallenge(ctx context.Context, ch *domain.Challenge, tok *domain.VerificationToken, now time.Time) error
 
+	// CreateIssuedChallenge is the single-transaction fast path for issuing a
+	// challenge: it optionally inserts newSession (when non-nil), inserts ch
+	// (CREATED → ISSUED with issued_at set), increments the session's
+	// challenge_count and last_seen_at, and inserts audits. ch.SessionID must
+	// reference newSession.ID or an existing session.
+	CreateIssuedChallenge(ctx context.Context, newSession *domain.Session, ch *domain.Challenge, audits []*domain.AuditLog, now time.Time) error
+	// CreatePassiveVerification is the single-transaction fast path for passive
+	// approval: it optionally inserts newSession (when non-nil), inserts ch and
+	// completes CREATED → ISSUED → VERIFIED, inserts tok, increments the
+	// session's verified/challenge counters and last_seen_at, and inserts audits.
+	CreatePassiveVerification(ctx context.Context, newSession *domain.Session, ch *domain.Challenge, tok *domain.VerificationToken, audits []*domain.AuditLog, now time.Time) error
+
 	// --- Tokens ---
 
 	// ConsumeToken atomically consumes the token identified by tokenHash for
@@ -163,6 +175,8 @@ type Store interface {
 	InsertAudit(ctx context.Context, e *domain.AuditLog) error
 	// ListAudit returns the newest entries first. Empty siteID/event means no filter.
 	ListAudit(ctx context.Context, siteID, event string, limit int) ([]domain.AuditLog, error)
+	// InsertAudits inserts several audit entries in one transaction.
+	InsertAudits(ctx context.Context, entries []*domain.AuditLog) error
 	InsertRateLimitEvent(ctx context.Context, ev *domain.RateLimitEvent) error
 	// CountEventsSince counts recorded events matching scope (required), bucketKey
 	// (optional when empty) and siteID (optional when empty) at or after since.

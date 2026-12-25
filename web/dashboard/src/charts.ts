@@ -103,9 +103,10 @@ export function axisTimeLabel(t: number, interval: string): string {
 export function timeSeriesGeometry(series: SeriesPoint[], opts: SeriesGeometryOptions): SeriesGeometry {
   const width = Math.max(240, Math.floor(opts.width));
   const height = Math.max(160, Math.floor(opts.height));
-  const plot = { left: 46, top: 12, right: width - 12, bottom: height - 28 };
-  const plotW = Math.max(10, plot.right - plot.left);
-  const plotH = Math.max(10, plot.bottom - plot.top);
+  const plotBase = { left: 46, top: 12, right: width - 12, bottom: height - 28 };
+  const plotW = Math.max(10, plotBase.right - plotBase.left);
+  const plotH = Math.max(10, plotBase.bottom - plotBase.top);
+  const plot = { ...plotBase, width: plotW, height: plotH };
   const baseY = plot.bottom;
   const n = Math.max(1, series.length);
   const visible = opts.visible;
@@ -172,6 +173,8 @@ export function timeSeriesGeometry(series: SeriesPoint[], opts: SeriesGeometryOp
     xLabels.push({ index: i, x, y: height - 8, text, anchor });
   }
 
+  xLabels.reverse();
+
   return { width, height, plot, yMax, yTicks, bars, xLabels, slot };
 }
 
@@ -211,7 +214,7 @@ export function rankBarWidths(values: number[]): number[] {
 /** Percent widths from {band,count} rows, in canonical risk-band order. */
 export function bandShareRows(rows: { band: string; count: number }[]): { band: string; count: number; pct: number }[] {
   const byBand = new Map(rows.map((r) => [r.band.toLowerCase(), r.count]));
-  const ordered = RISK_BANDS.map((b) => ({ band: b, count: Math.max(0, byBand.get(b) ?? 0) }));
+  const ordered: { band: string; count: number }[] = RISK_BANDS.map((b) => ({ band: b as string, count: Math.max(0, byBand.get(b) ?? 0) }));
   for (const r of rows) {
     if (!RISK_BANDS.includes(r.band.toLowerCase() as (typeof RISK_BANDS)[number])) ordered.push({ band: r.band, count: r.count });
   }

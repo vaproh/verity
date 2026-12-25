@@ -170,10 +170,17 @@ func Load(path string) (*Config, error) {
 		return nil, err
 	}
 	if cfg.BaseURL == "" && cfg.Env == "development" {
-		cfg.BaseURL = "http://localhost" + cfg.Listen
-		if strings.HasPrefix(cfg.Listen, ":") {
-			cfg.BaseURL = "http://localhost" + cfg.Listen
+		// Bind addresses like ":8080", "0.0.0.0:8080" and "[::]:8080" are not
+		// dialable hosts; point the default URL at localhost instead.
+		hostPort := cfg.Listen
+		if strings.HasPrefix(hostPort, ":") {
+			hostPort = "localhost" + hostPort
+		} else if strings.HasPrefix(hostPort, "0.0.0.0:") {
+			hostPort = "localhost:" + strings.TrimPrefix(hostPort, "0.0.0.0:")
+		} else if strings.HasPrefix(hostPort, "[::]:") {
+			hostPort = "localhost:" + strings.TrimPrefix(hostPort, "[::]:")
 		}
+		cfg.BaseURL = "http://" + hostPort
 	}
 	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
 	if cfg.Database.Path == "" {
@@ -242,6 +249,12 @@ func applyEnv(c *Config) error {
 		intSet("VERITY_SESSION_TTL", &c.Sessions.ExpirationSeconds),
 		intSet("VERITY_DB_MAX_CONNS", &c.Database.MaxOpenConns),
 		int64Set("VERITY_MAX_BODY_BYTES", &c.Limits.MaxBodyBytes),
+		intSet("VERITY_CHALLENGE_PER_MINUTE_IP", &c.Limits.ChallengePerMinuteIP),
+		intSet("VERITY_CHALLENGE_PER_MINUTE_SESSION", &c.Limits.ChallengePerMinuteSession),
+		intSet("VERITY_VERIFY_PER_MINUTE_IP", &c.Limits.VerifyPerMinuteIP),
+		intSet("VERITY_VERIFY_PER_MINUTE_SESSION", &c.Limits.VerifyPerMinuteSession),
+		intSet("VERITY_SITEVERIFY_PER_MINUTE", &c.Limits.SiteVerifyPerMinute),
+		intSet("VERITY_ADMIN_LOGIN_PER_MINUTE", &c.Limits.AdminLoginPerMinute),
 	} {
 		if err != nil {
 			return err

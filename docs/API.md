@@ -64,7 +64,7 @@ Request body:
 - `hostname`: page hostname. The server prefers the `Origin` header when present.
 - `preferred_type`: optional provider hint (for example `audio`), only honoured when the site allows it.
 - `session`: previous session token. Also accepted via `X-Verity-Session` header or `verity_session` cookie.
-- `browser`: optional, privacy-preserving client telemetry. It is treated as an unverified claim and can never grant verification on its own.
+- `browser`: optional, privacy-preserving client telemetry (`js`, `webcrypto`, `worker`, `init_ms`). It is treated as an unverified claim and can never grant verification on its own or lower the risk score.
 
 Responses (`200`):
 
@@ -133,7 +133,7 @@ Server-to-server token redemption. Accepts JSON or `application/x-www-form-urlen
 { "secret": "vsk_...", "response": "vfy_...", "remoteip": "203.0.113.10" }
 ```
 
-The response is always HTTP `200` (except rate limiting, `429`) with reCAPTCHA-style semantics:
+`remoteip` is accepted for client compatibility but never trusted: rate limiting and reuse tracking always use the connecting client address. The response is always HTTP `200` (except rate limiting, `429`) with reCAPTCHA-style semantics:
 
 ```json
 { "success": true, "sitekey": "pub_...", "action": "signup", "hostname": "app.example.com", "challenge_ts": "2026-01-01T00:00:00Z", "challenge_type": "image", "error-codes": [] }
@@ -234,6 +234,22 @@ All analytics values are computed on demand from indexed tables, off the verific
 - Accepted image types: JPEG, PNG, WebP — detected from content, not file name.
 - Limits (configurable): 5 MiB per image, 4096 px per dimension, 500 assets per site, ZIP up to 20 MiB with at most 200 entries and 60 MiB decompressed.
 - Rejected: SVG, executables, archives nested inside ZIPs, encrypted entries, path traversal, symlinks, entries over the limits.
+
+### Admin response shapes
+
+- `POST /admin/sites` → `201 { "site": {id,name,created_at,updated_at}, "config": {…}, "keys": {"key_id","public_key","secret_key"} }` — `secret_key` is shown only here.
+- `GET /admin/sites` → `{ "sites": [ {id,name,created_at,updated_at,public_key,active_key_id,stats:{requests_24h,verified_24h,passive_24h}} ] }`
+- `GET /admin/sites/{id}` → `{ "site": {…}, "config": {…}, "keys": [ {id,site_id,public_key,created_at,revoked_at} ], "stats": {…} }` — never contains secret keys or hashes.
+- `PATCH /admin/sites/{id}` → `{ "site": {…}, "config": {…} }`
+- `POST /admin/sites/{id}/keys/rotate` → `201 { "keys": {"key_id","public_key","secret_key"}, "revoked": 1 }`
+- `GET /admin/sites/{id}/keys` → `{ "keys": [ … ] }` (newest first)
+- `GET /admin/assets` → `{ "assets": [ {id,site_id,pack,category,label,mime,width,height,size_bytes,sha256,license,provenance,created_at,builtin,url} ], "total": 154, "limit": 50, "offset": 0, "quota": {"used": 0, "limit": 500} }`
+- `POST /admin/assets` → `201 { "imported": 1, "skipped": 0, "assets": [ … ], "errors": [] }`; ZIP imports report per-entry `errors: [{file, message}]`. Additional errors: `409 duplicate_asset`, `413 payload_too_large`, `415 unsupported_media_type`, `422 validation_failed | quota_exceeded | no_valid_assets`.
+- `DELETE /admin/assets/{id}?site_id=…` → `204`; built-ins return `403 builtin_asset_readonly`.
+- `GET /admin/risk/decisions` → `{ "decisions": [ {ts,site_id,session_id,challenge_id,action,score,band,signals:[{name,category,value,confidence,available,explanation,disposition,points}],summary} ] }`
+- `GET /admin/security` → `{ "posture": {environment,base_url,tls_mode,https,admin_username,admin_password_source,token_ttl_seconds,session_ttl_seconds,trusted_proxies,cookie_secure,cookie_samesite,rate_limits:{challenge_per_minute_ip,challenge_per_minute_session,verify_per_minute_session,verify_per_minute_ip,siteverify_per_minute,admin_login_per_minute},audit_retention_days,version,network_feeds}, "audit": [ {id,ts,site_id,actor,event,level,message,data} ] }`
+- `GET /admin/me` → `{username, csrf_token, version, environment, base_url}`
+- `POST /admin/login` → `{username, csrf_token}` and the `verity_admin` cookie (`HttpOnly; SameSite=Strict; Path=/; Max-Age=43200`, `Secure` on HTTPS).
 
 ## Widget JavaScript API
 

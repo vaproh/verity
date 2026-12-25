@@ -149,6 +149,24 @@ textarea {
   border: 0;
 }
 
+.page-root {
+  display: block;
+}
+
+.copy-icon-btn.is-copied {
+  color: var(--ok-ink);
+  background: var(--ok-wash);
+}
+
+.weight-value {
+  width: 100% !important;
+  text-align: right;
+}
+
+.login__alert:empty {
+  display: none;
+}
+
 .skip-link {
   position: fixed;
   top: 10px;
@@ -1783,6 +1801,7 @@ textarea {
   align-items: center;
   gap: 10px;
   flex: none;
+  min-width: 0;
 }
 .site-picker {
   display: flex;
@@ -2463,7 +2482,7 @@ textarea {
 }
 .mix-row {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr) 54px;
+  grid-template-columns: 124px minmax(0, 1fr) 50px;
   align-items: center;
   gap: 10px;
   font-size: 13px;
@@ -2989,6 +3008,13 @@ textarea {
 .snippet-panel .code-card {
   border: 0;
   border-radius: 0;
+}
+.snippet-panel .code {
+  max-height: 480px;
+}
+.code-card--wrap .code code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .snippet-tabs-row {
   display: flex;
@@ -4039,6 +4065,9 @@ textarea {
   color: var(--ink-2);
   line-height: 1.5;
 }
+.asset-thumb__badge--lock {
+  padding: 4px 5px;
+}
 .asset-thumb__badge--upload {
   background: var(--ink);
   border-color: var(--ink);
@@ -4797,11 +4826,16 @@ textarea {
   .topbar__right {
     flex: 1;
     justify-content: flex-end;
+    flex-wrap: wrap;
     gap: 8px;
+    row-gap: 8px;
+  }
+  .topbar .top-action {
+    margin-left: auto;
   }
   .site-picker {
     order: 3;
-    flex-basis: 100%;
+    flex: 1 0 100%;
     display: none;
   }
   .topbar--site .site-picker {
@@ -4872,6 +4906,9 @@ textarea {
   .login__form {
     max-width: 420px;
     margin: 0 auto;
+  }
+  .login__mobile-brand {
+    display: flex;
   }
   .login__form-head .page-title {
     font-size: 25px;

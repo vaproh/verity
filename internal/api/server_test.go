@@ -78,13 +78,14 @@ func noisePNG(t testing.TB, w, h int) []byte {
 }
 
 type apiTest struct {
-	t       *testing.T
+	t       testing.TB
 	srv     *httptest.Server
 	store   *sqlite.Store
 	cfg     *config.Config
 	engine  *engine.Engine
 	assets  *assets.Service
 	client  *http.Client
+	pub     *http.Client // cookieless client for anonymous public requests
 	baseURL string
 }
 
@@ -164,7 +165,7 @@ func testPackFS(t testing.TB) fstest.MapFS {
 	return files
 }
 
-func newAPITest(t *testing.T, tweak func(*config.Config)) *apiTest {
+func newAPITest(t testing.TB, tweak func(*config.Config)) *apiTest {
 	t.Helper()
 	dir := t.TempDir()
 	cfg := config.Default()
@@ -189,7 +190,11 @@ func newAPITest(t *testing.T, tweak func(*config.Config)) *apiTest {
 	registry.MustRegister(pow.New(), arithmetic.New(), imageprov.New(), text.New(), audio.New())
 
 	packFS := testPackFS(t)
-	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	var logOut io.Writer = io.Discard
+	if os.Getenv("VERITY_TEST_LOGS") != "" {
+		logOut = os.Stderr
+	}
+	quiet := slog.New(slog.NewTextHandler(logOut, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	assetSvc, err := assets.New(cfg.Assets, store, packFS, quiet)
 	if err != nil {
 		t.Fatal(err)
@@ -209,11 +214,32 @@ func newAPITest(t *testing.T, tweak func(*config.Config)) *apiTest {
 	t.Cleanup(srv.Close)
 	jar, _ := cookiejar.New(nil)
 	client := &http.Client{Jar: jar, Timeout: 20 * time.Second}
+	pub := &http.Client{Timeout: 20 * time.Second}
 	cfg.BaseURL = srv.URL
-	return &apiTest{t: t, srv: srv, store: store, cfg: &cfg, engine: eng, assets: assetSvc, client: client, baseURL: srv.URL}
+	return &apiTest{t: t, srv: srv, store: store, cfg: &cfg, engine: eng, assets: assetSvc, client: client, pub: pub, baseURL: srv.URL}
 }
 
 func (a *apiTest) do(method, path, contentType string, body []byte, headers map[string]string) (*http.Response, []byte) {
+	a.t.Helper()
+	return a.doWith(a.client, method, path, contentType, body, headers)
+}
+
+// pubJSON sends an anonymous public API request without cookies, so each call
+// behaves like a fresh browser that has not stored a session yet.
+func (a *apiTest) pubJSON(method, path string, payload any, headers map[string]string) (*http.Response, []byte) {
+	a.t.Helper()
+	var body []byte
+	if payload != nil {
+		var err error
+		body, err = json.Marshal(payload)
+		if err != nil {
+			a.t.Fatal(err)
+		}
+	}
+	return a.doWith(a.pub, method, path, "application/json", body, headers)
+}
+
+func (a *apiTest) doWith(client *http.Client, method, path, contentType string, body []byte, headers map[string]string) (*http.Response, []byte) {
 	a.t.Helper()
 	var rdr io.Reader
 	if body != nil {
@@ -229,7 +255,7 @@ func (a *apiTest) do(method, path, contentType string, body []byte, headers map[
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	resp, err := a.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		a.t.Fatalf("%s %s: %v", method, path, err)
 	}
@@ -251,7 +277,7 @@ func (a *apiTest) json(method, path string, payload any, headers map[string]stri
 	return a.do(method, path, "application/json", body, headers)
 }
 
-func decode(t *testing.T, data []byte) map[string]any {
+func decode(t testing.TB, data []byte) map[string]any {
 	t.Helper()
 	var m map[string]any
 	if err := json.Unmarshal(data, &m); err != nil {
@@ -260,14 +286,14 @@ func decode(t *testing.T, data []byte) map[string]any {
 	return m
 }
 
-func expectStatus(t *testing.T, resp *http.Response, data []byte, want int) {
+func expectStatus(t testing.TB, resp *http.Response, data []byte, want int) {
 	t.Helper()
 	if resp.StatusCode != want {
 		t.Fatalf("expected HTTP %d, got %d: %s", want, resp.StatusCode, data)
 	}
 }
 
-func errorCode(t *testing.T, data []byte) string {
+func errorCode(t testing.TB, data []byte) string {
 	t.Helper()
 	m := decode(t, data)
 	e, ok := m["error"].(map[string]any)
@@ -288,6 +314,14 @@ func (a *apiTest) login() string {
 		a.t.Fatalf("login returned no csrf token: %s", data)
 	}
 	return csrf
+}
+
+// flush waits for the engine's background audit writer.
+func (a *apiTest) flush() {
+	a.t.Helper()
+	if err := a.engine.FlushAudits(context.Background()); err != nil {
+		a.t.Fatalf("flush audits: %v", err)
+	}
 }
 
 type createdSite struct {
@@ -910,7 +944,7 @@ func TestSiteVerifyValidation(t *testing.T) {
 	expectStatus(t, resp, data, 413)
 }
 
-func multipartBody(t *testing.T, fields map[string]string, fileField, filename string, fileData []byte) (string, []byte) {
+func multipartBody(t testing.TB, fields map[string]string, fileField, filename string, fileData []byte) (string, []byte) {
 	t.Helper()
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
@@ -928,7 +962,7 @@ func multipartBody(t *testing.T, fields map[string]string, fileField, filename s
 	return mw.FormDataContentType(), buf.Bytes()
 }
 
-func makeTestZip(t *testing.T, entries map[string][]byte) []byte {
+func makeTestZip(t testing.TB, entries map[string][]byte) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
@@ -1179,7 +1213,8 @@ func TestAdminInsightsAndPassword(t *testing.T) {
 	resp, data = a.json("GET", "/api/v1/admin/analytics?range=24h", nil, nil)
 	expectStatus(t, resp, data, 200)
 
-	// Risk decisions.
+	// Risk decisions (wait for queued audit entries to be persisted).
+	a.flush()
 	resp, data = a.json("GET", "/api/v1/admin/risk/decisions?site_id="+site.ID+"&limit=10", nil, nil)
 	expectStatus(t, resp, data, 200)
 	decisions := decode(t, data)["decisions"].([]any)

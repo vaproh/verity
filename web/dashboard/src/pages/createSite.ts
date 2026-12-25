@@ -61,6 +61,7 @@ export function openCreateSiteDialog(opts: CreateSiteOptions = {}): void {
         created_at: res.site.created_at,
         updated_at: res.site.updated_at,
         public_key: res.public_key || res.site.public_key,
+        stats_known: false,
       });
       // Refresh list metadata (stats, active key) in the background.
       void store.loadSites().catch(() => undefined);
@@ -110,7 +111,7 @@ export function openCreateSiteDialog(opts: CreateSiteOptions = {}): void {
       body.push(callout("warn", "No secret key was returned", "The server did not include a secret key in its response. Rotate keys from the API keys page to get a new pair."));
     }
     if (res.public_key) {
-      body.push(h("div", {}, overline("Embed snippet"), codeBlock(embedLine(location.origin, res.public_key), { label: "HTML · public key", copy: true })));
+      body.push(h("div", {}, overline("Embed snippet"), codeBlock(embedLine(location.origin, res.public_key), { label: "HTML · public key", copy: true, class: "code-card--wrap" })));
     }
     modal.setBody(...body);
     modal.setFooter(doneBtn);

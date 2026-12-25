@@ -1,0 +1,39 @@
+# Verity — single-container deployment.
+#
+#   cp .env.example .env   # set VERITY_ADMIN_PASSWORD and VERITY_BASE_URL
+#   docker compose up -d --build
+#
+# The container listens on 127.0.0.1:8080 by default; put Caddy/nginx in front
+# for TLS (see deployments/docker-compose.caddy.yml) or change VERITY_BIND.
+services:
+  verity:
+    build: .
+    image: ghcr.io/vaproh/verity:latest
+    container_name: verity
+    restart: unless-stopped
+    ports:
+      - "${VERITY_BIND:-127.0.0.1}:${VERITY_PORT:-8080}:8080"
+    environment:
+      VERITY_ENV: production
+      VERITY_BASE_URL: ${VERITY_BASE_URL:?set VERITY_BASE_URL to your https:// origin}
+      VERITY_ADMIN_USERNAME: ${VERITY_ADMIN_USERNAME:-admin}
+      VERITY_ADMIN_PASSWORD: ${VERITY_ADMIN_PASSWORD:?set VERITY_ADMIN_PASSWORD in .env}
+      VERITY_TRUSTED_PROXIES: ${VERITY_TRUSTED_PROXIES:-172.16.0.0/12}
+      VERITY_DATA_DIR: /data
+    volumes:
+      - verity-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  verity-data:

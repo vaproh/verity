@@ -121,6 +121,7 @@ func newTestEnv(t *testing.T, tweaks ...func(*config.Config)) *testEnv {
 	if err != nil {
 		t.Fatalf("new engine: %v", err)
 	}
+	t.Cleanup(eng.Close)
 	env := &testEnv{t: t, cfg: &cfg, store: store, eng: eng, stubs: stubs, clock: time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC), ctx: context.Background()}
 	eng.now = func() time.Time { return env.clock }
 	return env
@@ -188,6 +189,15 @@ func (e *testEnv) botRequest(f siteFixture) CreateRequest {
 	return CreateRequest{
 		SiteKey: f.publicKey, Action: "signup", Hostname: "app.example.com",
 		HTTP: HTTPMeta{UserAgent: "python-requests/2.32.3", Header: h, IP: "198.51.100.7", Host: "captcha.test", Scheme: "http"},
+	}
+}
+
+// flush waits until the engine's background audit writer has persisted every
+// queued entry, so tests can assert on audit rows deterministically.
+func (e *testEnv) flush() {
+	e.t.Helper()
+	if err := e.eng.FlushAudits(context.Background()); err != nil {
+		e.t.Fatalf("flush audits: %v", err)
 	}
 }
 
@@ -270,6 +280,7 @@ func TestCreateChallenge_PassiveApprovalThenSiteVerify(t *testing.T) {
 		t.Fatalf("expected 1 token reuse event, got %d", reuse)
 	}
 	// Audit trail contains the decision and the redemption.
+	env.flush()
 	logs, _ := env.store.ListAudit(env.ctx, f.site.ID, "risk.decision", 10)
 	if len(logs) == 0 {
 		t.Fatal("expected risk.decision audit entries")
@@ -413,6 +424,7 @@ func TestVerify_WrongThenCorrectThenReplay(t *testing.T) {
 		t.Fatalf("expected already_verified, got %v", err)
 	}
 	// Count tokens via audit: exactly one challenge.verified event.
+	env.flush()
 	audits, _ := env.store.ListAudit(env.ctx, f.site.ID, "challenge.verified", 10)
 	if len(audits) != 1 {
 		t.Fatalf("expected exactly one verified token for the challenge, got %d", len(audits))
@@ -438,6 +450,7 @@ func TestVerify_FastCompletionFlagged(t *testing.T) {
 	if fast != 1 {
 		t.Fatalf("expected 1 fast-completion event, got %d", fast)
 	}
+	env.flush()
 	audits, _ := env.store.ListAudit(env.ctx, f.site.ID, "challenge.verified", 5)
 	if len(audits) != 1 || !strings.Contains(string(audits[0].Data), `"fast_completion":true`) {
 		t.Fatalf("expected fast_completion flag in audit data, got %+v", audits)
@@ -566,6 +579,7 @@ func TestVerify_ConcurrentOnlyOneProceeds(t *testing.T) {
 	if success != 1 {
 		t.Fatalf("exactly one concurrent verification must succeed, got %d", success)
 	}
+	env.flush()
 	audits, _ := env.store.ListAudit(env.ctx, f.site.ID, "challenge.verified", 10)
 	if len(audits) != 1 {
 		t.Fatalf("expected one verified token, got %d audit entries", len(audits))
@@ -848,6 +862,7 @@ func TestBandToProviderSelection(t *testing.T) {
 		if e.Status != http.StatusTooManyRequests {
 			t.Fatalf("risk_blocked should be 429, got %d", e.Status)
 		}
+		env.flush()
 		if logs, _ := env.store.ListAudit(env.ctx, f.site.ID, "risk.blocked", 5); len(logs) != 1 {
 			t.Fatalf("expected a risk.blocked audit entry, got %d", len(logs))
 		}

@@ -1,1 +1,1289 @@
-{"version":1,"packs":[]}
+{
+  "version": 1,
+  "generated_by": "scripts/gen-assets.mjs",
+  "license": "MIT",
+  "pack_license": "Original illustrations created for Verity by scripts/gen-assets.mjs. Licensed under the MIT License.",
+  "packs": [
+    {
+      "pack": "animals",
+      "category": "animals",
+      "title": "Animals",
+      "assets": [
+        {
+          "id": "ast_3b952b47fba1f0b4",
+          "file": "animals/cat.png",
+          "label": "Cat",
+          "category": "animals",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_beeb8fe707a62a40",
+          "file": "animals/dog.png",
+          "label": "Dog",
+          "category": "animals",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_b167c989e36cd1bc",
+          "file": "animals/elephant.png",
+          "label": "Elephant",
+          "category": "animals",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_c8b2573a5c4afb20",
+          "file": "animals/giraffe.png",
+          "label": "Giraffe",
+          "category": "animals",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_156e7bf62e1e56d1",
+          "file": "animals/lion.png",
+          "label": "Lion",
+          "category": "animals",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_328dd80cb10a7f7e",
+          "file": "animals/tiger.png",
+          "label": "Tiger",
+          "category": "animals",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_7acdf3029b162928",
+          "file": "animals/panda.png",
+          "label": "Panda",
+          "category": "animals",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_e661cd499bfee62c",
+          "file": "animals/penguin.png",
+          "label": "Penguin",
+          "category": "animals",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_ea5c826afc4dc34b",
+          "file": "animals/owl.png",
+          "label": "Owl",
+          "category": "animals",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_2dc9a9cb002caa6f",
+          "file": "animals/fox.png",
+          "label": "Fox",
+          "category": "animals",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_c0b77ce97b3c0f64",
+          "file": "animals/rabbit.png",
+          "label": "Rabbit",
+          "category": "animals",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_3e8788eda8e41e92",
+          "file": "animals/bear.png",
+          "label": "Bear",
+          "category": "animals",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_3e105eed9911583e",
+          "file": "animals/whale.png",
+          "label": "Whale",
+          "category": "animals",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_bb1b7baa1515c685",
+          "file": "animals/dolphin.png",
+          "label": "Dolphin",
+          "category": "animals",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_4c83bc34b12b5758",
+          "file": "animals/octopus.png",
+          "label": "Octopus",
+          "category": "animals",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_8068ed99073250c6",
+          "file": "animals/butterfly.png",
+          "label": "Butterfly",
+          "category": "animals",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_bb0a23ba894a8c7e",
+          "file": "animals/bee.png",
+          "label": "Bee",
+          "category": "animals",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_8c8c52ba583b8a64",
+          "file": "animals/turtle.png",
+          "label": "Turtle",
+          "category": "animals",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_02b3987a54a28ad9",
+          "file": "animals/frog.png",
+          "label": "Frog",
+          "category": "animals",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_360ea50b3473db11",
+          "file": "animals/monkey.png",
+          "label": "Monkey",
+          "category": "animals",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_3e3ceb5d5f367329",
+          "file": "animals/zebra.png",
+          "label": "Zebra",
+          "category": "animals",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_009037bc68a7c3ba",
+          "file": "animals/kangaroo.png",
+          "label": "Kangaroo",
+          "category": "animals",
+          "width": 256,
+          "height": 256
+        }
+      ]
+    },
+    {
+      "pack": "vehicles",
+      "category": "vehicles",
+      "title": "Vehicles",
+      "assets": [
+        {
+          "id": "ast_8f75dbd3e552828e",
+          "file": "vehicles/car.png",
+          "label": "Car",
+          "category": "vehicles",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_b4fa89745e2f34fa",
+          "file": "vehicles/bus.png",
+          "label": "Bus",
+          "category": "vehicles",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_5d37881b43ecd309",
+          "file": "vehicles/truck.png",
+          "label": "Truck",
+          "category": "vehicles",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_d3deec43053c57cd",
+          "file": "vehicles/motorcycle.png",
+          "label": "Motorcycle",
+          "category": "vehicles",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_7e25959890e53034",
+          "file": "vehicles/bicycle.png",
+          "label": "Bicycle",
+          "category": "vehicles",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_71581fce3b7c1a5a",
+          "file": "vehicles/train.png",
+          "label": "Train",
+          "category": "vehicles",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_64e5f7e1f2422883",
+          "file": "vehicles/airplane.png",
+          "label": "Airplane",
+          "category": "vehicles",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_fc3f64a4c458436a",
+          "file": "vehicles/helicopter.png",
+          "label": "Helicopter",
+          "category": "vehicles",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_399350c723fb20c3",
+          "file": "vehicles/sailboat.png",
+          "label": "Sailboat",
+          "category": "vehicles",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_7efce07259497f87",
+          "file": "vehicles/ship.png",
+          "label": "Ship",
+          "category": "vehicles",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_28904c98b316afa6",
+          "file": "vehicles/rocket.png",
+          "label": "Rocket",
+          "category": "vehicles",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_648c96cd562789b3",
+          "file": "vehicles/taxi.png",
+          "label": "Taxi",
+          "category": "vehicles",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_78e067ce80ed192d",
+          "file": "vehicles/tractor.png",
+          "label": "Tractor",
+          "category": "vehicles",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_035eee6759625536",
+          "file": "vehicles/firetruck.png",
+          "label": "Firetruck",
+          "category": "vehicles",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_e2592944a358256b",
+          "file": "vehicles/ambulance.png",
+          "label": "Ambulance",
+          "category": "vehicles",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_5b3ff680ca909b49",
+          "file": "vehicles/submarine.png",
+          "label": "Submarine",
+          "category": "vehicles",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_663fe258972fe229",
+          "file": "vehicles/scooter.png",
+          "label": "Scooter",
+          "category": "vehicles",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_9e3e4f77dc32af1a",
+          "file": "vehicles/van.png",
+          "label": "Van",
+          "category": "vehicles",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_3f513603b9324c12",
+          "file": "vehicles/tram.png",
+          "label": "Tram",
+          "category": "vehicles",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_d80b8672c0c5f9fc",
+          "file": "vehicles/hot-air-balloon.png",
+          "label": "Hot Air Balloon",
+          "category": "vehicles",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_16faa6b86b9fbb7c",
+          "file": "vehicles/pickup.png",
+          "label": "Pickup",
+          "category": "vehicles",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_0711f9a55416eb76",
+          "file": "vehicles/cable-car.png",
+          "label": "Cable Car",
+          "category": "vehicles",
+          "width": 256,
+          "height": 256
+        }
+      ]
+    },
+    {
+      "pack": "food",
+      "category": "food",
+      "title": "Food",
+      "assets": [
+        {
+          "id": "ast_05d62a324cd7b2c2",
+          "file": "food/apple.png",
+          "label": "Apple",
+          "category": "food",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_de63dc9cd1f8e39b",
+          "file": "food/banana.png",
+          "label": "Banana",
+          "category": "food",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_083f2845e2a45038",
+          "file": "food/pizza.png",
+          "label": "Pizza",
+          "category": "food",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_2f0c4c294d0c68b0",
+          "file": "food/burger.png",
+          "label": "Burger",
+          "category": "food",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_f02c9c8f7f040696",
+          "file": "food/donut.png",
+          "label": "Donut",
+          "category": "food",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_c171b894a5b794e6",
+          "file": "food/cupcake.png",
+          "label": "Cupcake",
+          "category": "food",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_08ac8ee58bcd59d9",
+          "file": "food/ice-cream.png",
+          "label": "Ice Cream",
+          "category": "food",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_2583c27e9a661402",
+          "file": "food/watermelon.png",
+          "label": "Watermelon",
+          "category": "food",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_4e7a6d0541495066",
+          "file": "food/strawberry.png",
+          "label": "Strawberry",
+          "category": "food",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_52ced491eca575d2",
+          "file": "food/cherry.png",
+          "label": "Cherry",
+          "category": "food",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_1a745ab7743f075e",
+          "file": "food/grapes.png",
+          "label": "Grapes",
+          "category": "food",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_da725ae01764fe67",
+          "file": "food/taco.png",
+          "label": "Taco",
+          "category": "food",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_c7b99066ecc889c7",
+          "file": "food/sushi.png",
+          "label": "Sushi",
+          "category": "food",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_544365ea238e57b2",
+          "file": "food/bread.png",
+          "label": "Bread",
+          "category": "food",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_4c973a11d54d74f8",
+          "file": "food/cheese.png",
+          "label": "Cheese",
+          "category": "food",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_37ed4df54d797fab",
+          "file": "food/egg.png",
+          "label": "Egg",
+          "category": "food",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_4c17e37fca3937c8",
+          "file": "food/carrot.png",
+          "label": "Carrot",
+          "category": "food",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_add7a46c21cbc8a7",
+          "file": "food/corn.png",
+          "label": "Corn",
+          "category": "food",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_e372ef0ab7c20a62",
+          "file": "food/cookie.png",
+          "label": "Cookie",
+          "category": "food",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_1e80984da387e55d",
+          "file": "food/coffee.png",
+          "label": "Coffee",
+          "category": "food",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_d42e6facba339ea8",
+          "file": "food/lemon.png",
+          "label": "Lemon",
+          "category": "food",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_5a4f997073dc1861",
+          "file": "food/avocado.png",
+          "label": "Avocado",
+          "category": "food",
+          "width": 256,
+          "height": 256
+        }
+      ]
+    },
+    {
+      "pack": "nature",
+      "category": "nature",
+      "title": "Nature",
+      "assets": [
+        {
+          "id": "ast_61f8bce132b6d228",
+          "file": "nature/tree.png",
+          "label": "Tree",
+          "category": "nature",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_c49d4bfb1534a695",
+          "file": "nature/pine-tree.png",
+          "label": "Pine Tree",
+          "category": "nature",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_ed4085c0e01c966a",
+          "file": "nature/leaf.png",
+          "label": "Leaf",
+          "category": "nature",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_65a28a711bcac820",
+          "file": "nature/mountain.png",
+          "label": "Mountain",
+          "category": "nature",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_d7055348a62d6d79",
+          "file": "nature/sun.png",
+          "label": "Sun",
+          "category": "nature",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_04583d542bc2b815",
+          "file": "nature/moon.png",
+          "label": "Moon",
+          "category": "nature",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_63737e6232a323d8",
+          "file": "nature/star.png",
+          "label": "Star",
+          "category": "nature",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_5e6b32647dab03a0",
+          "file": "nature/cloud.png",
+          "label": "Cloud",
+          "category": "nature",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_c2827bf045183a8a",
+          "file": "nature/rainbow.png",
+          "label": "Rainbow",
+          "category": "nature",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_5cf6f970e606e689",
+          "file": "nature/flower.png",
+          "label": "Flower",
+          "category": "nature",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_af13771e5cf66b18",
+          "file": "nature/cactus.png",
+          "label": "Cactus",
+          "category": "nature",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_349fb0a53cc8c854",
+          "file": "nature/mushroom.png",
+          "label": "Mushroom",
+          "category": "nature",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_11fd41e4f108cd88",
+          "file": "nature/volcano.png",
+          "label": "Volcano",
+          "category": "nature",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_ca28757facf04816",
+          "file": "nature/island.png",
+          "label": "Island",
+          "category": "nature",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_351ffc136b09f8bb",
+          "file": "nature/wave.png",
+          "label": "Wave",
+          "category": "nature",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_19fc4679a31336ef",
+          "file": "nature/snowflake.png",
+          "label": "Snowflake",
+          "category": "nature",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_ed5983588335581c",
+          "file": "nature/lightning.png",
+          "label": "Lightning",
+          "category": "nature",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_3c87fbabc154bd08",
+          "file": "nature/campfire.png",
+          "label": "Campfire",
+          "category": "nature",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_c82aa0b4e861151c",
+          "file": "nature/tulip.png",
+          "label": "Tulip",
+          "category": "nature",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_618de5da569f2555",
+          "file": "nature/rose.png",
+          "label": "Rose",
+          "category": "nature",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_671bbf1f1085f52a",
+          "file": "nature/palm-tree.png",
+          "label": "Palm Tree",
+          "category": "nature",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_4879089a98f03c2c",
+          "file": "nature/waterfall.png",
+          "label": "Waterfall",
+          "category": "nature",
+          "width": 256,
+          "height": 256
+        }
+      ]
+    },
+    {
+      "pack": "objects",
+      "category": "objects",
+      "title": "Objects",
+      "assets": [
+        {
+          "id": "ast_6fc6c977a3bc96d6",
+          "file": "objects/book.png",
+          "label": "Book",
+          "category": "objects",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_0aff8f6cda8eebc0",
+          "file": "objects/clock.png",
+          "label": "Clock",
+          "category": "objects",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_d77884bc74f1ef20",
+          "file": "objects/key.png",
+          "label": "Key",
+          "category": "objects",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_18c810a14b21789c",
+          "file": "objects/lamp.png",
+          "label": "Lamp",
+          "category": "objects",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_3ab8a2b5431aa06c",
+          "file": "objects/umbrella.png",
+          "label": "Umbrella",
+          "category": "objects",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_bc7ded913e12999f",
+          "file": "objects/camera.png",
+          "label": "Camera",
+          "category": "objects",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_320013ed5b9b386d",
+          "file": "objects/guitar.png",
+          "label": "Guitar",
+          "category": "objects",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_d1f481d613ce8b8d",
+          "file": "objects/pencil.png",
+          "label": "Pencil",
+          "category": "objects",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_3fc19b90fb450843",
+          "file": "objects/scissors.png",
+          "label": "Scissors",
+          "category": "objects",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_eeca11f788cedcab",
+          "file": "objects/glasses.png",
+          "label": "Glasses",
+          "category": "objects",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_f2d003c809e7465a",
+          "file": "objects/phone.png",
+          "label": "Phone",
+          "category": "objects",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_63a7b77a5e106d8d",
+          "file": "objects/laptop.png",
+          "label": "Laptop",
+          "category": "objects",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_898d72b12c6ff225",
+          "file": "objects/watch.png",
+          "label": "Watch",
+          "category": "objects",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_a2ba2f804e778708",
+          "file": "objects/bell.png",
+          "label": "Bell",
+          "category": "objects",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_2bcd141b4493c8a4",
+          "file": "objects/gift.png",
+          "label": "Gift",
+          "category": "objects",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_4929de4323981c07",
+          "file": "objects/hammer.png",
+          "label": "Hammer",
+          "category": "objects",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_6ae5860f5e9b4f9d",
+          "file": "objects/anchor.png",
+          "label": "Anchor",
+          "category": "objects",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_535eb7cbfe703ea0",
+          "file": "objects/compass.png",
+          "label": "Compass",
+          "category": "objects",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_1f3541995fe9d790",
+          "file": "objects/magnet.png",
+          "label": "Magnet",
+          "category": "objects",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_7160897ec3a3d2a0",
+          "file": "objects/kite.png",
+          "label": "Kite",
+          "category": "objects",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_bba988045f5735c9",
+          "file": "objects/trophy.png",
+          "label": "Trophy",
+          "category": "objects",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_a4a58923fb68d6f6",
+          "file": "objects/backpack.png",
+          "label": "Backpack",
+          "category": "objects",
+          "width": 256,
+          "height": 256
+        }
+      ]
+    },
+    {
+      "pack": "architecture",
+      "category": "architecture",
+      "title": "Architecture",
+      "assets": [
+        {
+          "id": "ast_48bb4d2d31b79805",
+          "file": "architecture/house.png",
+          "label": "House",
+          "category": "architecture",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_a300213840744b17",
+          "file": "architecture/castle.png",
+          "label": "Castle",
+          "category": "architecture",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_61dc40ea899a8ae0",
+          "file": "architecture/tower.png",
+          "label": "Tower",
+          "category": "architecture",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_823a727a28f192df",
+          "file": "architecture/bridge.png",
+          "label": "Bridge",
+          "category": "architecture",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_a7314bfd618e1f23",
+          "file": "architecture/lighthouse.png",
+          "label": "Lighthouse",
+          "category": "architecture",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_a6ec62c20f9272f4",
+          "file": "architecture/windmill.png",
+          "label": "Windmill",
+          "category": "architecture",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_6dc2860e47a68051",
+          "file": "architecture/tent.png",
+          "label": "Tent",
+          "category": "architecture",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_d496babf9eba704a",
+          "file": "architecture/pyramid.png",
+          "label": "Pyramid",
+          "category": "architecture",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_7631350c75ddba82",
+          "file": "architecture/temple.png",
+          "label": "Temple",
+          "category": "architecture",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_08bcfc7e0fc6ab06",
+          "file": "architecture/skyscraper.png",
+          "label": "Skyscraper",
+          "category": "architecture",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_2f76e008b39fe2fc",
+          "file": "architecture/barn.png",
+          "label": "Barn",
+          "category": "architecture",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_b9d4f33462aa554d",
+          "file": "architecture/igloo.png",
+          "label": "Igloo",
+          "category": "architecture",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_ed0cb13d96fbefe6",
+          "file": "architecture/church.png",
+          "label": "Church",
+          "category": "architecture",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_c91270a12beb45be",
+          "file": "architecture/factory.png",
+          "label": "Factory",
+          "category": "architecture",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_d1f524fa50092e39",
+          "file": "architecture/fountain.png",
+          "label": "Fountain",
+          "category": "architecture",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_a747186bc4e16751",
+          "file": "architecture/arch.png",
+          "label": "Arch",
+          "category": "architecture",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_84b617f587c136df",
+          "file": "architecture/pagoda.png",
+          "label": "Pagoda",
+          "category": "architecture",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_d255ef7627ebc2b6",
+          "file": "architecture/stadium.png",
+          "label": "Stadium",
+          "category": "architecture",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_d8f715df7dfc4c04",
+          "file": "architecture/water-well.png",
+          "label": "Water Well",
+          "category": "architecture",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_f12459401262c4e5",
+          "file": "architecture/cabin.png",
+          "label": "Cabin",
+          "category": "architecture",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_6b8535296fa9a544",
+          "file": "architecture/greenhouse.png",
+          "label": "Greenhouse",
+          "category": "architecture",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_388b98bd314b85b4",
+          "file": "architecture/observatory.png",
+          "label": "Observatory",
+          "category": "architecture",
+          "width": 256,
+          "height": 256
+        }
+      ]
+    },
+    {
+      "pack": "household",
+      "category": "household",
+      "title": "Household",
+      "assets": [
+        {
+          "id": "ast_db9b65cdaf49d59b",
+          "file": "household/chair.png",
+          "label": "Chair",
+          "category": "household",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_63d56c2d57212c0a",
+          "file": "household/table.png",
+          "label": "Table",
+          "category": "household",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_a2dc72ced0707e6f",
+          "file": "household/bed.png",
+          "label": "Bed",
+          "category": "household",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_88a769cc4992b655",
+          "file": "household/sofa.png",
+          "label": "Sofa",
+          "category": "household",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_4a1e486bf9b255e3",
+          "file": "household/bathtub.png",
+          "label": "Bathtub",
+          "category": "household",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_ab71b68b0bfae84f",
+          "file": "household/toilet.png",
+          "label": "Toilet",
+          "category": "household",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_eedd8033c3597aef",
+          "file": "household/sink.png",
+          "label": "Sink",
+          "category": "household",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_a85f52c3922a783a",
+          "file": "household/fridge.png",
+          "label": "Fridge",
+          "category": "household",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_e28e4ab2345d6187",
+          "file": "household/oven.png",
+          "label": "Oven",
+          "category": "household",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_41c883765f9e3a16",
+          "file": "household/washing-machine.png",
+          "label": "Washing Machine",
+          "category": "household",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_05d8f473a458d260",
+          "file": "household/mirror.png",
+          "label": "Mirror",
+          "category": "household",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_1cdb645b06f22624",
+          "file": "household/vase.png",
+          "label": "Vase",
+          "category": "household",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_daaa80a2864a51f6",
+          "file": "household/candle.png",
+          "label": "Candle",
+          "category": "household",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_22b63dc092be7cfe",
+          "file": "household/broom.png",
+          "label": "Broom",
+          "category": "household",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_04807814916d0aa8",
+          "file": "household/bucket.png",
+          "label": "Bucket",
+          "category": "household",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_108f33e5f4ed6d24",
+          "file": "household/teapot.png",
+          "label": "Teapot",
+          "category": "household",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_0b5dd761b61e56e6",
+          "file": "household/kettle.png",
+          "label": "Kettle",
+          "category": "household",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_27d923b65f137efb",
+          "file": "household/iron.png",
+          "label": "Iron",
+          "category": "household",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_5cc4d3e35c225ef6",
+          "file": "household/fan.png",
+          "label": "Fan",
+          "category": "household",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_a42d8f12f7078864",
+          "file": "household/door.png",
+          "label": "Door",
+          "category": "household",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_0ccb829a8fa6f61a",
+          "file": "household/window.png",
+          "label": "Window",
+          "category": "household",
+          "width": 256,
+          "height": 256
+        },
+        {
+          "id": "ast_0502ab0c13955773",
+          "file": "household/rug.png",
+          "label": "Rug",
+          "category": "household",
+          "width": 256,
+          "height": 256
+        }
+      ]
+    }
+  ]
+}

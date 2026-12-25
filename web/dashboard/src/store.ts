@@ -90,6 +90,7 @@ class Store {
         ...site,
         public_key: site.public_key || prev.public_key,
         stats: site.stats ?? prev.stats,
+        stats_known: site.stats ? true : site.stats_known ?? prev.stats_known,
       };
     } else {
       this.sites.push({
@@ -99,6 +100,7 @@ class Store {
         updated_at: site.updated_at ?? new Date().toISOString(),
         public_key: site.public_key ?? "",
         stats: site.stats ?? { requests_24h: 0, verified_24h: 0, passive_24h: 0 },
+        stats_known: site.stats ? true : site.stats_known ?? false,
       });
     }
     this.reconcileSelection();

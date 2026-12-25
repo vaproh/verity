@@ -1,0 +1,79 @@
+SHELL := /bin/bash
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+LDFLAGS := -s -w -X main.Version=$(VERSION)
+BIN := bin/verity
+GOFILES := cmd internal sdk examples/go
+
+.DEFAULT_GOAL := help
+.PHONY: help setup build build:web build:widget build:dashboard run test test:go test:web test:e2e lint fmt vet bench load docker docker:run assets audio clean check
+
+help: ## Show available targets
+	@grep -E '^[a-zA-Z_:.-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
+
+setup: ## Install Go modules and Node dev dependencies
+	go mod download
+	npm ci
+
+build: ## Build the standalone binary (uses committed web bundles)
+	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/verity
+	@ls -la $(BIN)
+
+build:web: ## Rebuild the widget and dashboard bundles
+	npm run build
+
+build:widget: ## Rebuild the embeddable widget only
+	npm run build:widget
+
+build:dashboard: ## Rebuild the admin dashboard only
+	npm run build:dashboard
+
+run: build ## Run in development mode on http://localhost:8080 (admin / dev-password unless set)
+	VERITY_ENV=development VERITY_ADMIN_PASSWORD=$${VERITY_ADMIN_PASSWORD:-dev-password} VERITY_DATA_DIR=$${VERITY_DATA_DIR:-./data} $(BIN) serve
+
+test: test:go test:web ## Run all Go and frontend unit tests
+
+test:go: ## Run Go tests with the race detector
+	go test -race -count=1 ./...
+	cd examples/go && go build ./... && go vet ./...
+
+test:web: ## Run widget and dashboard unit tests
+	npm run test
+
+test:e2e: ## Run Playwright suites (widget, dashboard, full-stack)
+	npm run test:e2e
+
+lint: ## Formatting, vet and type checks
+	@out=$$(gofmt -l $(GOFILES)); if [ -n "$$out" ]; then echo "gofmt needed for:"; echo "$$out"; exit 1; fi
+	go vet ./...
+	cd examples/go && go vet ./...
+	npm run typecheck
+
+fmt: ## Format Go sources
+	gofmt -w $(GOFILES)
+
+vet: ## Run go vet
+	go vet ./...
+	cd examples/go && go vet ./...
+
+check: lint test ## Lint + unit tests (what CI runs before e2e)
+
+bench: ## Run Go micro-benchmarks
+	go test -run '^$$' -bench . -benchmem ./internal/engine/ ./internal/api/ ./internal/risk/...
+
+load: build ## Run the HTTP load test (defaults: 50 conns, 15s against localhost:8080)
+	go run ./scripts/loadtest -url http://127.0.0.1:8080 -secret "$${VERITY_SECRET_KEY:-}" -duration 15s -concurrency 50
+
+docker: ## Build the container image locally
+	docker build --build-arg VERSION=$(VERSION) -t verity:$(VERSION) -t verity:local .
+
+docker:run: docker ## Run the image locally in development mode
+	docker run --rm -p 8080:8080 -e VERITY_ENV=development -e VERITY_ADMIN_PASSWORD=dev-password -v verity-local-data:/data verity:local
+
+assets: ## Regenerate the built-in illustration packs (needs rsvg-convert)
+	node scripts/gen-assets.mjs
+
+audio: ## Regenerate eSpeak NG digit samples (needs espeak-ng, ffmpeg)
+	bash scripts/gen-audio.sh
+
+clean: ## Remove build output and local data
+	rm -rf bin data

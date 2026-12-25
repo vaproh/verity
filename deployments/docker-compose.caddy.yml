@@ -1,0 +1,61 @@
+# Verity + Caddy (automatic HTTPS) on a single VPS.
+#
+#   1. Point captcha.example.com at the server (A/AAAA records).
+#   2. cp .env.example .env and set VERITY_BASE_URL, VERITY_ADMIN_PASSWORD, CAPTCHA_DOMAIN.
+#   3. docker compose -f deployments/docker-compose.caddy.yml up -d --build
+#
+# Verity is not published on the host at all; only Caddy listens on 80/443.
+services:
+  verity:
+    build:
+      context: ..
+    image: ghcr.io/vaproh/verity:latest
+    container_name: verity
+    restart: unless-stopped
+    environment:
+      VERITY_ENV: production
+      VERITY_BASE_URL: ${VERITY_BASE_URL:?set VERITY_BASE_URL}
+      VERITY_ADMIN_USERNAME: ${VERITY_ADMIN_USERNAME:-admin}
+      VERITY_ADMIN_PASSWORD: ${VERITY_ADMIN_PASSWORD:?set VERITY_ADMIN_PASSWORD}
+      # Caddy runs inside the compose bridge network.
+      VERITY_TRUSTED_PROXIES: ${VERITY_TRUSTED_PROXIES:-172.16.0.0/12}
+      VERITY_DATA_DIR: /data
+    volumes:
+      - verity-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks:
+      - web
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: verity-caddy
+    restart: unless-stopped
+    depends_on:
+      verity:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      CAPTCHA_DOMAIN: ${CAPTCHA_DOMAIN:?set CAPTCHA_DOMAIN (e.g. captcha.example.com)}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - web
+
+volumes:
+  verity-data:
+  caddy-data:
+  caddy-config:
+
+networks:
+  web:

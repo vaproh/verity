@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Customer app — Verity embed test</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; padding: 32px; background: #f4f4f5; color: #18181b; }
+    main { max-width: 460px; margin: 0 auto; background: #fff; border: 1px solid #e4e4e7; border-radius: 16px; padding: 28px; }
+    h1 { font-size: 20px; margin: 0 0 6px; }
+    p { color: #52525b; font-size: 14px; margin: 0 0 20px; }
+    label { display: block; font-size: 13px; font-weight: 600; margin: 14px 0 6px; }
+    input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid #d4d4d8; border-radius: 8px; font: inherit; }
+    #captcha { margin-top: 22px; }
+    #status { margin-top: 14px; font-size: 13px; color: #52525b; min-height: 18px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Join Acme Cloud</h1>
+  <p>A tiny customer app whose signup form is protected by Verity.</p>
+  <label for="email">Work email</label>
+  <input id="email" type="email" placeholder="you@acme.test" autocomplete="email">
+  <div id="captcha"></div>
+  <div id="status" role="status" aria-live="polite">Loading verification…</div>
+</main>
+<script>
+  // The embed test passes configuration through query parameters so one static
+  // page can exercise many site configurations.
+  const params = new URLSearchParams(location.search);
+  const apiBase = params.get("api") || "http://127.0.0.1:8097";
+  const sitekey = params.get("sitekey") || "";
+  const action = params.get("action") || "signup";
+  const theme = params.get("theme") || "auto";
+  const size = params.get("size") || "normal";
+  const preferredType = params.get("preferred") || "";
+  window.__verity = { tokens: [], expired: 0, errors: [], statuses: [] };
+
+  const statusEl = document.getElementById("status");
+  const script = document.createElement("script");
+  script.src = apiBase + "/widget.js";
+  script.onload = () => {
+    const options = {
+      sitekey, action, apiBase, theme, size,
+      callback(token) {
+        window.__verity.tokens.push(token);
+        window.__verity.statuses.push("verified");
+        statusEl.textContent = "Verified — token " + token.slice(0, 12) + "…";
+      },
+      expired() { window.__verity.expired++; statusEl.textContent = "Verification expired"; },
+      error(err) {
+        window.__verity.errors.push(err);
+        statusEl.textContent = "Verification error: " + (err && err.code || "error");
+      },
+    };
+    if (preferredType) options.preferredType = preferredType;
+    try {
+      window.__verity.widget = window.Verity.render("#captcha", options);
+      window.__verity.rendered = true;
+    } catch (err) {
+      window.__verity.errors.push({ code: "render_failed", message: String(err) });
+      window.__verity.rendered = false;
+    }
+  };
+  script.onerror = () => {
+    window.__verity.errors.push({ code: "script_load_failed", message: "widget.js failed to load" });
+    window.__verity.rendered = false;
+  };
+  document.head.appendChild(script);
+</script>
+</body>
+</html>

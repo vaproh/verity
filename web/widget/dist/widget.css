@@ -13,6 +13,7 @@
   --v-muted: #71717a;
   --v-success: #15803d;
   --v-error: #b91c1c;
+  --v-on-mark: #ffffff;
   --v-radius: 12px;
 }
 .verity-host.verity-size-compact { max-width: 320px; }

@@ -55,11 +55,14 @@ Frontend bundles (`web/widget/dist`, `web/dashboard/dist`) and built-in asset pa
 
 ## Testing
 
-- `go test -race ./...` — unit, integration and concurrency tests against real SQLite.
-- `go test -run=^$ -fuzz=Fuzz -fuzztime=20s ./internal/...` — fuzz targets for untrusted inputs (verify payloads, upload validation, ZIP import, form parsing, site config merge).
-- `npm test` in `web/widget` — widget state machine and rendering tests in jsdom plus Playwright browser tests when available.
-- `npm run test:e2e` in `web/dashboard` — Playwright end-to-end suite (login, sites, appearance, assets, analytics).
-- `scripts/bench.sh` / `scripts/loadtest` — benchmarks and load tests, see `docs/PERFORMANCE.md`.
+- `make test` — `go test -race -count=1 ./...` (unit, integration and concurrency tests against real SQLite), the Go SDK example build, and the widget + dashboard unit tests.
+- `make test:e2e` — Playwright suites: widget against a mock API (`web/widget`), dashboard against its mock server (`web/dashboard`), and the full-stack suite (`web/e2e`) that starts the real binary, embeds the widget from a second origin, solves real challenges (arithmetic, image pairs, audio alternative), checks CORS/origin allowlists, key rotation, analytics and audit feeds.
+- Fuzz targets (also run for 10 s each in CI):
+  - `go test -run '^$' -fuzz FuzzMergeConfig -fuzztime 10s ./internal/domain/`
+  - `go test -run '^$' -fuzz FuzzProviderVerify -fuzztime 10s ./internal/providers/`
+  - `go test -run '^$' -fuzz FuzzImportZip -fuzztime 10s ./internal/assets/`
+- `make bench` — Go benchmarks of the HTTP hot path (see `docs/PERFORMANCE.md`); `make load` runs `scripts/loadtest` against a server.
+- `npm run typecheck` — strict TypeScript for widget, dashboard and e2e suites.
 
 ## Database migrations
 

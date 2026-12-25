@@ -230,6 +230,7 @@ func serveCmd(args []string) error {
 	if err != nil {
 		return err
 	}
+	defer eng.Close() // flushes queued audit entries before the store closes
 	srv, err := api.New(ctx, api.Options{
 		Cfg: cfg, Store: store, Engine: eng, Assets: assetSvc, Logger: logger, Version: Version,
 	})

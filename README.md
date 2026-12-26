@@ -496,7 +496,7 @@ Measured on the development host — an Intel Xeon E3-1240 V2 (8 threads, 2012-e
 |---|---|---|
 | Binary size (linux/amd64, stripped) | < 15 MB | **16.90 MB** / 16.11 MiB (pure-Go SQLite + embedded packs/fonts) — ~13 % over target |
 | Idle resident memory | < 30 MB | **22.2 MB** (55.8 MB after a 50-worker load test) |
-| Widget JS (gzip) | < 35 KB | **24.3 KiB** (82.9 KB raw, 24,889 bytes gzipped) |
+| Widget JS (gzip) | < 35 KB | **25.3 KiB** (85.1 KB raw, 25,634 bytes gzipped) |
 | Configuration API (sequential) | p95 < 20 ms | **0.33 ms/op** in-process benchmark (incl. loopback HTTP) |
 | Token verification `siteverify` (sequential) | p95 < 10 ms | **0.92 ms/op** |
 | Challenge creation (sequential) | p95 < 30 ms | **1.9–2.3 ms/op** (passive and bot paths) |

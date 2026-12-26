@@ -183,7 +183,7 @@ Playwright uses `VERITY_CHROMIUM_PATH` or the local `~/.cache/ms-playwright/chro
 
 ## Size
 
-- `dist/widget.js`: ~82.9 KB raw, ~24.3 KiB gzip / 24,889 bytes (budget: 35 KB; includes embedded CSS, PoW worker source, modal popup and six locales).
+- `dist/widget.js`: ~85.1 KB raw, ~25.3 KiB gzip / 25,634 bytes (budget: 35 KB; includes embedded CSS, PoW worker source, modal popup and six locales).
 - `dist/widget.css`: ~0.63 KB raw, ~0.35 KB gzip.
 
 ## Known limitations

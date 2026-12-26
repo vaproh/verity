@@ -509,7 +509,7 @@ item and always return the same generic 404.
 {
   "action_policy": {
     "default": {
-      "min_assurance": "strong",
+      "min_assurance": "pow",
       "token_ttl_seconds": 120,
       "bind_remoteip": "off",
       "max_per_minute": 60,
@@ -594,7 +594,7 @@ A brand-new client identity must:
    image then text) on its first token.
 
 Returning clients with a valid signed `client_id` follow the site's
-`action_policy` (default minimum assurance `strong`). Known crawler/agent traffic
+`action_policy` (default minimum assurance `pow`). Known crawler/agent traffic
 handled by an `allow`/`limited`/`block` policy rule skips the browser gate;
 agent `challenge` rules still pay a ticket first, and scripted/automation
 classes (`http_library`, `browser_automation`, `scanner`) are escalated to the

@@ -207,7 +207,7 @@ function defaultConfig() {
       weight_overrides: {},
     },
     action_policy: {
-      default: { min_assurance: "strong", token_ttl_seconds: 120, bind_remoteip: "off", max_per_minute: 60, max_per_hour: 1000, max_per_day: 10000 },
+      default: { min_assurance: "pow", token_ttl_seconds: 120, bind_remoteip: "off", max_per_minute: 60, max_per_hour: 1000, max_per_day: 10000 },
       actions: {},
     },
     agent_policy: {

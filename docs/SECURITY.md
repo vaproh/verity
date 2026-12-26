@@ -162,8 +162,10 @@ Active by default in production (`env: production`) on all sites:
 Production challenge creation for browser callers requires a browser report
 and privacy fingerprint; bare API callers get `403 browser_required`. New
 client identities solve a single-use ticket PoW and then a strong interactive
-challenge on first use, while verified returning clients keep the site's
-action policy. This closes the direct-protocol shortcut where a script fetched
+challenge on first use. Verified returning clients keep the site's action
+policy but only within a small per-client cheap-token quota (3/min, 10/hour);
+past it they must clear another strong visual challenge, so an agent cannot
+amortize one vision solve across many tokens. This closes the direct-protocol shortcut where a script fetched
 the widget script and solved only a cheap PoW challenge. Agent policy
 `allow`/`limited`/`block` rules remain authoritative for verified crawlers;
 agent `challenge` rules still require the ticket and scripted classes get the

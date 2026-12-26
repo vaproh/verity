@@ -175,7 +175,7 @@ var (
 )
 
 func DefaultActionPolicy() ActionPolicy {
-	return ActionPolicy{MinAssurance: "strong", TokenTTLSeconds: 120, BindRemoteIP: "off", MaxPerMinute: 60, MaxPerHour: 1000, MaxPerDay: 10000}
+	return ActionPolicy{MinAssurance: "pow", TokenTTLSeconds: 120, BindRemoteIP: "off", MaxPerMinute: 60, MaxPerHour: 1000, MaxPerDay: 10000}
 }
 
 func DefaultAgentPolicy() AgentPolicyConfig {

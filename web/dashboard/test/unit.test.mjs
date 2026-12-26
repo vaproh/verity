@@ -573,7 +573,7 @@ test("data: access policy, traffic and integrity normalizers", () => {
   const d = m.data;
   const cfg = d.defaultSiteConfig();
   assert.deepEqual(cfg.action_policy, {
-    default: { min_assurance: "strong", token_ttl_seconds: 120, bind_remoteip: "off", max_per_minute: 60, max_per_hour: 1000, max_per_day: 10000 },
+    default: { min_assurance: "pow", token_ttl_seconds: 120, bind_remoteip: "off", max_per_minute: 60, max_per_hour: 1000, max_per_day: 10000 },
     actions: {},
   });
   assert.equal(cfg.agent_policy.enabled, true);
@@ -589,7 +589,7 @@ test("data: access policy, traffic and integrity normalizers", () => {
   // Partial or malformed sections fall back to defaults per field.
   const normalized = d.normalizeConfig({
     action_policy: {
-      default: { min_assurance: "strong", token_ttl_seconds: 45, bind_remoteip: "subnet" },
+      default: { min_assurance: "pow", token_ttl_seconds: 45, bind_remoteip: "subnet" },
       actions: { checkout: { min_assurance: "interactive", token_ttl_seconds: 300, max_per_day: 0 } },
     },
     agent_policy: {
@@ -602,7 +602,7 @@ test("data: access policy, traffic and integrity normalizers", () => {
       ],
     },
   });
-  assert.equal(normalized.action_policy.default.min_assurance, "strong");
+  assert.equal(normalized.action_policy.default.min_assurance, "pow");
   assert.equal(normalized.action_policy.default.token_ttl_seconds, 45);
   assert.equal(normalized.action_policy.default.bind_remoteip, "subnet");
   assert.equal(normalized.action_policy.default.max_per_minute, 60);
@@ -616,7 +616,7 @@ test("data: access policy, traffic and integrity normalizers", () => {
   assert.deepEqual(normalized.agent_policy.rules[0].challenge_provider, "auto");
   assert.deepEqual(normalized.agent_policy.rules[1].limits, { per_minute: 5 });
   const bad = d.normalizeConfig({ action_policy: { default: { min_assurance: "bogus", bind_remoteip: "x", token_ttl_seconds: "nope" } }, agent_policy: { default_action: "nope", default_challenge_provider: "nope", rules: "bad" } });
-  assert.equal(bad.action_policy.default.min_assurance, "strong");
+  assert.equal(bad.action_policy.default.min_assurance, "pow");
   assert.equal(bad.action_policy.default.bind_remoteip, "off");
   assert.equal(bad.action_policy.default.token_ttl_seconds, 120);
   assert.equal(bad.agent_policy.default_action, "challenge");

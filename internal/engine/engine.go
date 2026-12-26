@@ -570,6 +570,7 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 	// 2b. Agent-hardened gate: traffic state and pre-challenge ticket PoW.
 	var fpHash string
 	newClientTier := false
+	trustedClientTier := false
 	if e.Hardened() {
 		fpHash = e.FingerprintHash(req.Fingerprint)
 		e.traffic.setThresholds(site.ID, cfg.Traffic.GuardedAbusePerMin, cfg.Traffic.AttackAbusePerMin)
@@ -589,6 +590,7 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 			clientState = st
 		}
 		trustedClient := validClient && clientState == "verified"
+		trustedClientTier = trustedClient
 		if validClient && clientState == "new" {
 			newClientTier = true
 		}
@@ -895,9 +897,27 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 			bandAction = domain.BandMonitor
 			usePassive = false
 		}
+		if trustedClientTier && !newClientTier {
+			// Verified humans get low-friction PoW tokens, but only within a
+			// small per-client quota; beyond it they must clear another strong
+			// visual challenge (so agents cannot amortize one vision solve).
+			cidHash := token.Hash(strings.TrimSpace(req.ClientID))
+			okMin, merr := e.checkBudget(ctx, "client:trust:"+site.ID+":"+cidHash+":min", time.Minute, 3, now)
+			if merr != nil {
+				return nil, internalErr(merr)
+			}
+			okHour, herr := e.checkBudget(ctx, "client:trust:"+site.ID+":"+cidHash+":hour", time.Hour, 10, now)
+			if herr != nil {
+				return nil, internalErr(herr)
+			}
+			if !okMin || !okHour {
+				newClientTier = true
+			}
+		}
 		if newClientTier {
-			// A brand-new identity must clear a strong interactive challenge
-			// after its ticket; returning clients keep the site's action policy.
+			// A brand-new identity (or a verified client past its cheap-token
+			// quota) must clear a strong interactive challenge after its ticket;
+			// returning clients otherwise keep the site's action policy.
 			bandAction = domain.BandStrong
 			usePassive = false
 			if forced == "" || forced == "auto" || forced == domain.ProviderPoW {

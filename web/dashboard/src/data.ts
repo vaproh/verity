@@ -352,7 +352,7 @@ export function defaultRiskConfig(): RiskConfig {
 }
 
 export function defaultActionPolicy(): ActionPolicy {
-  return { min_assurance: "strong", token_ttl_seconds: 120, bind_remoteip: "off", max_per_minute: 60, max_per_hour: 1000, max_per_day: 10000 };
+  return { min_assurance: "pow", token_ttl_seconds: 120, bind_remoteip: "off", max_per_minute: 60, max_per_hour: 1000, max_per_day: 10000 };
 }
 
 export function defaultActionPolicies(): ActionPolicies {

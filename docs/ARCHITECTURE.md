@@ -126,7 +126,7 @@ Added components and flow when `env: production`:
 3. **Budgets**: `usage_counters` (SQLite UPSERT … RETURNING) backs per-action
    mint quotas, prefix quotas and agent limited quotas. Minute-window request
    limits remain in the in-memory limiter; counters are pruned with cleanup.
-4. **Action policy**: per-action assurance (`any/pow/interactive/strong`; default `strong`),
+4. **Action policy**: per-action assurance (`any/pow/interactive/strong`; default `pow` for returning clients),
    TTL cap, optional remote-IP binding (HMAC of exact IP or /24-/64 prefix),
    and quotas. Guarantees are written into `verification_tokens` and
    `siteverify` enforces expected `action` and IP binding.

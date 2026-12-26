@@ -532,6 +532,42 @@ if resp.Action != "signup" || resp.Hostname != "app.example.com" {
 }
 ```
 
+## Python and Rust SDKs
+
+Official server-side SDKs for Python and Rust mirror the Go SDK's behaviour (token extraction, siteverify call, action/hostname checks, fail-closed JSON errors, no secrets or tokens logged):
+
+- **Python** — [`sdk/python/`](../sdk/python/README.md): stdlib-only `VerityClient` plus optional WSGI middleware, Flask extension, Django middleware and pure ASGI middleware (FastAPI/Starlette). Install with `pip install "./sdk/python[flask]"` (or `[django]`, `[fastapi]`).
+- **Rust** — [`sdk/rust/`](../sdk/rust/README.md): crate `verity-captcha` (library `verity`) with a blocking `ureq` client and optional `axum` (Tower layer) and `actix-web` middleware features.
+
+```python
+# Python — WSGI middleware (Flask/Django/FastAPI adapters are in sdk/python/README.md)
+from verity import VerityWSGIMiddleware
+
+app = VerityWSGIMiddleware(
+    app,
+    os.environ["VERITY_SECRET_KEY"],
+    server_url=os.environ["VERITY_SERVER_URL"],
+    action="signup",
+)
+```
+
+```rust
+// Rust — axum 0.8 Tower layer (feature = "axum")
+use verity::axum::VerityLayer;
+use verity::Client;
+
+let client = Client::builder()
+    .secret_key("vsk_...")
+    .server_url("https://captcha.example.com")
+    .action("signup")
+    .build()?;
+let app = axum::Router::new()
+    .route("/signup", axum::routing::post(handler))
+    .layer(VerityLayer::new(client));
+```
+
+Both SDKs are tested in CI (`sdk · python` and `sdk · rust` jobs), including the framework integrations. Full prop/API references live in each SDK's README.
+
 ## REST siteverify for any language
 
 Endpoint: `POST {verity-origin}/api/v1/siteverify`. Body as JSON or

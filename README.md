@@ -221,7 +221,20 @@ curl -s https://captcha.example.com/api/v1/siteverify \
   "challenge_ts": "2026-12-26T00:00:00Z", "challenge_type": "image", "error-codes": [] }
 ```
 
-Check `success === true`, then check `action` and `hostname` yourself. `application/x-www-form-urlencoded` is accepted too. Failure codes: `missing-input-secret`, `invalid-input-secret`, `missing-input-response`, `invalid-input-response`, `timeout-or-duplicate`. Node.js and Python examples are in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+Check `success === true`, then check `action` and `hostname` yourself. `application/x-www-form-urlencoded` is accepted too. Failure codes: `missing-input-secret`, `invalid-input-secret`, `missing-input-response`, `invalid-input-response`, `timeout-or-duplicate`. Node.js examples are in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+
+### Python and Rust SDKs
+
+Official server-side SDKs mirror the Go behaviour (token extraction, siteverify, action/hostname enforcement, fail-closed JSON errors):
+
+- **Python** — [`sdk/python/`](sdk/python/README.md): stdlib-only `VerityClient` + optional WSGI middleware, Flask extension, Django middleware and pure ASGI middleware for FastAPI/Starlette (`pip install "./sdk/python[flask]"` or `[django]`, `[fastapi]`).
+- **Rust** — [`sdk/rust/`](sdk/rust/README.md): crate `verity-captcha` (`verity`) with a blocking `ureq` client and optional `axum` and `actix-web` middleware features.
+
+```python
+from verity import VerityWSGIMiddleware
+app = VerityWSGIMiddleware(app, os.environ["VERITY_SECRET_KEY"],
+                           server_url=os.environ["VERITY_SERVER_URL"], action="signup")
+```
 
 ## Frameworks: React, Vue, Svelte
 

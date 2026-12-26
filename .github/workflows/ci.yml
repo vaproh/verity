@@ -142,6 +142,34 @@ jobs:
           docker rm -f verity-ci
           docker image ls verity:ci
 
+  sdk-python:
+    name: sdk · python
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install test dependencies
+        run: python -m pip install --upgrade pip pytest flask django fastapi httpx
+      - name: Python SDK tests
+        run: python -m pytest sdk/python/tests -q
+
+  sdk-rust:
+    name: sdk · rust
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk/rust
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          cache: true
+          cache-workspaces: sdk/rust
+      - name: Rust SDK tests (client + axum + actix-web)
+        run: cargo test --all-features
+
   fuzz:
     name: fuzz smoke
     runs-on: ubuntu-latest

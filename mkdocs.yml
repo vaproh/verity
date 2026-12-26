@@ -44,6 +44,7 @@ nav:
   - Security: SECURITY.md
   - Integrations: INTEGRATIONS.md
   - Page gate: PAGE_GATE.md
+  - Attack lab: ATTACK_LAB.md
   - Performance: PERFORMANCE.md
   - Development: DEVELOPMENT.md
   - Releasing: RELEASING.md

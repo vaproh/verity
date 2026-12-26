@@ -75,6 +75,7 @@ Add `internal/storage/migrations/000N_name.sql`. Migrations are embedded and app
 ```bash
 make assets        # built-in illustration packs (needs rsvg-convert)
 make audio         # eSpeak NG digit samples (needs espeak-ng, ffmpeg)
+node web/e2e/capture-docs.mjs   # refresh docs/assets screenshots from a real local instance (needs Pillow)
 ```
 
 ## Conventions

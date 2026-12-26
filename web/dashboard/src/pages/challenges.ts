@@ -218,13 +218,13 @@ export function mount(ctx: PageCtx): void {
       on: {
         change: () => {
           set((c) => (c.force_challenge = forceSelect.value));
-          forceGroup.setError(null);
+          setFieldError(forceField, null);
         },
       },
     });
     for (const o of FORCE_CHALLENGES) forceSelect.append(h("option", { text: o.label, attrs: { value: o.value } }));
     forceSelect.value = ch.force_challenge ?? "";
-    const forceGroup = groupBlock({
+    const forceField = field({
       label: "Always require a challenge",
       control: forceSelect,
       hint: "Optional manual override. The risk score is still evaluated and logged, but instead of passive approval or the silent proof of work every visitor must complete this challenge. Requests in the block band are still blocked.",
@@ -259,7 +259,7 @@ export function mount(ctx: PageCtx): void {
         { class: "stack" },
         h("div", { class: "toggle-list" }, passiveToggle.el, audioAltToggle.el),
         h("hr", { class: "divider" }),
-        forceGroup.el,
+        forceField,
         h("hr", { class: "divider" }),
         h("div", { class: "form-grid" }, interactiveGroup.el, strongGroup.el),
       ),
@@ -460,7 +460,7 @@ export function mount(ctx: PageCtx): void {
 
     markErrors = (errs: string[]): void => {
       const has = (needle: string): string | null => errs.find((e) => e.includes(needle)) ?? null;
-      forceGroup.setError(has("always-required") ?? has("always require"));
+      setFieldError(forceField, has("always-required") ?? has("always require"));
       interactiveGroup.setError(has("interactive challenge"));
       strongGroup.setError(has("strong challenge"));
       arithOpsGroup.setError(has("arithmetic operation"));

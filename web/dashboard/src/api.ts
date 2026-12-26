@@ -3,6 +3,8 @@
 
 import {
   asObj,
+  normalizeAgentSimulation,
+  normalizeAgentSummary,
   normalizeAnalytics,
   normalizeAssetList,
   normalizeCsrf,
@@ -21,6 +23,8 @@ import {
   normalizeUploadResult,
   pickBool,
   pickStr,
+  type AgentSimulation,
+  type AgentSummary,
   type Analytics,
   type AssetList,
   type IntegrityItem,
@@ -302,6 +306,14 @@ export const api = {
   async putTraffic(siteId: string, mode: TrafficMode | ""): Promise<TrafficState> {
     const raw = await request<unknown>("PUT", `/sites/${encodeURIComponent(siteId)}/traffic`, { body: { mode } });
     return normalizeTraffic(asObj(raw).traffic ?? raw);
+  },
+
+  async agentSummary(siteId: string, signal?: AbortSignal): Promise<AgentSummary> {
+    return normalizeAgentSummary(await request<unknown>("GET", `/sites/${encodeURIComponent(siteId)}/agents/summary`, { signal }));
+  },
+
+  async simulateAgent(siteId: string, userAgent: string, ip: string): Promise<AgentSimulation> {
+    return normalizeAgentSimulation(await request<unknown>("POST", "/agents/simulate", { body: { site_id: siteId, user_agent: userAgent, ip } }));
   },
 
   async listIntegrity(siteId: string, signal?: AbortSignal): Promise<IntegrityItem[]> {

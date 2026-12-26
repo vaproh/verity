@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { loginUI, resetMock, topAction } from "./helpers";
+import { loginAPI, loginUI, resetMock, topAction } from "./helpers";
 
 test.beforeEach(async ({ request }) => {
   await resetMock(request);
@@ -16,6 +16,8 @@ async function openAccess(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { name: "Access", exact: true })).toBeVisible();
   await expect(page.locator(".traffic-current")).toBeVisible();
   await expect(page.locator(".integrity-actions").first()).toBeVisible();
+  await expect(cardByTitle(page, "Service agent traffic (24h)").locator(".stat-grid")).toBeVisible();
+  await expect(cardByTitle(page, "Service check simulator").getByRole("button", { name: "Simulate", exact: true })).toBeVisible();
 }
 
 test("access: edits action and agent policy, saves via PATCH and persists after reload", async ({ page }) => {
@@ -353,4 +355,215 @@ test("access: creates, copies and deletes integrity checks", async ({ page }) =>
   await page.reload();
   await expect(page.locator(".integrity-actions").first()).toBeVisible();
   await expect(cardByTitle(page, "Integrity checks").locator("tbody tr")).toHaveCount(2);
+});
+
+test("access: simulator classifies agents, updates traffic summary and validates input", async ({ page }) => {
+  await openAccess(page);
+  const summaryCard = cardByTitle(page, "Service agent traffic (24h)");
+  const simCard = cardByTitle(page, "Service check simulator");
+  const stat = (key: string) => summaryCard.locator(`[data-agent-stat="${key}"] .stat-card__value`);
+  await expect(summaryCard.locator(".stat-card")).toHaveCount(4);
+  await expect(stat("blocked")).toHaveText("4");
+  await expect(stat("limited")).toHaveText("9");
+  await expect(stat("challenged")).toHaveText("6");
+  await expect(stat("allowed")).toHaveText("27");
+
+  let simRequests = 0;
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().endsWith("/api/v1/admin/agents/simulate")) simRequests += 1;
+  });
+
+  const uaInput = simCard.getByLabel("User-Agent");
+  const ipInput = simCard.getByLabel("IP address");
+  const result = simCard.locator(".sim-result");
+  const simulateBtn = simCard.getByRole("button", { name: "Simulate", exact: true });
+  await expect(ipInput).toHaveValue("203.0.113.10");
+  await expect(uaInput).toHaveValue(/Chrome\/131/);
+
+  // GPTBot → ai_training, blocked by rule #0.
+  const gptUa = "Mozilla/5.0 (compatible; GPTBot/1.2; +https://openai.com/gptbot)";
+  await uaInput.fill(gptUa);
+  const gptReq = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/api/v1/admin/agents/simulate"));
+  const gptRes = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/api/v1/admin/agents/simulate"));
+  await simulateBtn.click();
+  const req = await gptReq;
+  expect(req.postDataJSON()).toEqual({ site_id: "site_nimbus", user_agent: gptUa, ip: "203.0.113.10" });
+  expect(req.headers()["x-csrf-token"]).toBeTruthy();
+  const gptResolved = await gptRes;
+  expect(gptResolved.status()).toBe(200);
+  const gptBody = (await gptResolved.json()) as { decision: { action: string; matched_rule_index: number } };
+  expect(gptBody.decision.action).toBe("block");
+  expect(gptBody.decision.matched_rule_index).toBe(0);
+  await expect(result.locator('[data-sim="class"] dd')).toHaveText("ai_training");
+  await expect(result.locator('[data-sim="crawler"] dd')).toHaveText("gptbot");
+  await expect(result.locator('[data-sim="verified"] dd')).toHaveText("No");
+  await expect(result.locator('[data-sim="hosting"] dd')).toHaveText("No");
+  await expect(result.locator('[data-sim="proxy"] dd')).toHaveText("No");
+  await expect(result.locator('[data-sim="action"] dd')).toContainText("Block");
+  await expect(result.locator('[data-sim="action"] dd [data-action]')).toHaveAttribute("data-action", "block");
+  await expect(result.locator('[data-sim="rule"] dd')).toHaveText("#0");
+  await expect(result.locator('[data-sim="provider"] dd')).toHaveText("—");
+  await expect(result.locator('[data-sim="limits"]')).toHaveCount(0);
+  await expect(result.locator('[data-sim="traffic"] dd')).toContainText("Normal");
+  await expect(result.locator('[data-sim="traffic"] dd')).toContainText("Automatic");
+  await expect(stat("blocked")).toHaveText("5");
+  await expect(stat("limited")).toHaveText("9");
+
+  // OAI-SearchBot → ai_search, verified, limited with explicit limits (IPv6 accepted).
+  const oaiUa = "Mozilla/5.0 (compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot)";
+  await uaInput.fill(oaiUa);
+  await ipInput.fill("2001:db8::1");
+  const oaiRes = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/api/v1/admin/agents/simulate"));
+  await simulateBtn.click();
+  const oaiResolved = await oaiRes;
+  expect(oaiResolved.status()).toBe(200);
+  const oaiBody = (await oaiResolved.json()) as {
+    classification: { class: string; crawler: string; verified: boolean; hosting: boolean; proxy: boolean };
+    decision: { action: string; challenge_provider: string; matched_rule_index: number; limits?: { per_minute: number; per_day: number } };
+  };
+  expect(oaiBody.classification).toEqual({ class: "ai_search", crawler: "oai-searchbot", verified: true, hosting: false, proxy: false });
+  expect(oaiBody.decision).toEqual({ action: "limited", challenge_provider: "", matched_rule_index: 1, limits: { per_minute: 60, per_day: 10000 } });
+  await expect(result.locator('[data-sim="class"] dd')).toHaveText("ai_search");
+  await expect(result.locator('[data-sim="crawler"] dd')).toHaveText("oai-searchbot");
+  await expect(result.locator('[data-sim="verified"] dd')).toHaveText("Yes");
+  await expect(result.locator('[data-sim="action"] dd')).toContainText("Limited");
+  await expect(result.locator('[data-sim="rule"] dd')).toHaveText("#1");
+  await expect(result.locator('[data-sim="provider"] dd')).toHaveText("—");
+  await expect(result.locator('[data-sim="limits"] dd')).toHaveText("60/min · 10,000/day");
+  await expect(stat("limited")).toHaveText("10");
+  await expect(stat("blocked")).toHaveText("5");
+
+  // Human browser → empty class shown as Human browser, default challenge decision.
+  const chromeUa = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+  await uaInput.fill(chromeUa);
+  const humanRes = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/api/v1/admin/agents/simulate"));
+  await simulateBtn.click();
+  const humanBody = (await (await humanRes).json()) as {
+    classification: { class: string; crawler: string };
+    decision: { action: string; challenge_provider: string; matched_rule_index: number };
+  };
+  expect(humanBody.classification.class).toBe("");
+  expect(humanBody.classification.crawler).toBe("");
+  expect(humanBody.decision).toEqual({ action: "challenge", challenge_provider: "pow", matched_rule_index: -1 });
+  await expect(result.locator('[data-sim="class"] dd')).toHaveText("Human browser");
+  await expect(result.locator('[data-sim="crawler"] dd')).toHaveText("—");
+  await expect(result.locator('[data-sim="verified"] dd')).toHaveText("No");
+  await expect(result.locator('[data-sim="action"] dd')).toContainText("Challenge");
+  await expect(result.locator('[data-sim="rule"] dd')).toHaveText("default");
+  await expect(result.locator('[data-sim="provider"] dd')).toHaveText("pow");
+  await expect(stat("challenged")).toHaveText("7");
+  expect(simRequests).toBe(3);
+
+  // Invalid IP is rejected inline without a network request.
+  await ipInput.fill("not-an-ip");
+  await simulateBtn.click();
+  await expect(simCard.locator("form .field").nth(1).locator(".field__error")).toHaveText("Enter a valid IPv4 or IPv6 address.");
+  await expect(simCard.getByLabel("IP address")).toHaveAttribute("aria-invalid", "true");
+  expect(simRequests).toBe(3);
+  await expect(stat("challenged")).toHaveText("7");
+
+  // Empty User-Agent is rejected inline too.
+  await ipInput.fill("203.0.113.10");
+  await uaInput.fill("   ");
+  await simulateBtn.click();
+  await expect(simCard.locator("form .field").nth(0).locator(".field__error")).toHaveText("Enter a User-Agent.");
+  expect(simRequests).toBe(3);
+
+  // A valid IPv6 retry works and increments again.
+  await uaInput.fill(chromeUa);
+  await ipInput.fill("::1");
+  const ipv6Res = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/api/v1/admin/agents/simulate"));
+  await simulateBtn.click();
+  expect((await ipv6Res).status()).toBe(200);
+  await expect(stat("challenged")).toHaveText("8");
+  expect(simRequests).toBe(4);
+
+  // Summary counters persist across reload and the simulator defaults return.
+  await page.reload();
+  await expect(page.locator(".traffic-current")).toBeVisible();
+  await expect(stat("blocked")).toHaveText("5");
+  await expect(stat("limited")).toHaveText("10");
+  await expect(stat("challenged")).toHaveText("8");
+  await expect(stat("allowed")).toHaveText("27");
+  await expect(cardByTitle(page, "Service check simulator").getByLabel("IP address")).toHaveValue("203.0.113.10");
+});
+
+test("access: simulate API validates input, enforces CSRF and tracks allowed actions", async ({ page }) => {
+  const csrf = await loginAPI(page);
+  const post = (data: Record<string, unknown>, token: string | null = csrf) => {
+    const headers: Record<string, string> = {};
+    if (token) headers["X-CSRF-Token"] = token;
+    return page.request.post("/api/v1/admin/agents/simulate", { data, headers });
+  };
+  const summary = async (siteId: string) => (await (await page.request.get(`/api/v1/admin/sites/${siteId}/agents/summary`)).json()) as Record<string, number>;
+  const valid = { site_id: "site_nimbus", user_agent: "curl/8.5.0", ip: "203.0.113.10" };
+  expect(await summary("site_nimbus")).toEqual({ blocked: 4, limited: 9, challenged: 6, allowed: 27 });
+
+  // CSRF token is required for the mutation.
+  expect((await post(valid, null)).status()).toBe(403);
+  expect((await post(valid, "wrong")).status()).toBe(403);
+
+  // Validation failures return 422 validation_failed.
+  const badBodies: Record<string, unknown>[] = [
+    { ...valid, site_id: "site_missing" },
+    { ...valid, site_id: 7 },
+    { ...valid, user_agent: "" },
+    { ...valid, user_agent: "   " },
+    { ...valid, user_agent: "x".repeat(513) },
+    { ...valid, user_agent: 42 },
+    { ...valid, ip: "not-an-ip" },
+    { ...valid, ip: "999.1.1.1" },
+    { ...valid, ip: "" },
+  ];
+  for (const body of badBodies) {
+    const res = await post(body);
+    expect(res.status(), JSON.stringify(body)).toBe(422);
+    const payload = (await res.json()) as { error: { code: string } };
+    expect(payload.error.code).toBe("validation_failed");
+  }
+
+  // HTTP library defaults to the policy default action.
+  const curlRes = await post(valid);
+  expect(curlRes.status()).toBe(200);
+  const curlBody = (await curlRes.json()) as {
+    classification: { class: string; crawler: string; verified: boolean; hosting: boolean; proxy: boolean };
+    decision: { action: string; challenge_provider: string; matched_rule_index: number };
+    traffic: { mode: string; auto: boolean };
+  };
+  expect(curlBody.classification).toEqual({ class: "http_library", crawler: "curl", verified: false, hosting: false, proxy: false });
+  expect(curlBody.decision).toEqual({ action: "challenge", challenge_provider: "pow", matched_rule_index: -1 });
+  expect(curlBody.traffic).toEqual({ mode: "normal", auto: true });
+
+  // Verified Googlebot on IPv6 matches the search_engine rule.
+  const v6 = await post({ ...valid, user_agent: "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)", ip: "2001:db8::1" });
+  expect(v6.status()).toBe(200);
+  const v6Body = (await v6.json()) as {
+    classification: { class: string; crawler: string; verified: boolean };
+    decision: { action: string; matched_rule_index: number; limits?: { per_minute?: number; per_day?: number } };
+  };
+  expect(v6Body.classification).toMatchObject({ class: "search_engine", crawler: "googlebot", verified: true });
+  expect(v6Body.decision).toMatchObject({ action: "limited", matched_rule_index: 2, limits: { per_minute: 60, per_day: 10000 } });
+
+  expect(await summary("site_nimbus")).toEqual({ blocked: 4, limited: 10, challenged: 7, allowed: 27 });
+
+  // A site without seeded traffic starts at zero; an allow default increments allowed.
+  expect(await summary("site_harbor")).toEqual({ blocked: 0, limited: 0, challenged: 0, allowed: 0 });
+  const patch = await page.request.patch("/api/v1/admin/sites/site_harbor", {
+    data: { config: { agent_policy: { default_action: "allow" } } },
+    headers: { "X-CSRF-Token": csrf },
+  });
+  expect(patch.ok()).toBeTruthy();
+  const chrome = await post({
+    site_id: "site_harbor",
+    user_agent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    ip: "198.51.100.7",
+  });
+  expect(chrome.status()).toBe(200);
+  const chromeBody = (await chrome.json()) as {
+    classification: { class: string; crawler: string; verified: boolean; hosting: boolean; proxy: boolean };
+    decision: { action: string; challenge_provider: string; matched_rule_index: number };
+  };
+  expect(chromeBody.classification).toEqual({ class: "", crawler: "", verified: false, hosting: false, proxy: false });
+  expect(chromeBody.decision).toEqual({ action: "allow", challenge_provider: "", matched_rule_index: -1 });
+  expect(await summary("site_harbor")).toEqual({ blocked: 0, limited: 0, challenged: 0, allowed: 1 });
 });

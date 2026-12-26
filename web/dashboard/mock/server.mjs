@@ -8,6 +8,7 @@
 
 import http from "node:http";
 import crypto from "node:crypto";
+import { isIP } from "node:net";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -458,6 +459,7 @@ const state = {
   decisions: new Map(), // site id → RiskDecision[]
   traffic: new Map(), // site id → { mode, auto }
   integrity: new Map(), // site id → IntegrityItem[]
+  agentSummary: new Map(), // site id → { blocked, limited, challenged, allowed }
   integritySeq: 1,
   auditSeq: 1,
   auditBaseMs: Date.now(),
@@ -482,6 +484,8 @@ function audit(event, level, message, extra = {}) {
 const activeKey = (siteId) => state.keys.find((k) => k.site_id === siteId && !k.revoked_at);
 const findSite = (id) => state.sites.find((s) => s.id === id);
 const trafficFor = (siteId) => state.traffic.get(siteId) ?? { mode: "normal", auto: true };
+const emptyAgentSummary = () => ({ blocked: 0, limited: 0, challenged: 0, allowed: 0 });
+const agentSummaryFor = (siteId) => ({ ...(state.agentSummary.get(siteId) ?? emptyAgentSummary()) });
 const markerBase = () => `http://localhost:${PORT}`;
 const integrityView = (item) => ({
   id: item.id,
@@ -495,6 +499,110 @@ const integrityView = (item) => ({
 });
 const sitePacks = (siteId) => Array.from(new Set(state.assets.filter((a) => a.builtin || a.site_id === siteId).map((a) => a.pack).filter(Boolean))).sort();
 const findAsset = (id) => state.assets.find((a) => a.id === id);
+
+// Mirrors internal/engine classifyAgentUA + internal/netrep crawler roles.
+// Most specific patterns come first so googlebot-image wins over googlebot.
+const AGENT_CRAWLER_PATTERNS = [
+  { token: "oai-searchbot", id: "oai-searchbot", class: "ai_search" },
+  { token: "chatgpt-user", id: "chatgpt-user", class: "ai_search" },
+  { token: "claude-searchbot", id: "claude-searchbot", class: "ai_search" },
+  { token: "claude-user", id: "claude-user", class: "ai_search" },
+  { token: "perplexitybot", id: "perplexitybot", class: "ai_search" },
+  { token: "perplexity-user", id: "perplexity-user", class: "ai_crawler_other" },
+  { token: "duckassistbot", id: "duckassistbot", class: "ai_search" },
+  { token: "phindbot", id: "phindbot", class: "ai_search" },
+  { token: "mistralai-user", id: "mistralai-user", class: "ai_crawler_other" },
+  { token: "gptbot", id: "gptbot", class: "ai_training" },
+  { token: "claudebot", id: "claudebot", class: "ai_training" },
+  { token: "anthropic-ai", id: "anthropic-ai", class: "ai_training" },
+  { token: "ccbot", id: "ccbot", class: "ai_training" },
+  { token: "bytespider", id: "bytespider", class: "ai_training" },
+  { token: "google-extended", id: "google-extended", class: "ai_training" },
+  { token: "applebot-extended", id: "applebot-extended", class: "ai_training" },
+  { token: "meta-externalagent", id: "meta-externalagent", class: "ai_training" },
+  { token: "meta-externalfetcher", id: "meta-externalfetcher", class: "ai_crawler_other" },
+  { token: "amazonbot", id: "amazonbot", class: "ai_training" },
+  { token: "cohere-ai", id: "cohere-ai", class: "ai_training" },
+  { token: "cohere-training-data-crawler", id: "cohere-training-data-crawler", class: "ai_crawler_other" },
+  { token: "diffbot", id: "diffbot", class: "ai_training" },
+  { token: "imagesiftbot", id: "imagesiftbot", class: "ai_training" },
+  { token: "omgilibot", id: "omgilibot", class: "ai_training" },
+  { token: "facebookbot", id: "facebookbot", class: "ai_training" },
+  { token: "googlebot-image", id: "googlebot-image", class: "search_engine" },
+  { token: "googlebot-news", id: "googlebot-news", class: "search_engine" },
+  { token: "googlebot-video", id: "googlebot-video", class: "search_engine" },
+  { token: "googlebot", id: "googlebot", class: "search_engine" },
+  { token: "bingbot", id: "bingbot", class: "search_engine" },
+  { token: "duckduckbot", id: "duckduckbot", class: "search_engine" },
+  { token: "yandexbot", id: "yandexbot", class: "search_engine" },
+  { token: "baiduspider", id: "baiduspider", class: "search_engine" },
+  { token: "applebot", id: "applebot", class: "search_engine" },
+  { token: "slurp", id: "slurp", class: "search_engine" },
+  { token: "sogou", id: "sogou", class: "search_engine" },
+  { token: "exabot", id: "exabot", class: "search_engine" },
+  { token: "seznambot", id: "seznambot", class: "search_engine" },
+  { token: "headlesschrome", id: "headlesschrome", class: "browser_automation" },
+  { token: "playwright", id: "playwright", class: "browser_automation" },
+  { token: "puppeteer", id: "puppeteer", class: "browser_automation" },
+  { token: "selenium", id: "selenium", class: "browser_automation" },
+  { token: "phantomjs", id: "phantomjs", class: "browser_automation" },
+  { token: "python-requests", id: "python-requests", class: "http_library" },
+  { token: "python-urllib", id: "python-urllib", class: "http_library" },
+  { token: "go-http-client", id: "go-http-client", class: "http_library" },
+  { token: "okhttp", id: "okhttp", class: "http_library" },
+  { token: "curl/", id: "curl", class: "http_library" },
+  { token: "wget/", id: "wget", class: "http_library" },
+  { token: "node-fetch", id: "node-fetch", class: "http_library" },
+  { token: "axios/", id: "axios", class: "http_library" },
+  { token: "scrapy", id: "scrapy", class: "http_library" },
+  { token: "nmap", id: "nmap", class: "scanner" },
+  { token: "masscan", id: "masscan", class: "scanner" },
+  { token: "zgrab", id: "zgrab", class: "scanner" },
+  { token: "nuclei", id: "nuclei", class: "scanner" },
+];
+const MOCK_VERIFIED_CRAWLERS = new Set(["oai-searchbot", "googlebot", "bingbot"]);
+
+function classifyAgentUA(ua) {
+  const lower = String(ua || "").toLowerCase();
+  if (!lower) return { class: "", crawler: "" };
+  for (const p of AGENT_CRAWLER_PATTERNS) {
+    if (lower.includes(p.token)) return { class: p.class, crawler: p.id };
+  }
+  return { class: "", crawler: "" };
+}
+
+function simulateAgent(site, ua, ip) {
+  void ip;
+  const { class: cls, crawler } = classifyAgentUA(ua);
+  const verified = crawler !== "" && MOCK_VERIFIED_CRAWLERS.has(crawler);
+  const classification = { class: cls, crawler, verified, hosting: false, proxy: false };
+  const ap = site.config.agent_policy;
+  let action = ap.default_action;
+  let challengeProvider = "";
+  let matchedRuleIndex = -1;
+  let limits = null;
+  for (let i = 0; i < ap.rules.length; i++) {
+    const r = ap.rules[i];
+    const m = r.match || {};
+    if (m.category && m.category !== cls) continue;
+    if (m.crawler && m.crawler.toLowerCase() !== crawler.toLowerCase()) continue;
+    if (m.verified !== undefined && m.verified !== null && Boolean(m.verified) !== verified) continue;
+    action = r.action;
+    matchedRuleIndex = i;
+    if (action === "challenge") challengeProvider = r.challenge_provider || ap.default_challenge_provider || "pow";
+    if (action === "limited" && r.limits) {
+      const l = {};
+      if (typeof r.limits.per_minute === "number") l.per_minute = r.limits.per_minute;
+      if (typeof r.limits.per_day === "number") l.per_day = r.limits.per_day;
+      if (Object.keys(l).length > 0) limits = l;
+    }
+    break;
+  }
+  if (matchedRuleIndex === -1 && action === "challenge") challengeProvider = ap.default_challenge_provider || "pow";
+  const decision = { action, challenge_provider: challengeProvider, matched_rule_index: matchedRuleIndex };
+  if (limits) decision.limits = limits;
+  return { classification, decision, traffic: { ...trafficFor(site.id) } };
+}
 
 // ---------------------------------------------------------------------------
 // Seed data
@@ -907,11 +1015,17 @@ function seedIntegrity() {
   state.integritySeq = 3;
 }
 
+function seedAgentSummary() {
+  state.agentSummary.clear();
+  state.agentSummary.set("site_nimbus", { blocked: 4, limited: 9, challenged: 6, allowed: 27 });
+}
+
 function seed() {
   seedSites();
   seedAssets();
   seedDecisions();
   seedIntegrity();
+  seedAgentSummary();
   seedAudit();
 }
 
@@ -930,6 +1044,7 @@ function resetState(empty = false) {
   state.decisions.clear();
   state.traffic.clear();
   state.integrity.clear();
+  state.agentSummary.clear();
   state.integritySeq = 1;
   state.auditSeq = 1;
   seed();
@@ -939,6 +1054,7 @@ function resetState(empty = false) {
     state.decisions.clear();
     state.integrity.clear();
     state.traffic.clear();
+    state.agentSummary.clear();
   }
 }
 
@@ -1192,11 +1308,38 @@ async function handleAdmin(req, res, url) {
       state.decisions.delete(site.id);
       state.traffic.delete(site.id);
       state.integrity.delete(site.id);
+      state.agentSummary.delete(site.id);
       audit("site.deleted", "warn", `Site “${name}” deleted`, { actor: sess.username, site_id: site.id, data: { site_id: site.id, name } });
       res.writeHead(204, { "Cache-Control": "no-store" });
       return res.end();
     }
     return apiError(res, 405, "method_not_allowed", "method not allowed");
+  }
+
+  // ---- Agent traffic summary ----
+  if (seg[0] === "sites" && seg[1] && seg[2] === "agents" && seg[3] === "summary" && seg.length === 4 && method === "GET") {
+    const site = findSite(seg[1]);
+    if (!site) return apiError(res, 404, "not_found", "site not found");
+    return json(res, 200, agentSummaryFor(site.id));
+  }
+
+  // ---- Agent simulator ----
+  if (route === "agents/simulate" && method === "POST") {
+    const { body } = await readJson(req);
+    if (!isPlainObject(body)) return apiError(res, 422, "validation_failed", "body must be a JSON object");
+    const siteId = typeof body.site_id === "string" ? body.site_id : "";
+    const site = siteId ? findSite(siteId) : null;
+    if (!site) return apiError(res, 422, "validation_failed", "site_id must reference an existing site");
+    const userAgent = typeof body.user_agent === "string" ? body.user_agent.trim() : "";
+    if (userAgent.length < 1 || userAgent.length > 512) return apiError(res, 422, "validation_failed", "user_agent must be 1–512 characters");
+    const ip = typeof body.ip === "string" ? body.ip.trim() : "";
+    if (!ip || isIP(ip) === 0) return apiError(res, 422, "validation_failed", "ip must be a valid IPv4 or IPv6 address");
+    const result = simulateAgent(site, userAgent, ip);
+    const summary = agentSummaryFor(site.id);
+    const key = { block: "blocked", limited: "limited", challenge: "challenged", allow: "allowed" }[result.decision.action];
+    if (key) summary[key] += 1;
+    state.agentSummary.set(site.id, summary);
+    return json(res, 200, result);
   }
 
   // ---- Traffic mode ----

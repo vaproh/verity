@@ -538,6 +538,67 @@ export function normalizeTraffic(raw: unknown): TrafficState {
   return { mode, auto: pickBool(o, "auto", true) };
 }
 
+export interface AgentSummary {
+  blocked: number;
+  limited: number;
+  challenged: number;
+  allowed: number;
+}
+
+export interface AgentClassification {
+  class: string;
+  crawler: string;
+  verified: boolean;
+  hosting: boolean;
+  proxy: boolean;
+}
+
+export interface AgentDecision {
+  action: AgentAction;
+  challenge_provider: string;
+  matched_rule_index: number;
+  limits?: { per_minute?: number; per_day?: number };
+}
+
+export interface AgentSimulation {
+  classification: AgentClassification;
+  decision: AgentDecision;
+  traffic: TrafficState;
+}
+
+export function normalizeAgentSummary(raw: unknown): AgentSummary {
+  const o = asObj(raw);
+  const count = (key: string): number => Math.max(0, Math.floor(pickNum(o, key, 0)));
+  return { blocked: count("blocked"), limited: count("limited"), challenged: count("challenged"), allowed: count("allowed") };
+}
+
+export function normalizeAgentSimulation(raw: unknown): AgentSimulation {
+  const o = asObj(raw);
+  const c = asObj(o.classification);
+  const d = asObj(o.decision);
+  const decision: AgentDecision = {
+    action: pickEnum<AgentAction>(d, "action", AGENT_ACTIONS, "allow"),
+    challenge_provider: pickStr(d, "challenge_provider"),
+    matched_rule_index: Math.floor(pickNum(d, "matched_rule_index", -1)),
+  };
+  const lim = asObj(d.limits);
+  const limits: { per_minute?: number; per_day?: number } = {};
+  if (typeof lim.per_minute === "number" && Number.isFinite(lim.per_minute)) limits.per_minute = lim.per_minute;
+  if (typeof lim.per_day === "number" && Number.isFinite(lim.per_day)) limits.per_day = lim.per_day;
+  if (Object.keys(limits).length > 0) decision.limits = limits;
+  return {
+    classification: {
+      class: pickStr(c, "class"),
+      crawler: pickStr(c, "crawler"),
+      verified: pickBool(c, "verified", false),
+      hosting: pickBool(c, "hosting", false),
+      proxy: pickBool(c, "proxy", false),
+    },
+    decision,
+    traffic: normalizeTraffic(o.traffic),
+  };
+}
+
 export function normalizeIntegrityItem(raw: unknown): IntegrityItem {
   const o = asObj(raw);
   const expires = o.expires_at;

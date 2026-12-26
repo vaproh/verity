@@ -271,6 +271,13 @@ func sanitizeLabel(s string, max int) string {
 	return out
 }
 
+// NormalizeLabel returns the canonical form of an asset label, used to detect
+// ambiguous duplicate labels inside a category (case, spacing and punctuation
+// insensitive). It matches what the importer stores after sanitizeLabel.
+func NormalizeLabel(s string) string {
+	return strings.ToLower(sanitizeLabel(s, 60))
+}
+
 func sanitizePack(s string) string {
 	s = strings.TrimSpace(s)
 	var b strings.Builder
@@ -517,6 +524,7 @@ func (s *Service) ImportZip(ctx context.Context, siteID, category, pack string, 
 		return nil, err
 	}
 	seenHashes := map[string]bool{}
+	seenLabels := map[string]bool{}
 	var totalDecompressed int64
 
 	for _, f := range zr.File {
@@ -667,6 +675,17 @@ func (s *Service) ImportZip(ctx context.Context, siteID, category, pack string, 
 		if label == "" {
 			label = "Imported image"
 		}
+		if manifest != nil {
+			// Manifest imports must not produce two tiles with the same label
+			// in one category: prompts like "select all apples" would become
+			// ambiguous. Empty labels fall back to file names here.
+			key := assetCategory + "\x00" + NormalizeLabel(label)
+			if seenLabels[key] {
+				bad("duplicate label in category")
+				continue
+			}
+			seenLabels[key] = true
+		}
 		// importImage re-validates the bytes and writes the file only after all
 		// checks pass. Duplicate assets on the site are skipped.
 		asset, ierr := s.importImage(ctx, siteID, assetCategory, pack, label, base, license, provenance, content)
@@ -812,6 +831,7 @@ func readPackManifest(zr *zip.Reader) (*parsedManifest, error) {
 	if len(pm.Assets) > maxPackManifestItems {
 		return nil, fmt.Errorf("pack.json lists more than %d assets", maxPackManifestItems)
 	}
+	seenLabels := make(map[string]bool, len(pm.Assets))
 	for i, a := range pm.Assets {
 		file, ok := normalizeZipRelPath(a.File)
 		if !ok || isPackMetadata(file) {
@@ -824,8 +844,16 @@ func readPackManifest(zr *zip.Reader) (*parsedManifest, error) {
 		if cat != "" && !ValidCategory(cat) {
 			return nil, fmt.Errorf("pack.json asset %q has unknown category %q", file, a.Category)
 		}
+		label := sanitizeLabel(a.Label, 60)
+		if label != "" {
+			key := cat + "\x00" + NormalizeLabel(label)
+			if seenLabels[key] {
+				return nil, fmt.Errorf("pack.json lists duplicate label %q in category %q", a.Label, cat)
+			}
+			seenLabels[key] = true
+		}
 		out.assets[file] = packAssetMeta{
-			label:    sanitizeLabel(a.Label, 60),
+			label:    label,
 			category: cat,
 			license:  cleanMeta(a.License, 120),
 			source:   cleanMeta(a.Source, 300),

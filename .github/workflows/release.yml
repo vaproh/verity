@@ -44,6 +44,8 @@ jobs:
           go run ./scripts/checkpacks
           make packs
           cp packs/dist/*.zip dist/
+          # checksums.txt covers binaries and add-on pack archives alike.
+          (cd dist && sha256sum *.tar.gz *.zip > checksums.txt)
 
       - name: Upload release binaries
         uses: actions/upload-artifact@v7
@@ -146,7 +148,7 @@ jobs:
 
             ### Standalone binaries
 
-            Attached below (linux/darwin amd64+arm64, windows amd64) with `checksums.txt`. Every archive bundles the binary, README, LICENSE and `verity.yaml.example`.
+            Attached below (linux/darwin amd64+arm64, windows amd64) with `checksums.txt`, which covers the binaries and both add-on pack archives. Every binary archive bundles the binary, README, LICENSE and `verity.yaml.example`.
 
             ### Add-on image packs
 

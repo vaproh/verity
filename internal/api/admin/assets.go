@@ -52,6 +52,20 @@ func (h *Handler) ListAssets(w http.ResponseWriter, r *http.Request, _ *adminSes
 		middleware.WriteError(w, http.StatusBadRequest, "invalid_request", "site_id is required for scope=site")
 		return
 	}
+	if siteID != "" {
+		// Internal sites (admin sign-in verification) are invisible to the
+		// asset management API, exactly like the other admin site routes.
+		site, err := h.Store.GetSite(r.Context(), siteID)
+		if err != nil && !errors.Is(err, storage.ErrNotFound) {
+			h.Log.Error("list assets site lookup failed", "error", err)
+			middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+			return
+		}
+		if err == nil && site.Internal {
+			middleware.WriteError(w, http.StatusNotFound, "not_found", "site not found")
+			return
+		}
+	}
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	if limit <= 0 {
 		limit = 50
@@ -129,12 +143,17 @@ func (h *Handler) UploadAsset(w http.ResponseWriter, r *http.Request, _ *adminSe
 		return
 	}
 	ctx := r.Context()
-	if _, err := h.Store.GetSite(ctx, siteID); err != nil {
+	site, err := h.Store.GetSite(ctx, siteID)
+	if err != nil {
 		if errors.Is(err, storage.ErrNotFound) {
 			middleware.WriteError(w, http.StatusNotFound, "not_found", "site not found")
 			return
 		}
 		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	if site.Internal {
+		middleware.WriteError(w, http.StatusNotFound, "not_found", "site not found")
 		return
 	}
 	file, header, err := r.FormFile("file")
@@ -232,6 +251,13 @@ func (h *Handler) DeleteAsset(w http.ResponseWriter, r *http.Request, _ *adminSe
 		return
 	}
 	ctx := r.Context()
+	if site, serr := h.Store.GetSite(ctx, siteID); serr == nil && site.Internal {
+		middleware.WriteError(w, http.StatusNotFound, "not_found", "site not found")
+		return
+	} else if serr != nil && !errors.Is(serr, storage.ErrNotFound) {
+		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
 	asset, err := h.Store.GetAsset(ctx, id)
 	if err != nil {
 		if errors.Is(err, storage.ErrNotFound) {

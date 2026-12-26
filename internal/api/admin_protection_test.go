@@ -3,6 +3,8 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"image/color"
 	"net/http"
 	"strings"
 	"testing"
@@ -233,22 +235,31 @@ func TestAdminLoginChallengeFlow(t *testing.T) {
 		resp, data = a.json(tc.method, tc.path, tc.body, auth)
 		expectStatus(t, resp, data, 404)
 	}
+	// Internal site assets are unreachable through the asset API too.
+	resp, data = a.json("GET", "/api/v1/admin/assets?site_id="+internalID+"&scope=site", nil, auth)
+	expectStatus(t, resp, data, 404)
+	ct, body := multipartBody(t, map[string]string{"site_id": internalID, "category": "animals"}, "file", "x.png", solidPNG(t, 40, 40, color.RGBA{1, 2, 3, 255}))
+	resp, data = a.do("POST", "/api/v1/admin/assets", ct, body, auth)
+	expectStatus(t, resp, data, 404)
+
 	resp, data = a.json("GET", "/api/v1/admin/security", nil, nil)
 	expectStatus(t, resp, data, 200)
 	if decode(t, data)["posture"].(map[string]any)["login_challenge_enabled"] != true {
 		t.Fatalf("posture should report enabled challenge: %s", data)
 	}
 
-	// Create an internal admin_login challenge. Clean browser gets passive approval.
+	// Create an internal admin_login challenge. A fresh browser-shaped visitor
+	// gets an interactive challenge (not a passive token) on the internal site.
 	internalPayload := chromePayload(internalKey)
 	internalPayload["action"] = "admin_login"
+	internalPayload["preferred_type"] = "arithmetic"
 	resp, data = a.pubJSON("POST", "/api/v1/challenges", internalPayload, chromeHeaders(""))
 	expectStatus(t, resp, data, 200)
 	internalResp := decode(t, data)
-	if internalResp["status"] != "verified" {
-		t.Fatalf("expected passive token for internal site: %s", data)
+	if internalResp["status"] != "challenge" {
+		t.Fatalf("expected an interactive challenge for admin login, got: %s", data)
 	}
-	internalToken := internalResp["token"].(string)
+	internalToken := solveArithmetic(t, a, internalResp)
 	// Analytics all-sites totals still exclude the internal challenge.
 	resp, data = a.json("GET", "/api/v1/admin/analytics?range=24h", nil, nil)
 	expectStatus(t, resp, data, 200)
@@ -288,13 +299,18 @@ func TestAdminLoginChallengeFlow(t *testing.T) {
 		t.Helper()
 		payload := chromePayload(sitekey)
 		payload["action"] = action
+		payload["preferred_type"] = "arithmetic"
 		resp, data := a.pubJSON("POST", "/api/v1/challenges", payload, chromeHeaders(""))
 		expectStatus(t, resp, data, 200)
 		m := decode(t, data)
-		if m["status"] != "verified" {
-			t.Fatalf("expected passive token for %s: %s", action, data)
+		switch m["status"] {
+		case "verified":
+			return m["token"].(string)
+		case "challenge":
+			return solveArithmetic(t, a, m)
 		}
-		return m["token"].(string)
+		t.Fatalf("unexpected challenge status for %s: %s", action, data)
+		return ""
 	}
 
 	// Missing token → 403 challenge_required, no cookie.
@@ -389,4 +405,53 @@ func TestAdminLoginChallengeFlow(t *testing.T) {
 	if len(audit) != 2 {
 		t.Fatalf("expected 2 login challenge audit entries, got %d", len(audit))
 	}
+}
+
+// solveArithmetic answers an arithmetic challenge created via the public API
+// and returns the resulting verification token.
+func solveArithmetic(t *testing.T, a *apiTest, m map[string]any) string {
+	t.Helper()
+	ch, ok := m["challenge"].(map[string]any)
+	if !ok || ch["type"] != "arithmetic" {
+		t.Fatalf("expected an arithmetic challenge, got: %v", m)
+	}
+	payload, _ := ch["payload"].(map[string]any)
+	expr, _ := payload["expression"].(string)
+	parts := strings.Fields(expr)
+	if len(parts) != 3 {
+		t.Fatalf("unexpected arithmetic expression %q", expr)
+	}
+	var x, y int
+	if _, err := fmt.Sscanf(parts[0], "%d", &x); err != nil {
+		t.Fatalf("unexpected arithmetic expression %q: %v", expr, err)
+	}
+	if _, err := fmt.Sscanf(parts[2], "%d", &y); err != nil {
+		t.Fatalf("unexpected arithmetic expression %q: %v", expr, err)
+	}
+	var answer int
+	switch parts[1] {
+	case "+":
+		answer = x + y
+	case "-":
+		answer = x - y
+	case "*":
+		answer = x * y
+	default:
+		t.Fatalf("unexpected arithmetic operator %q", parts[1])
+	}
+	session, _ := m["session"].(string)
+	id, _ := ch["id"].(string)
+	resp, data := a.json("POST", "/api/v1/challenges/"+id+"/verify",
+		map[string]any{"answer": fmt.Sprintf("%d", answer)},
+		map[string]string{"X-Verity-Session": session})
+	expectStatus(t, resp, data, 200)
+	solved := decode(t, data)
+	if solved["status"] != "verified" {
+		t.Fatalf("arithmetic verification failed: %s", data)
+	}
+	tok, _ := solved["token"].(string)
+	if !strings.HasPrefix(tok, "vfy_") {
+		t.Fatalf("missing token: %s", data)
+	}
+	return tok
 }

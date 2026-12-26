@@ -23,6 +23,7 @@ import (
 
 	"golang.org/x/image/webp"
 
+	"github.com/vaproh/verity/internal/assets"
 	"github.com/vaproh/verity/internal/domain"
 )
 
@@ -122,10 +123,11 @@ func checkPack(dir string) error {
 		if !validCategory(a.Category) {
 			return fmt.Errorf("asset %q: unknown category %q", a.File, a.Category)
 		}
-		if n := len([]rune(strings.TrimSpace(a.Label))); n == 0 || n > 60 {
-			return fmt.Errorf("asset %q: label must be 1..60 characters", a.File)
+		normLabel := assets.NormalizeLabel(a.Label)
+		if n := len([]rune(strings.TrimSpace(a.Label))); n == 0 || n > 60 || normLabel == "" {
+			return fmt.Errorf("asset %q: label must be 1..60 usable characters", a.File)
 		}
-		key := a.Category + "/" + strings.ToLower(a.Label)
+		key := a.Category + "/" + normLabel
 		if labels[key] {
 			return fmt.Errorf("asset %q: duplicate label %q in category %s", a.File, a.Label, a.Category)
 		}

@@ -92,7 +92,7 @@ docker compose --env-file .env -f deployments/docker-compose.caddy.yml up -d --b
 
 For a non-Docker host, use [`deployments/verity.service`](deployments/verity.service).
 
-> **Production safety:** with `env: production` (the default) Verity refuses to start unless the admin password is at least 10 characters and not an obvious placeholder (e.g. anything containing `change-me`, `use-a-long-random`, `password123`), and `base_url` is `https://`. For local work use `VERITY_ENV=development`.
+> **Production safety:** with `env: production` (the default) Verity refuses to start unless the admin password is **12–200 characters** with at least two of upper case, lower case, digits and symbols, does not contain the username, and is not a common/placeholder password (e.g. `change-me`, `use-a-long-random`, `password123`), and `base_url` is `https://`. A pre-computed `admin.password_hash` (generate it with the policy-checked `verity hash-password --username <name>`) is accepted as-is. For local work use `VERITY_ENV=development`.
 
 ### Local development
 
@@ -114,7 +114,7 @@ make build          # or: CGO_ENABLED=0 go build -o verity ./cmd/verity
 cp verity.yaml.example verity.yaml   # edit base_url, data_dir, admin settings
 export VERITY_ADMIN_PASSWORD="$(openssl rand -base64 24)"
 ./verity serve --config verity.yaml
-# optional: printf '%s' "$VERITY_ADMIN_PASSWORD" | ./verity hash-password  → set admin.password_hash in the YAML
+# optional: printf '%s' "$VERITY_ADMIN_PASSWORD" | ./verity hash-password --username admin  → set admin.password_hash in the YAML (enforces the password policy)
 ```
 
 Release archives include `verity`, `verity.yaml.example`, README and LICENSE for Linux and macOS (amd64 + arm64) and Windows (amd64).
@@ -389,7 +389,7 @@ Per-site settings live in the dashboard (or `PATCH /api/v1/admin/sites/{id}`): w
 
 Served at `/admin/` from the same binary. Sign in with the configured admin credentials; mutations require a per-session CSRF token and a `SameSite=Strict` cookie. The console ships with **System / Light / Dark** themes and four accent schemes (**Ultramarine**, **Emerald**, **Rose**, **Slate**), persisted per browser in `localStorage`.
 
-Admin accounts are protected by default: passwords must be **12–200 characters** with at least two of upper/lower case, digits and symbols, must not contain the username or common/placeholder strings (production refuses weak or placeholder `admin.password` values at startup); sign-in locks an IP out for **15 minutes after 10 failed attempts**, sessions expire after **30 minutes of inactivity** (12 hours absolute), and every admin sign-in can optionally require a real **Verity challenge**. Turn on *Sign-in protection* on the **Security** page: the first enable creates a hidden internal site (invisible to site lists, analytics and site routes), the login form renders the real widget with action `admin_login`, and `/api/v1/admin/login` consumes the token atomically before checking the password. The option is off by default and needs no config file edits.
+Admin accounts are protected by default: passwords must be **12–200 characters** with at least two of upper/lower case, digits and symbols, must not contain the username or common/placeholder strings (production refuses weak or placeholder `admin.password` values at startup; `hash-password` validates the same policy); sign-in locks an IP out for **15 minutes after 10 failed attempts**, sessions expire after **30 minutes of inactivity** (12 hours absolute), and every admin sign-in can optionally require a real **Verity challenge**. Turn on *Sign-in protection* on the **Security** page: the first enable creates a hidden internal site (invisible to site lists, analytics, asset routes and site routes) pinned to a stricter risk policy, so a fresh browser-shaped visitor gets an **interactive challenge** (arithmetic/image/text) instead of a passive token; only a returning verified session (score 0) passes passively. The login form renders the real widget with action `admin_login`, and `/api/v1/admin/login` consumes the token atomically before checking the password. The option is off by default and needs no config file edits.
 
 | Page | What it does |
 |---|---|
@@ -471,6 +471,7 @@ Documentation site: **https://vaproh.github.io/verity/**
 | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Raw benchmark output, load-test methodology, pprof notes |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Toolchain, layout, testing, migrations, regenerating assets/audio, docs site preview |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Ways to contribute, coding standards, tests, asset licensing, PR and release process |
+| [sdk/python/README.md](sdk/python/README.md) · [sdk/rust/README.md](sdk/rust/README.md) | Python SDK (client + WSGI/Flask/Django/ASGI middleware) and Rust SDK (`verity-captcha` + axum/actix-web middleware) |
 | [web/widget/README.md](web/widget/README.md) · [web/dashboard/README.md](web/dashboard/README.md) | Frontend-specific references |
 
 ## Development

@@ -2,7 +2,7 @@ SHELL := /bin/bash
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.Version=$(VERSION)
 BIN := bin/verity
-GOFILES := cmd internal sdk examples/go
+GOFILES := cmd internal sdk examples/go scripts
 MKDOCS ?= mkdocs
 
 .DEFAULT_GOAL := help

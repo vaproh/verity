@@ -52,9 +52,9 @@ home. No Node.js in production.
 | Challenge providers | Proof of work, arithmetic, image selection (`select_category`, `odd_one_out`, `pairs`), text recognition and an audio alternative. Answers never appear in public payloads. |
 | Risk engine | Server-observed collectors (user agent, headers, session, behavior, optional static network feeds) plus an unverified browser report; per-signal weights and thresholds; full decision breakdown in the dashboard. |
 | Widget | Shadow DOM isolated, 20 KB gzipped, themes and sizes, CSS custom properties, logo/background/branding, six locales, keyboard access and reduced motion. |
-| Admin dashboard | Overview, sites, API keys and rotation, challenge configuration, appearance editor with live preview, browser intelligence, asset manager, analytics, security posture and audit log. |
-| Images and assets | 154 original MIT illustrations in seven categories, per-site uploads (JPEG/PNG/WebP) and validated ZIP pack imports with `pack.json` manifests. |
-| Integrations | Plain HTML, React, Vue 3 and Svelte wrappers, Go SDK with middleware, and REST `siteverify` for any language. |
+| Admin dashboard | Overview, sites, API keys and rotation, challenge configuration, appearance editor with live preview, browser intelligence, asset manager, analytics, sign-in protection, security posture and audit log. Light/dark themes with four accent schemes. |
+| Images and assets | 154 original MIT illustrations in seven categories, per-site uploads (JPEG/PNG/WebP), validated ZIP pack imports with `pack.json` manifests, plus optional CC0 photo and Kenney sprite packs. |
+| Integrations | Plain HTML, React, Vue 3 and Svelte wrappers; Go, Python and Rust server SDKs with framework middleware; REST `siteverify` for any language. |
 | Security | PBKDF2-SHA256 admin passwords, HMAC-signed cookies, per-session CSRF tokens, strict CSP on the dashboard, rate limits, trusted-proxy handling and content-validated uploads. |
 | Operations | Docker/Compose/Caddy, systemd, cross-platform binaries, SQLite WAL with embedded migrations, backup command and responsive default limits. |
 
@@ -87,8 +87,10 @@ docker compose up -d --build
 
 !!! warning "Production safety"
     With `env: production` (the default) Verity refuses to start unless the
-    admin password is at least 10 characters and not an obvious placeholder,
-    and `base_url` is `https://`. For local work use `VERITY_ENV=development`.
+    admin password is 12–200 characters with at least two of upper case, lower
+    case, digits and symbols, does not contain the username, and is not a
+    common/placeholder password, and `base_url` is `https://`. For local work
+    use `VERITY_ENV=development`.
 
 ### Local development
 

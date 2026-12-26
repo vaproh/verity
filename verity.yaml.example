@@ -12,7 +12,10 @@ log_level: "info"                    # debug | info | warn | error
 admin:
   username: "admin"
   # Set via VERITY_ADMIN_PASSWORD (preferred) or a PBKDF2 hash generated with
-  #   printf '%s' 'your long password' | verity hash-password
+  #   printf '%s' 'your long password' | verity hash-password --username admin
+  # The policy requires 12-200 characters, at least two character classes, no
+  # username, and no common/placeholder words; production validates plaintext
+  # passwords at startup and hash-password enforces the same rules.
   # password_hash: "pbkdf2-sha256$600000$...$..."
 
 tls:

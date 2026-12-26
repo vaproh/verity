@@ -679,6 +679,8 @@ func TestImportZipPackManifestRejectsInvalidManifests(t *testing.T) {
 		{"absolute file", packManifestJSON(t, valid([]map[string]any{{"file": "/etc/a.png"}}))},
 		{"manifest as asset", packManifestJSON(t, valid([]map[string]any{{"file": "pack.json"}}))},
 		{"duplicate file", packManifestJSON(t, valid([]map[string]any{{"file": "a.png", "category": "animals"}, {"file": "./a.png", "category": "animals"}}))},
+		{"duplicate label", packManifestJSON(t, valid([]map[string]any{{"file": "a.png", "category": "animals", "label": "Cat"}, {"file": "b.png", "category": "animals", "label": "Cat"}}))},
+		{"duplicate label normalized", packManifestJSON(t, valid([]map[string]any{{"file": "a.png", "category": "animals", "label": "Red Cat"}, {"file": "b.png", "category": "animals", "label": " red   cat! "}}))},
 		{"unknown category", packManifestJSON(t, valid([]map[string]any{{"file": "a.png", "category": "spaceships"}}))},
 		{"unsafe pack name", packManifestJSON(t, map[string]any{"format": "verity-pack/1", "pack": "bad/name", "assets": []map[string]any{{"file": "a.png"}}})},
 		{"oversized", append(append([]byte(`{"format":"verity-pack/1","assets":[]`), bytes.Repeat([]byte(" "), maxPackManifestBytes+10)...), '}')},
@@ -702,5 +704,37 @@ func TestImportZipPackManifestRejectsInvalidManifests(t *testing.T) {
 				t.Fatalf("expected 0 stored assets, got %d", n)
 			}
 		})
+	}
+}
+
+func TestImportZipPackManifestEmptyLabelsDerivedFromNamesStayUnique(t *testing.T) {
+	img1 := pngBytes(t, 20, 20, color.RGBA{120, 40, 220, 255})
+	img2 := pngBytes(t, 20, 20, color.RGBA{40, 220, 40, 255})
+	manifest := map[string]any{
+		"format": "verity-pack/1", "pack": "p", "license": "CC0 1.0",
+		"assets": []map[string]any{
+			{"file": "one/cat.png", "category": "animals"},
+			{"file": "two/cat.png", "category": "animals"},
+			{"file": "three/cat.png", "category": "vehicles"},
+		},
+	}
+	z := makeZip(t, []zipEntry{
+		{name: "pack.json", data: packManifestJSON(t, manifest)},
+		{name: "one/cat.png", data: img1},
+		{name: "two/cat.png", data: img2},
+		{name: "three/cat.png", data: pngBytes(t, 20, 20, color.RGBA{20, 20, 220, 255})},
+	})
+	ta := newTestAssets(t, nil)
+	res, err := ta.svc.ImportZip(context.Background(), ta.siteID, "custom", "", z)
+	if err != nil {
+		t.Fatalf("ImportZip: %v", err)
+	}
+	// The second "Cat" in animals would make prompts ambiguous, so it is skipped;
+	// the same label in another category is fine.
+	if len(res.Imported) != 2 {
+		t.Fatalf("expected 2 imported tiles, got %d (%+v)", len(res.Imported), res.Errors)
+	}
+	if res.Skipped != 1 || len(res.Errors) != 1 || !strings.Contains(res.Errors[0].Message, "duplicate label") {
+		t.Fatalf("expected one duplicate-label skip, got skipped=%d errors=%+v", res.Skipped, res.Errors)
 	}
 }

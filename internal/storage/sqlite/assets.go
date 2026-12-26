@@ -128,6 +128,8 @@ func (s *Store) ListAssets(ctx context.Context, f storage.AssetFilter) ([]domain
 	default:
 		if f.SiteID != "" {
 			add("(site_id IS NULL OR site_id = ?)", f.SiteID)
+		} else {
+			add("(site_id IS NULL OR site_id IN (SELECT id FROM sites WHERE internal = 0))")
 		}
 	}
 	if f.Category != "" {

@@ -63,10 +63,33 @@ func (h *Handler) loginChallengeSiteKey(ctx context.Context) (string, error) {
 
 // ensureLoginChallengeSite returns the hidden internal site used for admin
 // sign-in challenges, creating it with a fresh key pair on first use.
+// adminLoginThresholds force a fresh admin sign-in through an interactive
+// challenge: only a score of 0 (a returning verified session) is passive, a
+// score of 1 gets silent PoW, scores 2-8 get the interactive order (clean
+// browsers score 8), and higher scores get a strong challenge or a block at
+// 90+. Default thresholds would let a clean browser-shaped script collect a
+// passive token and weaken the sign-in gate.
+var adminLoginThresholds = domain.RiskThresholds{PassiveApprove: 1, Monitor: 2, Challenge: 9, Strong: 90}
+
+// applyAdminLoginPolicy pins the internal sign-in site to adminLoginThresholds.
+func applyAdminLoginPolicy(cfg *domain.SiteConfig) bool {
+	if cfg.Challenge.PassiveApproval && cfg.Risk.Thresholds == adminLoginThresholds {
+		return false
+	}
+	cfg.Challenge.PassiveApproval = true
+	cfg.Risk.Thresholds = adminLoginThresholds
+	return true
+}
+
 func (h *Handler) ensureLoginChallengeSite(ctx context.Context, now time.Time) (siteID, publicKey string, err error) {
 	if existing, gerr := h.Store.GetMeta(ctx, metaLoginSiteID); gerr == nil && strings.TrimSpace(existing) != "" {
 		existing = strings.TrimSpace(existing)
 		if site, cfg, serr := h.Store.GetSiteWithConfig(ctx, existing); serr == nil && site.Internal && cfg != nil {
+			if applyAdminLoginPolicy(cfg) {
+				if _, uerr := h.Store.UpdateSite(ctx, existing, nil, cfg, now); uerr != nil {
+					return "", "", uerr
+				}
+			}
 			if keys, kerr := h.Store.ListKeys(ctx, existing); kerr == nil {
 				if k := activeKey(keys); k != nil {
 					return existing, k.PublicKey, nil
@@ -86,6 +109,7 @@ func (h *Handler) ensureLoginChallengeSite(ctx context.Context, now time.Time) (
 		Internal: true, CreatedAt: now, UpdatedAt: now,
 	}
 	cfg := domain.DefaultSiteConfig()
+	applyAdminLoginPolicy(&cfg)
 	key := &domain.SiteKey{ID: kp.KeyID, SiteID: id, PublicKey: kp.PublicKey, SecretHash: kp.SecretHash, CreatedAt: now}
 	if err := h.Store.CreateSite(ctx, site, &cfg, key); err != nil {
 		return "", "", err

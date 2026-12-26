@@ -24,7 +24,9 @@ guide covers setup, standards, tests, licensing and review.
   in `docs/assets/` (see [Documentation](#documentation)).
 - **Asset packs** — packs under `packs/` are validated by `make packs`; read the
   [asset and licensing policy](#assets-and-licensing) first.
-- **SDKs, wrappers, examples** — Go SDK (`sdk/go/verity`, stdlib only) and
+- **SDKs, wrappers, examples** — Go SDK (`sdk/go/verity`), Python SDK
+  (`sdk/python`, stdlib-only core plus WSGI/Flask/Django/ASGI middleware), Rust
+  SDK (`sdk/rust`, blocking `ureq` client plus axum/actix-web middleware), and
   React/Vue/Svelte wrappers in `integrations/`.
 
 ## Development setup
@@ -59,9 +61,9 @@ fuzzing, benchmark and regeneration commands.
 | `internal/risk` | signal collectors and deterministic scoring policies |
 | `internal/assets`, `internal/storage` | image validation, uploads, packs; `Store`, SQLite, embedded migrations |
 | `internal/api` | public/admin HTTP handlers, middleware, embedded dashboard |
-| `sdk/go/verity` | Go SDK client and `net/http` middleware |
+| `sdk/go/verity`, `sdk/python`, `sdk/rust` | Go, Python and Rust server SDKs (clients + framework middleware) |
 | `web/widget`, `web/dashboard` | TypeScript widget (Shadow DOM) and admin console |
-| `web/assets/packs`, `packs/` | built-in MIT illustrations; add-on packs under review |
+| `web/assets/packs`, `packs/` | built-in MIT illustrations; optional CC0 add-on packs (`photos-cc0`, `kenney-cc0`) with `pack.json` manifests |
 | `integrations/`, `examples/` | React/Vue/Svelte wrappers; HTML, Go and framework examples |
 | `scripts/`, `deployments/`, `docs/` | generators, checkers, load test; deploy examples; docs source |
 

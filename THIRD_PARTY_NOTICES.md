@@ -16,8 +16,8 @@ data and assets are included in this repository under their own licenses.
 
 ## Go modules and other libraries
 
-Third-party Go modules, npm dev dependencies and Rust crates are listed with
-their licenses in `go.sum` / `go.mod`, `package-lock.json` and
-`sdk/rust/Cargo.lock`. The browser widget and dashboard ship no third-party
-runtime JavaScript; the Python and Go SDK cores use only their standard
-libraries.
+Third-party Go modules are listed in `go.mod` / `go.sum`, npm dev
+dependencies in `package-lock.json` and Rust crates in `sdk/rust/Cargo.lock`;
+each dependency's own license terms apply. The browser widget and dashboard
+ship no third-party runtime JavaScript; the Python and Go SDK cores use only
+their standard libraries.

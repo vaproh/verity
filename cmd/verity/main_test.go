@@ -51,3 +51,45 @@ func TestBackupExistingDatabase(t *testing.T) {
 		t.Fatalf("expected a non-empty snapshot, stat=%v err=%v", st, err)
 	}
 }
+
+func TestHashPasswordEnforcesPolicy(t *testing.T) {
+	run := func(input string, args ...string) error {
+		t.Helper()
+		f, err := os.CreateTemp(t.TempDir(), "stdin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.WriteString(input); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Seek(0, 0); err != nil {
+			t.Fatal(err)
+		}
+		old := os.Stdin
+		os.Stdin = f
+		t.Cleanup(func() { os.Stdin = old; _ = f.Close() })
+		return hashPasswordCmd(args)
+	}
+
+	for _, tc := range []struct {
+		name, input string
+		args        []string
+		wantErr     string
+	}{
+		{"too short legacy password", "aaaaaaaaaa\n", nil, "12–200"},
+		{"single class", "aaaaaaaaaaaaaa\n", nil, "mix at least two"},
+		{"contains username", "admin-Thread-42\n", []string{"--username", "admin"}, "must not contain the username"},
+		{"placeholder", "password123!\n", nil, "too common"},
+		{"unknown arg", "Correct-Horse-9-Battery\n", []string{"--bogus"}, "unknown hash-password argument"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := run(tc.input, tc.args...)
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("got err %v, want containing %q", err, tc.wantErr)
+			}
+		})
+	}
+	if err := run("Correct-Horse-9-Battery\n", "--username=jane"); err != nil {
+		t.Fatalf("strong password rejected: %v", err)
+	}
+}

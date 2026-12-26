@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -48,7 +49,9 @@ func usage() {
 Usage:
   verity [serve] [--config path]   start the server (default command)
   verity backup --config path <destination>
-  verity hash-password             read a password from stdin and print its PBKDF2 hash
+  verity hash-password [--username admin]
+                                   validate a password from stdin against the admin
+                                   policy and print its PBKDF2 hash
   verity version                   print the version
 
 Configuration is read from --config (or $VERITY_CONFIG, default verity.yaml when
@@ -70,7 +73,7 @@ func run(args []string) error {
 		usage()
 		return nil
 	case "hash-password":
-		return hashPasswordCmd()
+		return hashPasswordCmd(args)
 	case "backup":
 		return backupCmd(args)
 	case "serve":
@@ -123,15 +126,30 @@ func loadConfig(args []string) (*config.Config, error) {
 	return config.Load(path)
 }
 
-func hashPasswordCmd() error {
-	reader := bufio.NewReader(os.Stdin)
+func hashPasswordCmd(args []string) error {
+	username := "admin"
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "--username" || args[i] == "-username":
+			if i+1 >= len(args) {
+				return errors.New("--username requires a value")
+			}
+			username = args[i+1]
+			i++
+		case strings.HasPrefix(args[i], "--username="):
+			username = strings.TrimPrefix(args[i], "--username=")
+		default:
+			return fmt.Errorf("unknown hash-password argument %q", args[i])
+		}
+	}
+	reader := bufio.NewReader(io.LimitReader(os.Stdin, int64(token.MaxPasswordLength)*4+64))
 	line, err := reader.ReadString('\n')
 	if err != nil && line == "" {
 		return errors.New("no password provided on stdin")
 	}
 	pw := strings.TrimRight(line, "\r\n")
-	if len(pw) < 10 {
-		return errors.New("password must be at least 10 characters")
+	if err := token.ValidatePassword(pw, username); err != nil {
+		return fmt.Errorf("invalid password: %w", err)
 	}
 	hash, err := token.HashPassword(pw)
 	if err != nil {

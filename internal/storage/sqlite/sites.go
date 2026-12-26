@@ -35,8 +35,8 @@ func (s *Store) CreateSite(ctx context.Context, site *domain.Site, cfg *domain.S
 	defer func() { _ = tx.Rollback() }()
 
 	if _, err := tx.ExecContext(ctx,
-		"INSERT INTO sites(id, name, created_at, updated_at) VALUES(?, ?, ?, ?)",
-		site.ID, site.Name, ms(site.CreatedAt), ms(site.UpdatedAt)); err != nil {
+		"INSERT INTO sites(id, name, internal, created_at, updated_at) VALUES(?, ?, ?, ?, ?)",
+		site.ID, site.Name, boolInt(site.Internal), ms(site.CreatedAt), ms(site.UpdatedAt)); err != nil {
 		return fmt.Errorf("sqlite: insert site: %w", mapErr(err))
 	}
 	if _, err := tx.ExecContext(ctx,
@@ -58,18 +58,27 @@ func (s *Store) CreateSite(ctx context.Context, site *domain.Site, cfg *domain.S
 func scanSite(sc interface{ Scan(dest ...any) error }) (*domain.Site, error) {
 	var site domain.Site
 	var created, updated int64
-	if err := sc.Scan(&site.ID, &site.Name, &created, &updated); err != nil {
+	var internal int
+	if err := sc.Scan(&site.ID, &site.Name, &internal, &created, &updated); err != nil {
 		return nil, err
 	}
+	site.Internal = internal != 0
 	site.CreatedAt = fromMs(created)
 	site.UpdatedAt = fromMs(updated)
 	return &site, nil
 }
 
+func boolInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
+}
+
 // GetSite returns the site or storage.ErrNotFound.
 func (s *Store) GetSite(ctx context.Context, id string) (*domain.Site, error) {
 	site, err := scanSite(s.db.QueryRowContext(ctx,
-		"SELECT id, name, created_at, updated_at FROM sites WHERE id = ?", id))
+		"SELECT id, name, internal, created_at, updated_at FROM sites WHERE id = ?", id))
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: get site %q: %w", id, mapErr(err))
 	}
@@ -80,13 +89,15 @@ func (s *Store) GetSite(ctx context.Context, id string) (*domain.Site, error) {
 func (s *Store) GetSiteWithConfig(ctx context.Context, id string) (*domain.Site, *domain.SiteConfig, error) {
 	var site domain.Site
 	var created, updated int64
+	var internal int
 	var cfgJSON string
 	err := s.db.QueryRowContext(ctx,
-		"SELECT s.id, s.name, s.created_at, s.updated_at, c.config FROM sites s JOIN site_configs c ON c.site_id = s.id WHERE s.id = ?",
-		id).Scan(&site.ID, &site.Name, &created, &updated, &cfgJSON)
+		"SELECT s.id, s.name, s.internal, s.created_at, s.updated_at, c.config FROM sites s JOIN site_configs c ON c.site_id = s.id WHERE s.id = ?",
+		id).Scan(&site.ID, &site.Name, &internal, &created, &updated, &cfgJSON)
 	if err != nil {
 		return nil, nil, fmt.Errorf("sqlite: get site %q: %w", id, mapErr(err))
 	}
+	site.Internal = internal != 0
 	site.CreatedAt = fromMs(created)
 	site.UpdatedAt = fromMs(updated)
 	var cfg domain.SiteConfig
@@ -98,7 +109,7 @@ func (s *Store) GetSiteWithConfig(ctx context.Context, id string) (*domain.Site,
 
 // ListSites returns all sites ordered by created_at, name.
 func (s *Store) ListSites(ctx context.Context) ([]domain.Site, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id, name, created_at, updated_at FROM sites ORDER BY created_at, name")
+	rows, err := s.db.QueryContext(ctx, "SELECT id, name, internal, created_at, updated_at FROM sites WHERE internal = 0 ORDER BY created_at, name")
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: list sites: %w", err)
 	}
@@ -138,7 +149,7 @@ func (s *Store) UpdateSite(ctx context.Context, id string, name *string, cfg *do
 		nameArg = *name
 	}
 	res, err := tx.ExecContext(ctx,
-		"UPDATE sites SET name = COALESCE(?, name), updated_at = ? WHERE id = ?",
+		"UPDATE sites SET name = COALESCE(?, name), updated_at = ? WHERE id = ? AND internal = 0",
 		nameArg, ms(now), id)
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: update site: %w", mapErr(err))
@@ -157,7 +168,7 @@ func (s *Store) UpdateSite(ctx context.Context, id string, name *string, cfg *do
 		}
 	}
 	site, err := scanSite(tx.QueryRowContext(ctx,
-		"SELECT id, name, created_at, updated_at FROM sites WHERE id = ?", id))
+		"SELECT id, name, internal, created_at, updated_at FROM sites WHERE id = ?", id))
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: reload site: %w", mapErr(err))
 	}
@@ -169,7 +180,7 @@ func (s *Store) UpdateSite(ctx context.Context, id string, name *string, cfg *do
 
 // DeleteSite removes a site; dependent rows cascade via foreign keys.
 func (s *Store) DeleteSite(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, "DELETE FROM sites WHERE id = ?", id)
+	res, err := s.db.ExecContext(ctx, "DELETE FROM sites WHERE id = ? AND internal = 0", id)
 	if err != nil {
 		return fmt.Errorf("sqlite: delete site %q: %w", id, mapErr(err))
 	}
@@ -234,7 +245,7 @@ func (s *Store) RotateKeys(ctx context.Context, siteID string, key *domain.SiteK
 	if err != nil {
 		return 0, fmt.Errorf("sqlite: revoke keys: %w", err)
 	}
-	res, err = tx.ExecContext(ctx, "UPDATE sites SET updated_at = ? WHERE id = ?", ms(now), siteID)
+	res, err = tx.ExecContext(ctx, "UPDATE sites SET updated_at = ? WHERE id = ? AND internal = 0", ms(now), siteID)
 	if err != nil {
 		return 0, fmt.Errorf("sqlite: touch site: %w", err)
 	}
@@ -258,17 +269,19 @@ func (s *Store) RotateKeys(ctx context.Context, siteID string, key *domain.SiteK
 func (s *Store) FindSiteByPublicKey(ctx context.Context, publicKey string) (*domain.Site, *domain.SiteConfig, error) {
 	var site domain.Site
 	var created, updated int64
+	var internal int
 	var cfgJSON string
 	err := s.db.QueryRowContext(ctx,
-		`SELECT s.id, s.name, s.created_at, s.updated_at, c.config
+		`SELECT s.id, s.name, s.internal, s.created_at, s.updated_at, c.config
 		 FROM site_keys k
 		 JOIN sites s ON s.id = k.site_id
 		 JOIN site_configs c ON c.site_id = s.id
 		 WHERE k.public_key = ? AND k.revoked_at IS NULL`, publicKey).Scan(
-		&site.ID, &site.Name, &created, &updated, &cfgJSON)
+		&site.ID, &site.Name, &internal, &created, &updated, &cfgJSON)
 	if err != nil {
 		return nil, nil, fmt.Errorf("sqlite: find site by public key: %w", mapErr(err))
 	}
+	site.Internal = internal != 0
 	site.CreatedAt = fromMs(created)
 	site.UpdatedAt = fromMs(updated)
 	var cfg domain.SiteConfig
@@ -281,7 +294,7 @@ func (s *Store) FindSiteByPublicKey(ctx context.Context, publicKey string) (*dom
 // FindSiteBySecretHash resolves an active secret key hash.
 func (s *Store) FindSiteBySecretHash(ctx context.Context, secretHash string) (*domain.Site, error) {
 	site, err := scanSite(s.db.QueryRowContext(ctx,
-		`SELECT s.id, s.name, s.created_at, s.updated_at
+		`SELECT s.id, s.name, s.internal, s.created_at, s.updated_at
 		 FROM site_keys k
 		 JOIN sites s ON s.id = k.site_id
 		 WHERE k.secret_hash = ? AND k.revoked_at IS NULL`, secretHash))

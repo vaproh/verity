@@ -14,6 +14,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/vaproh/verity/internal/token"
 )
 
 type Config struct {
@@ -282,41 +284,6 @@ func splitList(v string) []string {
 	return out
 }
 
-var placeholderPasswords = map[string]bool{
-	"change_this": true, "changeme": true, "change-me": true, "password": true,
-	"admin": true, "verity": true, "secret": true, "12345678": true, "1234567890": true,
-	"your-password": true, "replace-me": true, "letmein": true, "qwerty": true,
-}
-
-// placeholderFragments are matched against the lowercased password with all
-// non-alphanumeric characters removed, so "change-me-to-a-long-random-password"
-// and "CHANGE_THIS_TO_A_LONG_RANDOM_PASSWORD" are both rejected.
-var placeholderFragments = []string{
-	"changeme", "changethis", "changeit", "usealong", "longrandom", "replacewith",
-	"replaceme", "yourpassword", "yourown", "placeholder", "examplepassword",
-	"adminpassword", "veritypassword", "password123", "letmein", "qwerty",
-}
-
-func isPlaceholderPassword(pw string) bool {
-	pw = strings.TrimSpace(pw)
-	if len(pw) < 10 || placeholderPasswords[strings.ToLower(pw)] {
-		return true
-	}
-	var b strings.Builder
-	for _, r := range strings.ToLower(pw) {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
-			b.WriteRune(r)
-		}
-	}
-	normalized := b.String()
-	for _, frag := range placeholderFragments {
-		if strings.Contains(normalized, frag) {
-			return true
-		}
-	}
-	return false
-}
-
 // Validate checks configuration values and enforces production safety.
 func (c *Config) Validate() error {
 	if c.Env != "production" && c.Env != "development" {
@@ -425,8 +392,10 @@ func (c *Config) Validate() error {
 	}
 
 	if c.Env == "production" {
-		if c.Admin.Password != "" && isPlaceholderPassword(c.Admin.Password) {
-			return errors.New("refusing production start: admin password must be at least 10 characters and not a placeholder (generate one with: openssl rand -base64 24)")
+		if c.Admin.Password != "" {
+			if err := token.ValidatePassword(c.Admin.Password, c.Admin.Username); err != nil {
+				return fmt.Errorf("refusing production start: admin %w (generate one with: openssl rand -base64 24)", err)
+			}
 		}
 		if c.BaseURL == "" {
 			return errors.New("refusing production start: base_url is required (must be https://...)")

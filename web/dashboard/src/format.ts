@@ -425,3 +425,91 @@ export function parseFloatStrict(raw: string): number {
   if (!/^-?\d+(\.\d+)?$/.test(s)) return NaN;
   return Number.parseFloat(s);
 }
+
+// ---------------------------------------------------------------------------
+// Admin password policy (mirrors internal/token/password_policy.go)
+// ---------------------------------------------------------------------------
+
+export const PASSWORD_MIN_LENGTH = 12;
+export const PASSWORD_MAX_LENGTH = 200;
+
+const COMMON_PASSWORDS = new Set([
+  "change_this",
+  "changeme",
+  "change-me",
+  "changethis",
+  "change-this",
+  "password",
+  "password123",
+  "password1234",
+  "admin",
+  "admin123",
+  "admin1234",
+  "administrator",
+  "verity",
+  "verity123",
+  "secret",
+  "letmein",
+  "qwerty",
+  "qwerty123",
+  "123456",
+  "12345678",
+  "123456789",
+  "1234567890",
+  "111111",
+  "abc123",
+  "your-password",
+  "replace-me",
+  "welcome",
+  "welcome123",
+  "iloveyou",
+  "default",
+  "root",
+  "test",
+  "pass",
+]);
+
+const COMMON_FRAGMENTS = [
+  "changeme",
+  "changethis",
+  "changeit",
+  "usealong",
+  "longrandom",
+  "replacewith",
+  "replaceme",
+  "yourpassword",
+  "yourown",
+  "placeholder",
+  "examplepassword",
+  "adminpassword",
+  "admin123",
+  "veritypassword",
+  "password123",
+  "letmein",
+  "qwerty",
+];
+
+export function isCommonPassword(password: string): boolean {
+  const lowered = password.trim().toLowerCase();
+  if (COMMON_PASSWORDS.has(lowered)) return true;
+  const normalized = lowered.replace(/[^a-z0-9]/g, "");
+  return COMMON_FRAGMENTS.some((frag) => normalized.includes(frag));
+}
+
+/** Returns the first password policy violation, or null when acceptable. */
+export function validateAdminPassword(password: string, username: string): string | null {
+  const length = Array.from(password).length;
+  if (length < PASSWORD_MIN_LENGTH || length > PASSWORD_MAX_LENGTH) return "Use 12–200 characters.";
+  let classes = 0;
+  if (/\p{Ll}/u.test(password)) classes += 1;
+  if (/\p{Lu}/u.test(password)) classes += 1;
+  if (/\p{Nd}/u.test(password)) classes += 1;
+  if (/[^\p{Ll}\p{Lu}\p{Nd}]/u.test(password)) classes += 1;
+  if (classes < 2) return "Mix at least two of: lower case, upper case, digits, symbols.";
+  const uname = username.trim();
+  if (Array.from(uname).length >= 3 && password.toLowerCase().includes(uname.toLowerCase())) {
+    return "Don’t include your username in the password.";
+  }
+  if (isCommonPassword(password)) return "Choose a less common password — avoid placeholders like “password” or “changeme”.";
+  return null;
+}

@@ -17,7 +17,7 @@ test("security: posture, rate limits and hardening checklist match GET /admin/se
   const info = await (await page.request.get("/api/v1/admin/security")).json();
 
   const tiles = page.locator(".posture-tile");
-  await expect(tiles).toHaveCount(15);
+  await expect(tiles).toHaveCount(16);
   const tile = (label: string) => page.locator(".posture-tile").filter({ has: page.locator(".overline", { hasText: new RegExp(`^${label}$`) }) });
   await expect(tile("Environment")).toContainText("Development");
   await expect(tile("HTTPS")).toContainText("Disabled");
@@ -27,6 +27,7 @@ test("security: posture, rate limits and hardening checklist match GET /admin/se
   await expect(tile("Cookie security")).toContainText("SameSite=Strict");
   await expect(tile("Admin username")).toContainText("admin");
   await expect(tile("Password source")).toContainText("Config");
+  await expect(tile("Sign-in challenge")).toContainText("Disabled");
   await expect(tile("Trusted proxies")).toContainText("0");
   await expect(tile("Token TTL")).toContainText("2 min");
   await expect(tile("Token TTL")).toContainText("120 seconds");
@@ -46,7 +47,7 @@ test("security: posture, rate limits and hardening checklist match GET /admin/se
   await expect(limitRows.filter({ hasText: "Server-side token redemption" })).toContainText("600");
 
   // Hardening checklist.
-  await expect(page.locator(".check-list li")).toHaveCount(8);
+  await expect(page.locator(".check-list li")).toHaveCount(9);
   await expect(page.locator(".check-list")).toContainText("Rotate site keys immediately if a secret key leaks");
 });
 
@@ -58,9 +59,11 @@ test("security: changes the password with inline validation and mock-side checks
   const confirm = form.getByLabel("Confirm new password", { exact: true });
   const submit = form.getByRole("button", { name: "Update password" });
 
+  await expect(form.locator(".field__hint")).toContainText("12–200 characters, at least two of: upper case, lower case, digits, symbols; must not contain your username.");
+
   // Empty submit → three inline errors, no request.
   await submit.click();
-  await expect(form.locator(".field__error:not([hidden])")).toHaveText(["Enter your current password.", "Use at least 10 characters.", "The new passwords don’t match."]);
+  await expect(form.locator(".field__error:not([hidden])")).toHaveText(["Enter your current password.", "Use 12–200 characters.", "The new passwords don’t match."]);
   await expect(current).toHaveAttribute("aria-invalid", "true");
 
   // Wrong current password → the server rejects it and the form says why.
@@ -75,12 +78,25 @@ test("security: changes the password with inline validation and mock-side checks
   // A 401 from a wrong current password must not sign the admin out.
   await expect(page.locator(".sidebar .nav-link").first()).toBeVisible();
 
-  // Too short, then mismatch.
+  // Password policy inline errors mirror the server rules.
   await current.fill("verity-admin-123");
   await next.fill("short");
   await confirm.fill("short");
   await submit.click();
-  await expect(form.locator(".field__error:not([hidden])")).toHaveText(["Use at least 10 characters."]);
+  await expect(form.locator(".field__error:not([hidden])")).toHaveText(["Use 12–200 characters."]);
+  await next.fill("alllowercaseonly");
+  await confirm.fill("alllowercaseonly");
+  await submit.click();
+  await expect(form.locator(".field__error:not([hidden])")).toHaveText(["Mix at least two of: lower case, upper case, digits, symbols."]);
+  await next.fill("another-admin-secret-1");
+  await confirm.fill("another-admin-secret-1");
+  await submit.click();
+  await expect(form.locator(".field__error:not([hidden])")).toHaveText(["Don’t include your username in the password."]);
+  await next.fill("password1234");
+  await confirm.fill("password1234");
+  await submit.click();
+  await expect(form.locator(".field__error:not([hidden])")).toHaveText(["Choose a less common password — avoid placeholders like “password” or “changeme”."]);
+  // Mismatch, then success.
   await next.fill("new-verity-pass-1");
   await confirm.fill("new-verity-pass-2");
   await submit.click();
@@ -161,4 +177,75 @@ test("security: filters the audit log by level, expands JSON data and refreshes"
   await expect(page.locator(".toast").last()).toContainText("Security data refreshed.");
   await expect(page.locator(".audit-row").first()).toBeVisible();
   await expect(topAction(page).getByRole("button", { name: "Refresh" })).toBeEnabled();
+});
+
+
+test("security: enables the Verity sign-in challenge and login requires a fresh verification", async ({ page }) => {
+  await openSecurity(page);
+  const toggle = page.locator("#login-challenge-toggle");
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  const tile = page.locator('[data-posture-key="login_challenge"]');
+  await expect(tile).toContainText("Disabled");
+
+  // Delay the widget script just long enough to check the disabled submit state.
+  await page.route("**/widget.js", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    await route.continue();
+  });
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await expect(tile).toContainText("Enabled");
+  await expect(page.locator(".toast").last()).toContainText("Sign-in challenge enabled.");
+  const info = await (await page.request.get("/api/v1/admin/security")).json();
+  expect(info.posture.login_challenge_enabled).toBe(true);
+  const loginCfg = await (await page.request.get("/api/v1/admin/login/config")).json();
+  expect(loginCfg.challenge_required).toBe(true);
+  expect(loginCfg.sitekey).toMatch(/^pub_/);
+
+  // Sign out; the login screen fetches the challenge config and shows the widget.
+  const cfgRequest = page.waitForResponse((r) => r.url().endsWith("/api/v1/admin/login/config"));
+  await page.getByRole("button", { name: "Sign out" }).click();
+  expect((await cfgRequest).ok()).toBe(true);
+  await expect(page.getByRole("heading", { name: "Sign in to the console" })).toBeVisible();
+  const verify = page.locator(".login__verify");
+  await expect(verify).toBeVisible();
+  const submit = page.getByRole("button", { name: "Sign in" });
+  await expect(submit).toBeDisabled();
+  await expect(page.getByText("Complete the verification to continue")).toBeVisible();
+
+  // The mock widget completes with a mock token; submit becomes enabled.
+  await expect(submit).toBeEnabled({ timeout: 15_000 });
+  const widgetTheme = () =>
+    page.locator("#login-verity-widget").evaluate((host) => host.shadowRoot?.querySelector(".v-root")?.getAttribute("data-theme") ?? "");
+  await expect.poll(widgetTheme).toBe("light");
+
+  // Switching the dashboard theme re-renders the widget in dark mode.
+  await page.locator(".login__theme").getByRole("group", { name: "Theme mode" }).getByRole("button", { name: "Dark" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect.poll(widgetTheme).toBe("dark");
+  await expect(submit).toBeEnabled({ timeout: 15_000 });
+
+  // Wrong password consumes the token and resets the widget for a fresh challenge.
+  await page.getByLabel("Username").fill("admin");
+  await page.getByLabel("Password", { exact: true }).fill("not-the-password");
+  const resetChallenge = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/api/v1/challenges"));
+  await submit.click();
+  await expect(page.getByRole("alert")).toContainText("Incorrect username or password.");
+  await resetChallenge;
+  await expect(submit).toBeEnabled({ timeout: 15_000 });
+
+  await page.getByLabel("Password", { exact: true }).fill("verity-admin-123");
+  const loginResponse = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/api/v1/admin/login"));
+  await submit.click();
+  const loginReq = await loginResponse;
+  expect(loginReq.status()).toBe(200);
+  expect((loginReq.request().postDataJSON() as { verity_token?: string }).verity_token).toMatch(/^vfy_/);
+  await expect(page.locator(".sidebar .nav-link").first()).toBeVisible();
+
+  // The setting persists in the security posture.
+  await page.goto("/admin/#/security");
+  await expect(page.locator(".posture-tile").first()).toBeVisible();
+  await expect(page.locator("#login-challenge-toggle")).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator('[data-posture-key="login_challenge"]')).toContainText("Enabled");
 });

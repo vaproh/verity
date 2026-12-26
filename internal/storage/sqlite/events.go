@@ -46,6 +46,9 @@ func (s *Store) ListAudit(ctx context.Context, siteID, event string, limit int) 
 	if siteID != "" {
 		q += " AND site_id = ?"
 		args = append(args, siteID)
+	} else {
+		// Hide internal-site challenge activity from the admin audit view.
+		q += " AND site_id NOT IN (SELECT id FROM sites WHERE internal = 1)"
 	}
 	if event != "" {
 		q += " AND event = ?"
@@ -105,6 +108,8 @@ func (s *Store) CountEventsSince(ctx context.Context, scope, bucketKey, siteID s
 	if siteID != "" {
 		q += " AND site_id = ?"
 		args = append(args, siteID)
+	} else {
+		q += " AND site_id NOT IN (SELECT id FROM sites WHERE internal = 1)"
 	}
 	var n int
 	if err := s.db.QueryRowContext(ctx, q, args...).Scan(&n); err != nil {
@@ -126,6 +131,8 @@ func (s *Store) RiskDecisions(ctx context.Context, siteID string, limit int) ([]
 	if siteID != "" {
 		q += " AND site_id = ?"
 		args = append(args, siteID)
+	} else {
+		q += " AND site_id NOT IN (SELECT id FROM sites WHERE internal = 1)"
 	}
 	q += " ORDER BY ts DESC, id DESC LIMIT ?"
 	args = append(args, limit)

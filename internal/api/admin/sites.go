@@ -130,6 +130,10 @@ func (h *Handler) GetSite(w http.ResponseWriter, r *http.Request, _ *adminSessio
 		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
 		return
 	}
+	if site.Internal {
+		middleware.WriteError(w, http.StatusNotFound, "not_found", "site not found")
+		return
+	}
 	keys, err := h.Store.ListKeys(ctx, id)
 	if err != nil {
 		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
@@ -171,6 +175,10 @@ func (h *Handler) PatchSite(w http.ResponseWriter, r *http.Request, _ *adminSess
 			return
 		}
 		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	if site.Internal {
+		middleware.WriteError(w, http.StatusNotFound, "not_found", "site not found")
 		return
 	}
 	var newName *string
@@ -219,6 +227,13 @@ func (h *Handler) PatchSite(w http.ResponseWriter, r *http.Request, _ *adminSess
 func (h *Handler) DeleteSite(w http.ResponseWriter, r *http.Request, _ *adminSession) {
 	id := r.PathValue("id")
 	ctx := r.Context()
+	if site, err := h.Store.GetSite(ctx, id); err == nil && site.Internal {
+		middleware.WriteError(w, http.StatusNotFound, "not_found", "site not found")
+		return
+	} else if err != nil && !errors.Is(err, storage.ErrNotFound) {
+		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
 	if err := h.Store.DeleteSite(ctx, id); err != nil {
 		if errors.Is(err, storage.ErrNotFound) {
 			middleware.WriteError(w, http.StatusNotFound, "not_found", "site not found")
@@ -241,12 +256,17 @@ func (h *Handler) DeleteSite(w http.ResponseWriter, r *http.Request, _ *adminSes
 func (h *Handler) ListKeys(w http.ResponseWriter, r *http.Request, _ *adminSession) {
 	id := r.PathValue("id")
 	ctx := r.Context()
-	if _, err := h.Store.GetSite(ctx, id); err != nil {
+	site, err := h.Store.GetSite(ctx, id)
+	if err != nil {
 		if errors.Is(err, storage.ErrNotFound) {
 			middleware.WriteError(w, http.StatusNotFound, "not_found", "site not found")
 			return
 		}
 		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	if site.Internal {
+		middleware.WriteError(w, http.StatusNotFound, "not_found", "site not found")
 		return
 	}
 	keys, err := h.Store.ListKeys(ctx, id)
@@ -264,12 +284,17 @@ func (h *Handler) ListKeys(w http.ResponseWriter, r *http.Request, _ *adminSessi
 func (h *Handler) RotateKeys(w http.ResponseWriter, r *http.Request, _ *adminSession) {
 	id := r.PathValue("id")
 	ctx := r.Context()
-	if _, err := h.Store.GetSite(ctx, id); err != nil {
+	site, err := h.Store.GetSite(ctx, id)
+	if err != nil {
 		if errors.Is(err, storage.ErrNotFound) {
 			middleware.WriteError(w, http.StatusNotFound, "not_found", "site not found")
 			return
 		}
 		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	if site.Internal {
+		middleware.WriteError(w, http.StatusNotFound, "not_found", "site not found")
 		return
 	}
 	kp, err := token.NewKeyPair()

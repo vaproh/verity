@@ -9,17 +9,20 @@ import {
   normalizeDecisions,
   normalizeKeys,
   normalizeKeyPair,
+  normalizeLoginConfig,
   normalizeMe,
   normalizeSecurity,
   normalizeSiteDetail,
   normalizeSiteItem,
   normalizeSiteList,
   normalizeUploadResult,
+  pickBool,
   pickStr,
   type Analytics,
   type AssetList,
   type KeyItem,
   type KeyPair,
+  type LoginConfig,
   type Me,
   type RiskDecision,
   type SecurityInfo,
@@ -190,8 +193,14 @@ export const api = {
     return me;
   },
 
-  async login(username: string, password: string): Promise<{ username: string; csrf_token: string }> {
-    const res = normalizeCsrf(await request<unknown>("POST", "/login", { body: { username, password }, authRedirect: false }));
+  async loginConfig(): Promise<LoginConfig> {
+    return normalizeLoginConfig(await request<unknown>("GET", "/login/config", { authRedirect: false }));
+  },
+
+  async login(username: string, password: string, verityToken?: string): Promise<{ username: string; csrf_token: string }> {
+    const body: Record<string, string> = { username, password };
+    if (verityToken) body.verity_token = verityToken;
+    const res = normalizeCsrf(await request<unknown>("POST", "/login", { body, authRedirect: false }));
     csrfToken = res.csrf_token;
     return res;
   },
@@ -255,6 +264,15 @@ export const api = {
 
   async security(signal?: AbortSignal): Promise<SecurityInfo> {
     return normalizeSecurity(await request<unknown>("GET", "/security", { signal }));
+  },
+
+  async setLoginChallenge(enabled: boolean): Promise<{ login_challenge_enabled: boolean; sitekey: string }> {
+    const raw = await request<unknown>("POST", "/security/login-challenge", { body: { enabled } });
+    const root = asObj(raw);
+    return {
+      login_challenge_enabled: pickBool(root, "login_challenge_enabled", enabled),
+      sitekey: pickStr(root, "sitekey"),
+    };
   },
 
   async listAssets(q: AssetQuery, signal?: AbortSignal): Promise<AssetList> {

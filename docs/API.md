@@ -8,7 +8,7 @@ All request and response bodies are JSON unless noted. Errors always use the sha
 { "error": { "code": "invalid_request", "message": "field 'sitekey' is required" } }
 ```
 
-Common error codes: `invalid_request` (400), `invalid_sitekey` (400), `origin_not_allowed` (403), `session_mismatch` (403), `challenge_not_found` (404), `challenge_expired` (410), `challenge_exhausted` (410), `already_verified` (409), `verification_in_progress` (409), `invalid_state` (409), `payload_too_large` (413), `unsupported_media_type` (415), `rate_limited` (429), `risk_blocked` (429), `internal_error` (500). Admin endpoints additionally use `unauthorized` (401), `csrf_failed` (403), `invalid_credentials` (401), `rate_limited` (429), `not_found` (404), `duplicate_asset` (409) and `validation_failed` (422).
+Common error codes: `invalid_request` (400), `invalid_sitekey` (400), `origin_not_allowed` (403), `session_mismatch` (403), `challenge_not_found` (404), `challenge_expired` (410), `challenge_exhausted` (410), `already_verified` (409), `verification_in_progress` (409), `invalid_state` (409), `payload_too_large` (413), `unsupported_media_type` (415), `rate_limited` (429), `risk_blocked` (429), `internal_error` (500). Admin endpoints additionally use `unauthorized` (401), `csrf_failed` (403), `invalid_credentials` (401), `challenge_required` (403), `invalid_challenge` (403), `rate_limited` (429), `not_found` (404), `duplicate_asset` (409) and `validation_failed` (422).
 
 Timestamps on the wire are Unix seconds unless stated. IDs are opaque strings.
 
@@ -152,27 +152,37 @@ The embeddable widget runtime and its optional standalone stylesheet.
 
 ## Admin endpoints
 
-All admin endpoints live under `/api/v1/admin`. Authentication is a cookie session created by `POST /login` (`verity_admin`, `HttpOnly`, `SameSite=Strict`, `Secure` in production, 12 hour lifetime). Every mutating request must send the CSRF token returned by login (or `GET /me`) in the `X-CSRF-Token` header.
+All admin endpoints live under `/api/v1/admin`. Authentication is a cookie session created by `POST /login` (`verity_admin`, `HttpOnly`, `SameSite=Strict`, `Secure` in production, 12 hour absolute lifetime and 30 minutes of inactivity). Expired or idle sessions return `401 unauthorized`. Every mutating request must send the CSRF token returned by login (or `GET /me`) in the `X-CSRF-Token` header.
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/admin/login` | `{username,password}` → `{username, csrf_token}` + cookie |
+| GET | `/admin/login/config` | Unauthenticated: `{challenge_required, sitekey}` for the sign-in screen (`Cache-Control: no-store`, lightly rate-limited per IP) |
+| POST | `/admin/login` | `{username,password,verity_token?}` → `{username, csrf_token}` + cookie |
 | POST | `/admin/logout` | End session |
 | GET | `/admin/me` | Current admin, `csrf_token`, non-secret server info |
 | POST | `/admin/password` | `{current_password,new_password}` |
-| GET | `/admin/sites` | List sites with active public key |
+| GET | `/admin/sites` | List sites with active public key (internal sign-in site hidden) |
 | POST | `/admin/sites` | `{name}` → site, default config, key pair (secret returned once) |
 | GET | `/admin/sites/{id}` | Site, keys (public only), config, 24h stats |
 | PATCH | `/admin/sites/{id}` | `{name?, config?}`; `config` is a JSON merge patch |
 | DELETE | `/admin/sites/{id}` | Delete site and cascade its data |
 | GET | `/admin/sites/{id}/keys` | Key history (public keys, timestamps, revocation) |
 | POST | `/admin/sites/{id}/keys/rotate` | Revoke active keys, create a new key pair |
-| GET | `/admin/analytics?site_id=&range=24h\|7d\|30d` | Aggregated analytics |
+| GET | `/admin/analytics?site_id=&range=24h\|7d\|30d` | Aggregated analytics (all-sites totals exclude the internal site) |
 | GET | `/admin/risk/decisions?site_id=&limit=` | Recent risk decisions with signals |
 | GET | `/admin/assets?site_id=&scope=&category=&q=&limit=&offset=` | List built-in and site assets |
 | POST | `/admin/assets` | Multipart upload: `file` (image or ZIP, optionally with `pack.json`), `site_id`, `category`, `pack`, `label` |
 | DELETE | `/admin/assets/{id}?site_id=` | Delete an uploaded asset (built-ins are read-only) |
 | GET | `/admin/security` | Server security posture and recent audit log |
+| POST | `/admin/security/login-challenge` | `{enabled}` — enable/disable the optional Verity challenge on admin sign-in |
+
+### Admin account protection
+
+- **Password policy:** passwords are 12–200 characters (runes), must contain at least two of four character classes (lower case, upper case, digits, symbols/other), must not contain the admin username (case-insensitive, when the username is at least 3 characters) and must not be a common/placeholder password. Production configuration rejects plaintext `admin.password` / `VERITY_ADMIN_PASSWORD` that fails this policy; pre-computed `admin.password_hash` is accepted. Development mode stays relaxed for local use.
+- **Change password:** `POST /admin/password` validates `new_password` with the same policy and returns `422 validation_failed` with a specific message when it fails; `new_password` must also differ from `current_password`. Inputs over 200 characters return `422`.
+- **Login lockout:** after 10 consecutive failed password attempts for the same client IP hash (resolved with the trusted-proxy-aware client IP helper), sign-in for that IP is locked for 15 minutes. While locked, `POST /admin/login` returns `429 rate_limited` with a `Retry-After` header and JSON error. A successful login resets the counter. Lock events are audited as `auth.login_locked` (throttled per IP so repeated attempts do not flood the audit log). The per-minute login rate limiter remains active in addition to the lockout.
+- **Session idle timeout:** admin sessions expire after 30 minutes of inactivity (sliding on authenticated requests) in addition to the 12 hour absolute lifetime. Expired and idle sessions return `401 unauthorized` and are removed.
+- **Optional Verity challenge on sign-in:** disabled by default. `POST /admin/security/login-challenge` with `{ "enabled": true }` creates (on first enable) a hidden internal site and key pair, stores the setting and the internal site id in `meta`, and audits `admin.login_challenge_updated`. The internal site is excluded from `GET /admin/sites`, analytics totals, the audit view and normal site routes (`GET`/`PATCH`/`DELETE` `/admin/sites/{id}`, key listing and rotation return `404`); its public key still serves `GET /api/v1/sites/{sitekey}/config` so the widget can render. When enabled, `POST /admin/login` requires `verity_token` issued for that internal site with action `admin_login` before checking the password: a missing token returns `403 challenge_required`; an invalid, expired, replayed, wrong-site or wrong-action token returns `403 invalid_challenge`. Verification consumes the token atomically even when the password is then wrong, so the next attempt needs a fresh challenge; no admin cookie is issued unless verification and credentials both succeed. `GET /admin/login/config` returns `{"challenge_required": true, "sitekey": "pub_..."}` while enabled and `{"challenge_required": false, "sitekey": ""}` while disabled (and when no setting exists).
 
 ### Site config
 
@@ -281,9 +291,13 @@ A ZIP collection may carry a pack manifest at its root (or inside a single top-l
 - `POST /admin/assets` → `201 { "imported": 1, "skipped": 0, "assets": [ … ], "errors": [] }`; ZIP imports report per-entry `errors: [{file, message}]`. Additional errors: `409 duplicate_asset`, `413 payload_too_large`, `415 unsupported_media_type`, `422 validation_failed | quota_exceeded | no_valid_assets`.
 - `DELETE /admin/assets/{id}?site_id=…` → `204`; built-ins return `403 builtin_asset_readonly`.
 - `GET /admin/risk/decisions` → `{ "decisions": [ {ts,site_id,session_id,challenge_id,action,score,band,signals:[{name,category,value,confidence,available,explanation,disposition,points}],summary} ] }`
-- `GET /admin/security` → `{ "posture": {environment,base_url,tls_mode,https,admin_username,admin_password_source,token_ttl_seconds,session_ttl_seconds,trusted_proxies (count),cookie_secure,cookie_samesite,rate_limits:{challenge_per_minute_ip,challenge_per_minute_session,verify_per_minute_session,verify_per_minute_ip,siteverify_per_minute,admin_login_per_minute},audit_retention_days,version,network_feeds}, "audit": [ {id,ts,site_id,actor,event,level,message,data} ] }`
+- `GET /admin/security` → `{ "posture": {environment,base_url,tls_mode,https,admin_username,admin_password_source,token_ttl_seconds,session_ttl_seconds,trusted_proxies (count),cookie_secure,cookie_samesite,rate_limits:{challenge_per_minute_ip,challenge_per_minute_session,verify_per_minute_session,verify_per_minute_ip,siteverify_per_minute,admin_login_per_minute},audit_retention_days,version,network_feeds,login_challenge_enabled}, "audit": [ {id,ts,site_id,actor,event,level,message,data} ] }`
+- `GET /admin/login/config` → `{ "challenge_required": false, "sitekey": "" }` or `{ "challenge_required": true, "sitekey": "pub_..." }` (`Cache-Control: no-store`)
+- `POST /admin/security/login-challenge` → `{ "login_challenge_enabled": true|false, "sitekey": "pub_..."|"" }`
+- `POST /admin/login` with the sign-in challenge enabled: missing token → `403 challenge_required`; invalid/expired/replayed/wrong-site/wrong-action token → `403 invalid_challenge`; oversized body → `413 payload_too_large`; password >200 characters or wrong credentials → `401 invalid_credentials`; lockout/per-minute limit → `429 rate_limited` with `Retry-After`.
 - `GET /admin/me` → `{username, csrf_token, version, environment, base_url}`
-- `POST /admin/login` → `{username, csrf_token}` and the `verity_admin` cookie (`HttpOnly; SameSite=Strict; Path=/; Max-Age=43200`, `Secure` on HTTPS).
+- `POST /admin/login` → `{username, csrf_token}` and the `verity_admin` cookie (`HttpOnly; SameSite=Strict; Path=/; Max-Age=43200`, `Secure` on HTTPS). Request body: `{username, password, verity_token?}`.
+- `POST /admin/password` → `200 {"ok": true}` or `422 validation_failed` with the password-policy message; wrong current password → `401 invalid_credentials`.
 
 ## Widget JavaScript API
 

@@ -115,8 +115,8 @@ func TestOpenPragmasParentDirsAndIdempotentMigration(t *testing.T) {
 	if err := s2.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_migrations").Scan(&version); err != nil {
 		t.Fatalf("schema_migrations: %v", err)
 	}
-	if version != 1 {
-		t.Fatalf("schema_migrations rows = %d, want 1", version)
+	if version != 2 {
+		t.Fatalf("schema_migrations rows = %d, want 2", version)
 	}
 	// Data survives reopen.
 	createSiteFixture(t, s2, "site_1", "One")

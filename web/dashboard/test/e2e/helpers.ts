@@ -38,3 +38,15 @@ export function topAction(page: Page): ReturnType<Page["locator"]> {
 
 /** A tiny valid 8×8 solid indigo PNG for upload tests. */
 export const TINY_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAEklEQVR4nGPwd3v6Hx9mGBkKAEjnnkErZ7XOAAAAAElFTkSuQmCC", "base64");
+
+/** Log in via API, enable the sign-in challenge, then sign out. */
+export async function enableLoginChallenge(page: Page): Promise<void> {
+  const csrf = await loginAPI(page);
+  const res = await page.request.post("/api/v1/admin/security/login-challenge", {
+    data: { enabled: true },
+    headers: { "X-CSRF-Token": csrf },
+  });
+  expect(res.ok()).toBeTruthy();
+  const out = await page.request.post("/api/v1/admin/logout", { headers: { "X-CSRF-Token": csrf } });
+  expect(out.ok()).toBeTruthy();
+}

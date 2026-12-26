@@ -401,6 +401,11 @@ export interface Me {
   base_url: string;
 }
 
+export interface LoginConfig {
+  challenge_required: boolean;
+  sitekey: string;
+}
+
 function normalizeStats(raw: unknown): Stats24h {
   const o = asObj(raw);
   return {
@@ -510,6 +515,11 @@ export function normalizeMe(raw: unknown): Me {
 export function normalizeCsrf(raw: unknown): { username: string; csrf_token: string } {
   const o = asObj(raw);
   return { username: pickStr(o, "username", "admin"), csrf_token: pickStr(o, "csrf_token") };
+}
+
+export function normalizeLoginConfig(raw: unknown): LoginConfig {
+  const o = asObj(raw);
+  return { challenge_required: pickBool(o, "challenge_required", false), sitekey: pickStr(o, "sitekey") };
 }
 
 // ---------------------------------------------------------------------------
@@ -807,6 +817,7 @@ export interface SecurityPosture {
   audit_retention_days: number | null;
   version: string;
   network_feeds: number | null;
+  login_challenge_enabled: boolean;
 }
 
 export interface SecurityInfo {
@@ -869,6 +880,7 @@ export function normalizeSecurity(raw: unknown): SecurityInfo {
       audit_retention_days: optNum(p, "audit_retention_days"),
       version: pickStr(p, "version"),
       network_feeds,
+      login_challenge_enabled: pickBool(p, "login_challenge_enabled", false),
     },
     audit: auditList.map(normalizeAuditEntry),
   };

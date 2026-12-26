@@ -1114,3 +1114,83 @@ func TestHashIP_BucketsIPv6To64(t *testing.T) {
 		t.Fatal("IPv4-mapped IPv6 addresses must bucket with the IPv4 address")
 	}
 }
+
+func TestVerifyAdminLoginToken(t *testing.T) {
+	env := newTestEnv(t)
+	baseClock := env.clock
+	cfg := domain.DefaultSiteConfig()
+	kp, err := token.NewKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := &domain.Site{ID: token.NewID(token.PrefixSite, 12), Name: "admin-login-internal", Internal: true, CreatedAt: env.clock, UpdatedAt: env.clock}
+	key := &domain.SiteKey{ID: kp.KeyID, SiteID: site.ID, PublicKey: kp.PublicKey, SecretHash: kp.SecretHash, CreatedAt: env.clock}
+	if err := env.store.CreateSite(env.ctx, site, &cfg, key); err != nil {
+		t.Fatalf("create internal site: %v", err)
+	}
+	if err := env.store.SetMeta(env.ctx, MetaAdminLoginSiteID, site.ID); err != nil {
+		t.Fatalf("set meta: %v", err)
+	}
+	internal := siteFixture{site: site, cfg: cfg, publicKey: kp.PublicKey, secretKey: kp.SecretKey}
+	makeToken := func(f siteFixture, action string) string {
+		t.Helper()
+		req := env.chromeRequest(f)
+		req.Action = action
+		resp, err := env.create(req)
+		if err != nil {
+			t.Fatalf("create challenge: %v", err)
+		}
+		if resp.Status != "verified" || resp.Token == "" {
+			t.Fatalf("expected passive verification token, got %+v", resp)
+		}
+		return resp.Token
+	}
+
+	// A token from an internal site with a wrong action (or a normal site) is rejected.
+	normal := env.newSite(domain.DefaultSiteConfig())
+	wrongAction := makeToken(internal, "signup")
+	if err := env.eng.VerifyAdminLoginToken(env.ctx, wrongAction, "iphash"); !errors.Is(err, ErrInvalidAdminChallenge) {
+		t.Fatalf("wrong action: got %v, want ErrInvalidAdminChallenge", err)
+	}
+	normalToken := makeToken(normal, AdminLoginAction)
+	if err := env.eng.VerifyAdminLoginToken(env.ctx, normalToken, "iphash"); !errors.Is(err, ErrInvalidAdminChallenge) {
+		t.Fatalf("token from normal site: got %v, want ErrInvalidAdminChallenge", err)
+	}
+	// The normal-site token was not consumed by the rejected admin attempt.
+	sv, err := env.siteverify(normal.secretKey, normalToken, "203.0.113.5")
+	if err != nil || !sv.Success {
+		t.Fatalf("normal token should still redeem for its own site: %+v err=%v", sv, err)
+	}
+
+	// Valid token is accepted once, then rejected as a replay.
+	tok := makeToken(internal, AdminLoginAction)
+	if err := env.eng.VerifyAdminLoginToken(env.ctx, tok, "iphash"); err != nil {
+		t.Fatalf("valid admin token rejected: %v", err)
+	}
+	if err := env.eng.VerifyAdminLoginToken(env.ctx, tok, "iphash"); !errors.Is(err, ErrInvalidAdminChallenge) {
+		t.Fatalf("replay: got %v, want ErrInvalidAdminChallenge", err)
+	}
+	if err := env.eng.VerifyAdminLoginToken(env.ctx, "", "iphash"); !errors.Is(err, ErrInvalidAdminChallenge) {
+		t.Fatalf("empty token: got %v, want ErrInvalidAdminChallenge", err)
+	}
+	if err := env.eng.VerifyAdminLoginToken(env.ctx, "vfy_unknown", "iphash"); !errors.Is(err, ErrInvalidAdminChallenge) {
+		t.Fatalf("unknown token: got %v, want ErrInvalidAdminChallenge", err)
+	}
+
+	// Expired tokens are rejected.
+	expired := makeToken(internal, AdminLoginAction)
+	env.clock = baseClock.Add(5 * time.Minute)
+	if err := env.eng.VerifyAdminLoginToken(env.ctx, expired, "iphash"); !errors.Is(err, ErrInvalidAdminChallenge) {
+		t.Fatalf("expired: got %v, want ErrInvalidAdminChallenge", err)
+	}
+
+	// A meta pointer to a non-internal site is rejected before consuming.
+	env.clock = baseClock
+	if err := env.store.SetMeta(env.ctx, MetaAdminLoginSiteID, normal.site.ID); err != nil {
+		t.Fatal(err)
+	}
+	other := makeToken(normal, AdminLoginAction)
+	if err := env.eng.VerifyAdminLoginToken(env.ctx, other, "iphash"); !errors.Is(err, ErrInvalidAdminChallenge) {
+		t.Fatalf("non-internal site: got %v, want ErrInvalidAdminChallenge", err)
+	}
+}

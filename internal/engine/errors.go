@@ -58,3 +58,9 @@ const (
 func internalErr(_ error) *Error {
 	return &Error{Code: CodeInternal, Message: "internal error", Status: http.StatusInternalServerError}
 }
+
+// Admin sign-in challenge sentinel errors.
+var (
+	ErrAdminChallengeRequired = errors.New("admin: login challenge required")
+	ErrInvalidAdminChallenge  = errors.New("admin: invalid login challenge")
+)

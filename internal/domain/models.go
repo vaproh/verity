@@ -9,6 +9,7 @@ import (
 type Site struct {
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
+	Internal  bool      `json:"-"` // hidden site used only for admin sign-in challenges
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }

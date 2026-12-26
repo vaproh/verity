@@ -105,6 +105,7 @@ type apiTest struct {
 	assets  *assets.Service
 	client  *http.Client
 	pub     *http.Client // cookieless client for anonymous public requests
+	app     *api.Server
 	baseURL string
 }
 
@@ -242,7 +243,7 @@ func newAPITest(t testing.TB, tweak func(*config.Config)) *apiTest {
 	client := &http.Client{Jar: jar, Timeout: 20 * time.Second}
 	pub := &http.Client{Timeout: 20 * time.Second}
 	cfg.BaseURL = srv.URL
-	return &apiTest{t: t, srv: srv, store: store, cfg: &cfg, engine: eng, assets: assetSvc, client: client, pub: pub, baseURL: srv.URL}
+	return &apiTest{t: t, srv: srv, store: store, cfg: &cfg, engine: eng, assets: assetSvc, client: client, pub: pub, app: s, baseURL: srv.URL}
 }
 
 func (a *apiTest) do(method, path, contentType string, body []byte, headers map[string]string) (*http.Response, []byte) {

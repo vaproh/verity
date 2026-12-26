@@ -578,13 +578,13 @@ test("data: access policy, traffic and integrity normalizers", () => {
   });
   assert.equal(cfg.agent_policy.enabled, true);
   assert.equal(cfg.agent_policy.default_action, "challenge");
-  assert.equal(cfg.agent_policy.rules.length, 4);
-  assert.deepEqual(cfg.agent_policy.rules[1], {
-    match: { category: "ai_search", verified: true },
-    action: "limited",
-    limits: { per_minute: 60, per_day: 10000 },
-  });
-  assert.equal(cfg.agent_policy.rules[0].action, "block");
+  assert.deepEqual(cfg.agent_policy.rules, [
+    { match: { category: "ai_training" }, action: "block" },
+    { match: { category: "ai_search", verified: false }, action: "challenge", challenge_provider: "pow" },
+    { match: { category: "search_engine", verified: false }, action: "challenge", challenge_provider: "pow" },
+    { match: { category: "ai_search", verified: true }, action: "limited", limits: { per_minute: 60, per_day: 10000 } },
+    { match: { category: "search_engine", verified: true }, action: "limited", limits: { per_minute: 60, per_day: 10000 } },
+  ]);
 
   // Partial or malformed sections fall back to defaults per field.
   const normalized = d.normalizeConfig({
@@ -621,7 +621,7 @@ test("data: access policy, traffic and integrity normalizers", () => {
   assert.equal(bad.action_policy.default.token_ttl_seconds, 120);
   assert.equal(bad.agent_policy.default_action, "challenge");
   assert.equal(bad.agent_policy.default_challenge_provider, "pow");
-  assert.equal(bad.agent_policy.rules.length, 4);
+  assert.equal(bad.agent_policy.rules.length, 5);
 
   assert.deepEqual(d.normalizeTraffic(undefined), { mode: "normal", auto: true });
   assert.deepEqual(d.normalizeTraffic({ mode: "guarded", auto: false }), { mode: "guarded", auto: false });

@@ -134,8 +134,8 @@ function ruleDraft(r: AgentRule): RuleDraft {
     crawler: r.match.crawler ?? "",
     verified: r.match.verified === true ? "true" : r.match.verified === false ? "false" : "",
     action: r.action,
-    per_minute: r.limits?.per_minute !== undefined ? String(r.limits.per_minute) : "",
-    per_day: r.limits?.per_day !== undefined ? String(r.limits.per_day) : "",
+    per_minute: r.limits?.per_minute !== undefined ? String(r.limits.per_minute) : "60",
+    per_day: r.limits?.per_day !== undefined ? String(r.limits.per_day) : "10000",
     challenge_provider: r.challenge_provider ?? "pow",
   };
 }
@@ -225,7 +225,10 @@ function validateDraft(draft: AccessDraft): Record<string, string> {
   agent.rules.forEach((r, i) => {
     const prefix = `rule.${i}`;
     if (r.category && !categories.includes(r.category)) errors[`${prefix}.category`] = "Choose a valid category.";
-    if (r.crawler.trim().length > 120) errors[`${prefix}.crawler`] = "Use at most 120 characters.";
+    const crawler = r.crawler.trim();
+    if (!r.category && !crawler && !r.verified) errors[`${prefix}.category`] = "Choose a category, crawler pattern or verified state.";
+    if (crawler.length > 64) errors[`${prefix}.crawler`] = "Use at most 64 characters.";
+    else if (crawler && !/^[a-zA-Z0-9_.-]+$/.test(crawler)) errors[`${prefix}.crawler`] = "Use letters, digits or _ . - only.";
     if (!["", "true", "false"].includes(r.verified)) errors[`${prefix}.verified`] = "Choose a valid verification filter.";
     if (!AGENT_ACTIONS.some((o) => o.value === r.action)) errors[`${prefix}.action`] = "Choose a valid action.";
     if (r.action === "limited") {
@@ -243,7 +246,7 @@ function validateDraft(draft: AccessDraft): Record<string, string> {
 }
 
 function newRuleDraft(): RuleDraft {
-  return { category: "", crawler: "", verified: "", action: "challenge", per_minute: "", per_day: "", challenge_provider: "pow" };
+  return { category: "", crawler: "", verified: "", action: "challenge", per_minute: "60", per_day: "10000", challenge_provider: "pow" };
 }
 
 export function mount(ctx: PageCtx): void {
@@ -600,6 +603,13 @@ export function mount(ctx: PageCtx): void {
           onEdit(`${prefix}.category`);
         },
       );
+      const clearMatchError = (): void => {
+        const key = `${prefix}.category`;
+        if (!(key in errors)) return;
+        delete errors[key];
+        const ref = fieldRefs.get(key);
+        if (ref) setFieldError(ref, null);
+      };
       const crawlerField = attachError(
         `${prefix}.crawler`,
         field({
@@ -610,9 +620,10 @@ export function mount(ctx: PageCtx): void {
             onInput: (ev) => {
               r.crawler = (ev.target as HTMLInputElement).value;
               onEdit(`${prefix}.crawler`);
+              clearMatchError();
             },
           }),
-          hint: "Optional name or user-agent substring. Leave blank to match any crawler.",
+          hint: "Optional crawler name or token (letters, digits or _ . -, max 64). Leave blank to match any crawler.",
         }),
       );
       const verifiedField = selectField(
@@ -627,6 +638,7 @@ export function mount(ctx: PageCtx): void {
         (v) => {
           r.verified = v;
           onEdit(`${prefix}.verified`);
+          clearMatchError();
         },
       );
       let providerSelect: HTMLSelectElement | null = null;
@@ -641,36 +653,40 @@ export function mount(ctx: PageCtx): void {
           onEdit(`${prefix}.action`);
         },
       );
+      const perMinuteInput = numberInput({
+        value: r.per_minute,
+        min: 0,
+        max: 1_000_000,
+        onInput: (v) => {
+          r.per_minute = v;
+          onEdit(`${prefix}.per_minute`);
+        },
+      });
+      perMinuteInput.placeholder = "60";
       const perMinuteField = attachError(
         `${prefix}.per_minute`,
         field({
           label: "Per minute",
-          control: numberInput({
-            value: r.per_minute,
-            min: 0,
-            max: 1_000_000,
-            onInput: (v) => {
-              r.per_minute = v;
-              onEdit(`${prefix}.per_minute`);
-            },
-          }),
-          hint: "Used when the action is Limited.",
+          control: perMinuteInput,
+          hint: "Used when the action is Limited. 0 = default (60/min).",
         }),
       );
+      const perDayInput = numberInput({
+        value: r.per_day,
+        min: 0,
+        max: 1_000_000,
+        onInput: (v) => {
+          r.per_day = v;
+          onEdit(`${prefix}.per_day`);
+        },
+      });
+      perDayInput.placeholder = "10000";
       const perDayField = attachError(
         `${prefix}.per_day`,
         field({
           label: "Per day",
-          control: numberInput({
-            value: r.per_day,
-            min: 0,
-            max: 1_000_000,
-            onInput: (v) => {
-              r.per_day = v;
-              onEdit(`${prefix}.per_day`);
-            },
-          }),
-          hint: "Used when the action is Limited.",
+          control: perDayInput,
+          hint: "Used when the action is Limited. 0 = default (10,000/day).",
         }),
       );
       const providerField = selectField(

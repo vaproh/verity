@@ -216,9 +216,10 @@ function defaultConfig() {
       default_challenge_provider: "pow",
       rules: [
         { match: { category: "ai_training" }, action: "block" },
+        { match: { category: "ai_search", verified: false }, action: "challenge", challenge_provider: "pow" },
+        { match: { category: "search_engine", verified: false }, action: "challenge", challenge_provider: "pow" },
         { match: { category: "ai_search", verified: true }, action: "limited", limits: { per_minute: 60, per_day: 10000 } },
         { match: { category: "search_engine", verified: true }, action: "limited", limits: { per_minute: 60, per_day: 10000 } },
-        { match: { category: "ai_search", verified: false }, action: "challenge", challenge_provider: "pow" },
       ],
     },
     origins: [],
@@ -279,8 +280,9 @@ function validateAgentPolicy(ap) {
     const m = r.match;
     if (!isPlainObject(m)) return `${path}.match must be an object`;
     for (const k of Object.keys(m)) if (!["category", "crawler", "verified"].includes(k)) return `invalid config: unknown field ${path}.match.${k}`;
+    if ((m.category === undefined || m.category === "") && (m.crawler === undefined || m.crawler === "") && (m.verified === undefined || m.verified === null)) return `${path}.match must select a category, crawler or verified state`;
     if (m.category !== undefined && !AGENT_CATEGORIES.includes(m.category)) return `${path}.match.category is not supported`;
-    if (m.crawler !== undefined && (typeof m.crawler !== "string" || m.crawler.length === 0 || m.crawler.length > 120)) return `${path}.match.crawler must be 1–120 characters`;
+    if (m.crawler !== undefined && (typeof m.crawler !== "string" || !/^[a-zA-Z0-9_.-]{1,64}$/.test(m.crawler))) return `${path}.match.crawler is invalid`;
     if (m.verified !== undefined && m.verified !== null && typeof m.verified !== "boolean") return `${path}.match.verified must be a boolean`;
     if (!AGENT_ACTIONS.includes(r.action)) return `${path}.action must be allow, limited, challenge or block`;
     if (r.limits !== undefined) {
@@ -590,11 +592,11 @@ function simulateAgent(site, ua, ip) {
     action = r.action;
     matchedRuleIndex = i;
     if (action === "challenge") challengeProvider = r.challenge_provider || ap.default_challenge_provider || "pow";
-    if (action === "limited" && r.limits) {
-      const l = {};
-      if (typeof r.limits.per_minute === "number") l.per_minute = r.limits.per_minute;
-      if (typeof r.limits.per_day === "number") l.per_day = r.limits.per_day;
-      if (Object.keys(l).length > 0) limits = l;
+    if (action === "limited") {
+      const l = { per_minute: 60, per_day: 10000 };
+      if (r.limits && typeof r.limits.per_minute === "number" && r.limits.per_minute > 0) l.per_minute = r.limits.per_minute;
+      if (r.limits && typeof r.limits.per_day === "number" && r.limits.per_day > 0) l.per_day = r.limits.per_day;
+      limits = l;
     }
     break;
   }

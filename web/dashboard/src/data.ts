@@ -366,9 +366,10 @@ export function defaultAgentPolicy(): AgentPolicy {
     default_challenge_provider: "pow",
     rules: [
       { match: { category: "ai_training" }, action: "block" },
+      { match: { category: "ai_search", verified: false }, action: "challenge", challenge_provider: "pow" },
+      { match: { category: "search_engine", verified: false }, action: "challenge", challenge_provider: "pow" },
       { match: { category: "ai_search", verified: true }, action: "limited", limits: { per_minute: 60, per_day: 10000 } },
       { match: { category: "search_engine", verified: true }, action: "limited", limits: { per_minute: 60, per_day: 10000 } },
-      { match: { category: "ai_search", verified: false }, action: "challenge", challenge_provider: "pow" },
     ],
   };
 }

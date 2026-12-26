@@ -65,7 +65,7 @@ test("access: edits action and agent policy, saves via PATCH and persists after 
 
   // A limited rule with explicit limits.
   await agentCard.getByRole("button", { name: "Add rule" }).click();
-  const limitedRule = agentCard.locator(".policy-override").nth(4);
+  const limitedRule = agentCard.locator(".policy-override").nth(5);
   await limitedRule.getByLabel("Category").selectOption("browser_automation");
   await limitedRule.getByLabel("Crawler pattern").fill("headless-chrome");
   await limitedRule.getByLabel("Verified").selectOption("false");
@@ -76,7 +76,7 @@ test("access: edits action and agent policy, saves via PATCH and persists after 
 
   // A challenge rule with an explicit provider.
   await agentCard.getByRole("button", { name: "Add rule" }).click();
-  const challengeRule = agentCard.locator(".policy-override").nth(5);
+  const challengeRule = agentCard.locator(".policy-override").nth(6);
   await challengeRule.getByLabel("Category").selectOption("scanner");
   await challengeRule.getByLabel("Action").selectOption("challenge");
   await expect(challengeRule.getByLabel("Challenge provider")).toBeEnabled();
@@ -98,14 +98,14 @@ test("access: edits action and agent policy, saves via PATCH and persists after 
   expect(agent.enabled).toBe(true);
   expect(agent.default_action).toBe("block");
   expect(agent.default_challenge_provider).toBe("auto");
-  expect(agent.rules).toHaveLength(6);
-  expect(agent.rules[4]).toEqual({
+  expect(agent.rules).toHaveLength(7);
+  expect(agent.rules[5]).toEqual({
     match: { category: "browser_automation", crawler: "headless-chrome", verified: false },
     action: "limited",
     limits: { per_minute: 12, per_day: 240 },
   });
-  expect(agent.rules[5]).toEqual({ match: { category: "scanner" }, action: "challenge", challenge_provider: "auto" });
-  expect(body.config.agent_policy.rules[4].challenge_provider).toBeUndefined();
+  expect(agent.rules[6]).toEqual({ match: { category: "scanner" }, action: "challenge", challenge_provider: "auto" });
+  expect(body.config.agent_policy.rules[5].challenge_provider).toBeUndefined();
   expect((await responsePromise).status()).toBe(200);
   await expect(page.locator(".toast").last()).toContainText("Access settings saved.");
   await expect(status).toContainText("All changes saved");
@@ -134,15 +134,15 @@ test("access: edits action and agent policy, saves via PATCH and persists after 
   await expect(agentReloaded.getByRole("radio", { name: "Block" })).toBeChecked();
   await expect(agentReloaded.getByRole("radio", { name: "Auto" })).toBeChecked();
   const rules = agentReloaded.locator(".policy-override");
-  await expect(rules).toHaveCount(6);
-  const limited = rules.nth(4);
+  await expect(rules).toHaveCount(7);
+  const limited = rules.nth(5);
   await expect(limited.getByLabel("Category")).toHaveValue("browser_automation");
   await expect(limited.getByLabel("Crawler pattern")).toHaveValue("headless-chrome");
   await expect(limited.getByLabel("Verified")).toHaveValue("false");
   await expect(limited.getByLabel("Action")).toHaveValue("limited");
   await expect(limited.getByLabel("Per minute")).toHaveValue("12");
   await expect(limited.getByLabel("Per day")).toHaveValue("240");
-  const challenge = rules.nth(5);
+  const challenge = rules.nth(6);
   await expect(challenge.getByLabel("Category")).toHaveValue("scanner");
   await expect(challenge.getByLabel("Action")).toHaveValue("challenge");
   await expect(challenge.getByLabel("Challenge provider")).toHaveValue("auto");
@@ -173,7 +173,8 @@ test("access: validates policy fields inline, applies the balanced preset and di
     if (r.method() === "PATCH") patchCount += 1;
   });
 
-  // Invalid TTL, duplicate action override, and a limited rule with missing limits.
+  // Invalid TTL, duplicate action override, an empty-match rule with an invalid
+  // limit, and a rule with an over-long crawler pattern.
   const def = actionCard.locator(".policy-block").filter({ hasText: "Default policy" });
   await def.getByLabel("Token TTL (seconds)").fill("2");
   await actionCard.getByRole("button", { name: "Add action override" }).click();
@@ -181,11 +182,14 @@ test("access: validates policy fields inline, applies the balanced preset and di
   await actionCard.getByRole("button", { name: "Add action override" }).click();
   const dupRow = actionCard.locator(".policy-override").nth(1);
   await dupRow.getByLabel("Action name").fill("checkout");
-  // Invalid action name characters are flagged too.
   await agentCard.getByRole("button", { name: "Add rule" }).click();
-  const rule = agentCard.locator(".policy-override").nth(4);
-  await rule.getByLabel("Action").selectOption("limited");
-  await rule.getByLabel("Crawler pattern").fill("x".repeat(121));
+  const emptyMatchRule = agentCard.locator(".policy-override").nth(5);
+  await emptyMatchRule.getByLabel("Action").selectOption("limited");
+  await emptyMatchRule.getByLabel("Per minute").fill("-1");
+  await expect(emptyMatchRule.getByLabel("Per day")).toHaveValue("10000");
+  await agentCard.getByRole("button", { name: "Add rule" }).click();
+  const crawlerRule = agentCard.locator(".policy-override").nth(6);
+  await crawlerRule.getByLabel("Crawler pattern").fill("x".repeat(65));
 
   await page.locator(".save-bar").getByRole("button", { name: "Save changes" }).click();
   expect(patchCount).toBe(0);
@@ -193,27 +197,45 @@ test("access: validates policy fields inline, applies the balanced preset and di
   await expect(def.locator(".field").filter({ hasText: "Token TTL (seconds)" }).locator(".field__error")).toHaveText("Enter a whole number from 5 to 900 seconds.");
   await expect(actionCard.locator(".policy-override").nth(1).locator(".field").filter({ hasText: "Action name" }).locator(".field__error")).toHaveText("This action already has an override.");
   await expect(actionCard.locator(".policy-override").nth(0).locator(".field").filter({ hasText: "Action name" }).locator(".field__error")).toBeHidden();
-  const ruleAfter = agentCard.locator(".policy-override").nth(4);
-  await expect(ruleAfter.locator(".field").filter({ hasText: "Per minute" }).locator(".field__error")).toHaveText("Enter a whole number from 0 to 1000000.");
-  await expect(ruleAfter.locator(".field").filter({ hasText: "Per day" }).locator(".field__error")).toHaveText("Enter a whole number from 0 to 1000000.");
-  await expect(ruleAfter.locator(".field").filter({ hasText: "Crawler pattern" }).locator(".field__error")).toHaveText("Use at most 120 characters.");
+  const emptyAfter = agentCard.locator(".policy-override").nth(5);
+  await expect(emptyAfter.locator(".field").filter({ hasText: "Category" }).locator(".field__error")).toHaveText("Choose a category, crawler pattern or verified state.");
+  await expect(emptyAfter.locator(".field").filter({ hasText: "Per minute" }).locator(".field__error")).toHaveText("Enter a whole number from 0 to 1000000.");
+  await expect(emptyAfter.locator(".field").filter({ hasText: "Per day" }).locator(".field__error")).toBeHidden();
+  const crawlerAfter = agentCard.locator(".policy-override").nth(6);
+  await expect(crawlerAfter.locator(".field").filter({ hasText: "Crawler pattern" }).locator(".field__error")).toHaveText("Use at most 64 characters.");
   await expect(status).toHaveClass(/save-bar__status--error/);
   await expect(status).toContainText("Fix 5 highlighted settings");
+
+  // Crawler patterns also reject characters the backend does not allow.
+  await crawlerAfter.getByLabel("Crawler pattern").fill("bad name");
+  await page.locator(".save-bar").getByRole("button", { name: "Save changes" }).click();
+  expect(patchCount).toBe(0);
+  await expect(crawlerAfter.locator(".field").filter({ hasText: "Crawler pattern" }).locator(".field__error")).toHaveText("Use letters, digits or _ . - only.");
 
   // Fix them: errors clear as fields are edited.
   await def.getByLabel("Token TTL (seconds)").fill("45");
   await actionCard.locator(".policy-override").nth(1).getByLabel("Action name").fill("refund");
-  await ruleAfter.getByLabel("Crawler pattern").fill("probe");
-  await ruleAfter.getByLabel("Per minute").fill("5");
-  await ruleAfter.getByLabel("Per day").fill("50");
+  await emptyAfter.getByLabel("Category").selectOption("scanner");
+  await emptyAfter.getByLabel("Per minute").fill("5");
+  await crawlerAfter.getByLabel("Crawler pattern").fill("probe");
   await expect(status).toContainText("Unsaved changes");
   await expect(page.locator(".callout--warn")).toHaveCount(0);
 
   // Balanced preset resets only the agent policy until saved.
   await agentCard.getByRole("button", { name: "Balanced preset" }).click();
-  await expect(agentCard.locator(".policy-override")).toHaveCount(4);
+  await expect(agentCard.locator(".policy-override")).toHaveCount(5);
   await expect(agentCard.getByRole("radio", { name: "Challenge" })).toBeChecked();
   await expect(agentCard.getByRole("radio", { name: "Proof of work" })).toBeChecked();
+  const presetRule = agentCard.locator(".policy-override").nth(1);
+  await expect(presetRule.getByLabel("Category")).toHaveValue("ai_search");
+  await expect(presetRule.getByLabel("Verified")).toHaveValue("false");
+  await expect(presetRule.getByLabel("Action")).toHaveValue("challenge");
+  const presetLimited = agentCard.locator(".policy-override").nth(3);
+  await expect(presetLimited.getByLabel("Category")).toHaveValue("ai_search");
+  await expect(presetLimited.getByLabel("Verified")).toHaveValue("true");
+  await expect(presetLimited.getByLabel("Action")).toHaveValue("limited");
+  await expect(presetLimited.getByLabel("Per minute")).toHaveValue("60");
+  await expect(presetLimited.getByLabel("Per day")).toHaveValue("10000");
   await expect(actionCard.locator(".policy-override")).toHaveCount(2);
   await expect(status).toContainText("Unsaved changes");
   expect(patchCount).toBe(0);
@@ -223,7 +245,7 @@ test("access: validates policy fields inline, applies the balanced preset and di
   await expect(status).toContainText("All changes saved");
   await expect(def.getByLabel("Token TTL (seconds)")).toHaveValue("120");
   await expect(actionCard.locator(".policy-override")).toHaveCount(0);
-  await expect(agentCard.locator(".policy-override")).toHaveCount(4);
+  await expect(agentCard.locator(".policy-override")).toHaveCount(5);
   await expect(status).not.toHaveClass(/save-bar__status--error/);
   await expect(page.locator(".field__error:not([hidden])")).toHaveCount(0);
 });
@@ -422,12 +444,12 @@ test("access: simulator classifies agents, updates traffic summary and validates
     decision: { action: string; challenge_provider: string; matched_rule_index: number; limits?: { per_minute: number; per_day: number } };
   };
   expect(oaiBody.classification).toEqual({ class: "ai_search", crawler: "oai-searchbot", verified: true, hosting: false, proxy: false });
-  expect(oaiBody.decision).toEqual({ action: "limited", challenge_provider: "", matched_rule_index: 1, limits: { per_minute: 60, per_day: 10000 } });
+  expect(oaiBody.decision).toEqual({ action: "limited", challenge_provider: "", matched_rule_index: 3, limits: { per_minute: 60, per_day: 10000 } });
   await expect(result.locator('[data-sim="class"] dd')).toHaveText("ai_search");
   await expect(result.locator('[data-sim="crawler"] dd')).toHaveText("oai-searchbot");
   await expect(result.locator('[data-sim="verified"] dd')).toHaveText("Yes");
   await expect(result.locator('[data-sim="action"] dd')).toContainText("Limited");
-  await expect(result.locator('[data-sim="rule"] dd')).toHaveText("#1");
+  await expect(result.locator('[data-sim="rule"] dd')).toHaveText("#3");
   await expect(result.locator('[data-sim="provider"] dd')).toHaveText("—");
   await expect(result.locator('[data-sim="limits"] dd')).toHaveText("60/min · 10,000/day");
   await expect(stat("limited")).toHaveText("10");
@@ -542,9 +564,23 @@ test("access: simulate API validates input, enforces CSRF and tracks allowed act
     decision: { action: string; matched_rule_index: number; limits?: { per_minute?: number; per_day?: number } };
   };
   expect(v6Body.classification).toMatchObject({ class: "search_engine", crawler: "googlebot", verified: true });
-  expect(v6Body.decision).toMatchObject({ action: "limited", matched_rule_index: 2, limits: { per_minute: 60, per_day: 10000 } });
+  expect(v6Body.decision).toMatchObject({ action: "limited", matched_rule_index: 4, limits: { per_minute: 60, per_day: 10000 } });
 
   expect(await summary("site_nimbus")).toEqual({ blocked: 4, limited: 10, challenged: 7, allowed: 27 });
+
+  // Agent rule validation mirrors the backend: a match is required and crawler
+  // patterns are limited to 64 letters, digits or _ . -.
+  for (const rule of [
+    { match: {}, action: "block" },
+    { match: { crawler: "x".repeat(65) }, action: "block" },
+    { match: { crawler: "bad name" }, action: "block" },
+  ]) {
+    const res = await page.request.patch("/api/v1/admin/sites/site_harbor", {
+      data: { config: { agent_policy: { rules: [rule] } } },
+      headers: { "X-CSRF-Token": csrf },
+    });
+    expect(res.status(), JSON.stringify(rule)).toBe(422);
+  }
 
   // A site without seeded traffic starts at zero; an allow default increments allowed.
   expect(await summary("site_harbor")).toEqual({ blocked: 0, limited: 0, challenged: 0, allowed: 0 });
@@ -566,4 +602,28 @@ test("access: simulate API validates input, enforces CSRF and tracks allowed act
   expect(chromeBody.classification).toEqual({ class: "", crawler: "", verified: false, hosting: false, proxy: false });
   expect(chromeBody.decision).toEqual({ action: "allow", challenge_provider: "", matched_rule_index: -1 });
   expect(await summary("site_harbor")).toEqual({ blocked: 0, limited: 0, challenged: 0, allowed: 1 });
+
+  // Zero or omitted agent limits use the backend defaults (60/min, 10,000/day).
+  const limitedPatch = await page.request.patch("/api/v1/admin/sites/site_harbor", {
+    data: {
+      config: {
+        agent_policy: {
+          default_action: "challenge",
+          rules: [{ match: { category: "ai_search", verified: true }, action: "limited", limits: { per_minute: 0 } }],
+        },
+      },
+    },
+    headers: { "X-CSRF-Token": csrf },
+  });
+  expect(limitedPatch.ok()).toBeTruthy();
+  const oaiHarbor = await post({
+    site_id: "site_harbor",
+    user_agent: "Mozilla/5.0 (compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot)",
+    ip: "198.51.100.7",
+  });
+  expect(oaiHarbor.status()).toBe(200);
+  const oaiHarborBody = (await oaiHarbor.json()) as {
+    decision: { action: string; matched_rule_index: number; limits?: { per_minute?: number; per_day?: number } };
+  };
+  expect(oaiHarborBody.decision).toEqual({ action: "limited", challenge_provider: "", matched_rule_index: 0, limits: { per_minute: 60, per_day: 10000 } });
 });

@@ -22,6 +22,7 @@ const props = defineProps<{
   locale?: string;
   apiBase?: string;
   preferredType?: string;
+  verificationMode?: "checkbox" | "inline";
   reducedMotion?: boolean;
   scriptSrc?: string;
   className?: string;
@@ -57,6 +58,7 @@ const optionsKey = computed(() =>
     props.locale,
     props.apiBase,
     props.preferredType,
+    props.verificationMode,
     props.reducedMotion,
     resolvedScriptSrc.value,
   ]),
@@ -84,6 +86,7 @@ async function mountWidget() {
   if (props.locale !== undefined) options.locale = props.locale;
   if (props.apiBase !== undefined) options.apiBase = props.apiBase;
   if (props.preferredType !== undefined) options.preferredType = props.preferredType;
+  if (props.verificationMode !== undefined) options.verificationMode = props.verificationMode;
   if (props.reducedMotion !== undefined) options.reducedMotion = props.reducedMotion;
   options.callback = (token: string) => emit("verify", token);
   options.expired = () => emit("expired");

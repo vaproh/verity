@@ -17,6 +17,7 @@ export interface VerityWidgetOptions {
   locale?: string;
   apiBase?: string;
   preferredType?: string;
+  verificationMode?: "checkbox" | "inline";
   reducedMotion?: boolean;
   callback?: (token: string) => void;
   expired?: () => void;

@@ -111,6 +111,7 @@ export interface VerityCaptchaProps {
   locale?: string;
   apiBase?: string;
   preferredType?: string;
+  verificationMode?: "checkbox" | "inline";
   reducedMotion?: boolean;
   scriptSrc?: string;
   className?: string;
@@ -137,6 +138,7 @@ export const VerityCaptcha = React.forwardRef<VerityCaptchaHandle, VerityCaptcha
       locale,
       apiBase,
       preferredType,
+      verificationMode,
       reducedMotion,
       scriptSrc,
       className,
@@ -200,6 +202,7 @@ export const VerityCaptcha = React.forwardRef<VerityCaptchaHandle, VerityCaptcha
       locale,
       apiBase,
       preferredType,
+      verificationMode,
       reducedMotion,
     ]);
 
@@ -222,6 +225,7 @@ export const VerityCaptcha = React.forwardRef<VerityCaptchaHandle, VerityCaptcha
       if (locale !== undefined) options.locale = locale;
       if (apiBase !== undefined) options.apiBase = apiBase;
       if (preferredType !== undefined) options.preferredType = preferredType;
+      if (verificationMode !== undefined) options.verificationMode = verificationMode;
       if (reducedMotion !== undefined) options.reducedMotion = reducedMotion;
       options.callback = (token: string) => {
         callbacksRef.current.onVerify?.(token);

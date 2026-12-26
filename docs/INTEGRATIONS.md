@@ -4,6 +4,7 @@ This guide covers everything between "I have a Verity site key" and "my backend
 accepts only verified requests":
 
 - [How verification works](#how-verification-works)
+- [Agent-hardened defaults (production)](#agent-hardened-defaults-production)
 - [Plain HTML (script tag)](#plain-html-script-tag)
 - [React wrapper](#react-wrapper)
 - [Vue wrapper](#vue-wrapper)
@@ -12,6 +13,7 @@ accepts only verified requests":
 - [REST siteverify for any language](#rest-siteverify-for-any-language)
 - [Action and hostname checks](#action-and-hostname-checks)
 - [Replay and expiry semantics](#replay-and-expiry-semantics)
+- [Integrity-marker HTML injection (Go, Python, Rust)](#integrity-marker-html-injection-go-python-rust)
 - [Testing locally](#testing-locally)
 - [Troubleshooting](#troubleshooting)
 
@@ -26,9 +28,12 @@ formats) lives in [API.md](API.md); this document does not repeat it.
 
 1. Your page renders the widget (`widget.js` + `Verity.render(...)`) with a
    public site key (`pub_...`) and an `action` such as `"signup"`.
-2. The browser solves a challenge (or is passively approved) and your
-   `callback(token)` receives a short-lived token (`vfy_...`). Tokens live 120
-   seconds by default and are issued for one action.
+2. The browser completes the flow and your `callback(token)` receives a
+   short-lived token (`vfy_...`). In production the widget first handles any
+   ticket PoW automatically; a new client identity then clears one strong
+   visual challenge, while a verified returning human normally gets a silent
+   PoW within the cheap-token quota. Tokens live 120 seconds by default and are
+   issued for one action.
 3. Your form sends the token to **your** backend.
 4. Your backend calls `POST {verity-origin}/api/v1/siteverify` with your secret
    key (`vsk_...`), the token and optionally the client IP.
@@ -37,6 +42,89 @@ formats) lives in [API.md](API.md); this document does not repeat it.
 
 Never put a secret key (`vsk_...`) in browser code. Never treat a token as
 verified until your backend has redeemed it.
+
+## Agent-hardened defaults (production)
+
+`env: production` enables a per-site hardened profile on every site, including
+existing sites after upgrade. For most integrations the widget handles the
+whole browser side; you only need to verify the token on your backend.
+
+**Handled automatically by the widget (v2):**
+
+- **Tickets and client identity.** When the server answers `ticket_required`,
+  the widget solves the single-use ticket PoW (Web Worker) and retries with
+  `ticket` / `ticket_nonce`. It stores the signed client id (`vcid_...`,
+  returned as `client_id`) in `localStorage` under a per-install storage tag
+  and sends it on later requests and `verify` (`client_id`). No integration
+  change is needed. Keep using a current `widget.js`; legacy widgets are
+  treated as untrusted and must complete the first-visit tier.
+- **Browser evidence.** The widget sends the `browser` report and
+  `fingerprint` vector that the hardened gate expects. A bare HTTP call to
+  `/api/v1/challenges` without that shape returns `403 browser_required` —
+  this is a schema/friction check, not a proof of humanity.
+- **First-visit tier and quota.** A new signed client pays a ticket PoW and
+  then clears a strong challenge (`assurance: 3`; on `mixed` image sites an
+  unlabeled odd-one-out). The server tracks client state per site (unknown →
+  `new` → `verified`); only a challenge bound to that client id promotes it.
+  Verified returning humans follow the site's `action_policy` (default
+  `min_assurance: pow`, silent PoW) within a cheap-token quota of 3/min and
+  10/hour per client; beyond it they must clear another strong challenge.
+- **Challenge presentation.** The default `verification_mode: "checkbox"`
+  shows an "I'm not a bot" checkbox and opens every real challenge in a popup
+  (a passive approval completes inline). Set `widget.verification_mode:
+  "inline"` or pass the `verificationMode` render option/wrapper prop for the
+  auto-start inline panel.
+- **Per-install alias and CSP.** The public API is also served under
+  `/v/<alias>/...`. Load `https://<verity>/v/<alias>/widget.js` (or omit
+  `apiBase` when the script came from there) and the widget derives the alias
+  API base itself. Your CSP only needs to allow the same Verity origin in
+  `script-src` and `connect-src` (plus `blob:` workers for PoW/tickets).
+
+**What your backend should do:**
+
+- **Enforce an assurance floor for sensitive routes.** Production first-visit
+  or strong challenges issue `assurance: 3`; interactive challenges issue `2`;
+  proof-of-work and agent-policy tokens issue `1`; passive is `0` (production
+  defaults turn passive approval off). Set `require_assurance` per route:
+  ```go
+  // Go: strong (3) for password reset / payment, interactive (2) for writes.
+  mux.Handle("/checkout", verity.Middleware(cfg, checkoutHandler, verity.WithRequireAssurance(3)))
+  ```
+  ```python
+  # Python
+  app = VerityWSGIMiddleware(app, secret, server_url=url, action="checkout", require_assurance=2)
+  ```
+  ```rust
+  // Rust (axum feature; actix-web is equivalent)
+  .layer(VerityLayer::new(client).require_assurance(2))
+  ```
+  Match this with the site's `action_policy` (`min_assurance: "interactive"` or
+  `"strong"` for that action) so the challenge the browser receives can meet
+  the route's floor. Raising the floor in one place only will reject honest
+  users; see [API.md](API.md#agent-hardened-protocol) and the dashboard **Access** page.
+- **Reject `limited` tokens unless the action is safe for verified crawlers.**
+  `siteverify` returns `access: "full"` or `"limited"` for agent-policy tokens
+  and omits it for human tokens. SDK middlewares reject `"limited"` by default
+  (`403 limited_access`) and every unknown `access` value; opt in only on
+  read-only or low-risk routes with `WithAllowLimited(true)` /
+  `allow_limited=True` / `.allow_limited(true)`. Keep `block` decisions as
+  rejections; `challenge` decisions never issue a policy token.
+- **Pass the client IP for IP-bound actions.** If an action policy uses
+  `bind_remoteip: "exact"` or `"subnet"`, `siteverify` requires the same
+  `remoteip` that created the token; missing it returns `missing-input-remoteip`
+  and mismatch returns `ip-mismatch`. Pass the end-user IP through your proxy
+  (see [Reverse proxy note](#reverse-proxy-note)) or through the SDK's
+  `RemoteIP`/`remote_ip`/`remote_addr` callback.
+- **Do not mint tokens from a script.** The challenge endpoints are a browser
+  protocol: tickets, `browser`/`fingerprint` fields, single-use challenges and
+  budgets exist to make scripted token minting expensive. Server-to-server
+  checks use `siteverify` (and the SDKs) only.
+
+Agent policy, traffic modes, canaries and the honest cost ceiling are described
+in [SECURITY.md](SECURITY.md), [API.md](API.md#agent-hardened-protocol) and
+[ATTACK_LAB.md](ATTACK_LAB.md). A real browser driven by a vision-capable agent
+can still solve one visual challenge in roughly 70–120 s; use backend assurance
+floors, account auth and passkeys for high-value actions.
 
 ## Plain HTML (script tag)
 
@@ -73,8 +161,14 @@ verified until your backend has redeemed it.
   `Verity.getResponse(target)`.
 - All render options (`sitekey`, `action`, `theme`, `size`, `colors`, `radius`,
   `font`, `logo`, `background`, `branding`, `locale`, `apiBase`,
-  `preferredType`, `reducedMotion`, `callback`, `expired`, `error`) are listed in
-  [API.md](API.md#widget-javascript-api).
+  `preferredType`, `verificationMode`, `reducedMotion`, `callback`, `expired`,
+  `error`) are listed in [API.md](API.md#widget-javascript-api).
+- `verificationMode: "checkbox" | "inline"` overrides the site's
+  `widget.verification_mode` for this embed. Leave `apiBase` unset when
+  loading `/v/<alias>/widget.js`; the widget derives the alias API base from
+  the script URL. For a white-label deployment set `branding: false` and a
+  `logo` of your own. Tickets, client identity and image tile URLs are handled
+  by the widget automatically.
 
 A complete static example is in [`examples/html/`](https://github.com/vaproh/verity/tree/main/examples/html).
 
@@ -142,6 +236,7 @@ export default function SignupForm() {
 | `locale` | `string` | `"auto"` | `auto \| en \| hi \| es \| fr \| de \| pt` |
 | `apiBase` | `string` | widget default | Verity server origin |
 | `preferredType` | `string` | — | e.g. `"audio"` |
+| `verificationMode` | `"checkbox" \| "inline"` | site config (`"checkbox"`) | Override the site's `widget.verification_mode` for this embed |
 | `reducedMotion` | `boolean` | — | Reduce animations |
 | `scriptSrc` | `string` | `` `${(apiBase \|\| "https://captcha.example.com").replace(/\/+$/, "")}/widget.js` `` | Widget script URL |
 | `className` | `string` | — | Class on the container `<div>` |
@@ -215,8 +310,9 @@ Same names as the React props (without `style`, which falls through to the root
 
 `sitekey` (required), `action`, `theme`, `size`, `colors`, `radius`, `font`,
 `logo`, `background`, `branding`, `locale`, `apiBase`, `preferredType`,
-`reducedMotion`, `scriptSrc`, `className`. In templates use kebab-case
-(`api-base`, `script-src`, `preferred-type`, `reduced-motion`).
+`verificationMode`, `reducedMotion`, `scriptSrc`, `className`. In templates use
+kebab-case (`api-base`, `script-src`, `preferred-type`, `verification-mode`,
+`reduced-motion`).
 
 ### Events
 
@@ -279,7 +375,8 @@ which is expected). No runtime dependency besides `svelte`.
 
 `sitekey` (required), `action`, `theme`, `size`, `colors`, `radius`, `font`,
 `logo`, `background`, `branding`, `locale`, `apiBase`, `preferredType`,
-`reducedMotion`, `scriptSrc`, `class` (container class), plus callbacks:
+`verificationMode` (`"checkbox"` or `"inline"`), `reducedMotion`, `scriptSrc`,
+`class` (container class), plus callbacks:
 
 - `onVerify(token: string)`
 - `onExpired()`
@@ -448,6 +545,11 @@ cfg := verity.Config{
     ServerURL: "https://captcha.example.com",
 }
 mux.Handle("/signup", verity.Middleware(cfg, http.HandlerFunc(signupHandler)))
+
+// Sensitive routes can demand a higher assurance level (0 passive, 1 pow/policy,
+// 2 interactive, 3 strong). Limited agent tokens are still rejected by default.
+mux.Handle("/checkout", verity.Middleware(cfg, http.HandlerFunc(checkoutHandler),
+    verity.WithRequireAssurance(3)))
 ```
 
 `Middleware(cfg, next)`:
@@ -577,6 +679,8 @@ app = VerityWSGIMiddleware(
     os.environ["VERITY_SECRET_KEY"],
     server_url=os.environ["VERITY_SERVER_URL"],
     action="signup",
+    require_assurance=2,   # 2 interactive, 3 strong; None = off
+    allow_limited=False,   # reject limited agent tokens (default)
 )
 ```
 
@@ -592,10 +696,10 @@ let client = Client::builder()
     .build()?;
 let app = axum::Router::new()
     .route("/signup", axum::routing::post(handler))
-    .layer(VerityLayer::new(client));
+    .layer(VerityLayer::new(client).require_assurance(2));
 ```
 
-Both SDKs are tested in CI (`sdk · python` and `sdk · rust` jobs), including the framework integrations. Full prop/API references live in each SDK's README.
+Both SDKs are tested in CI (`sdk · python` and `sdk · rust` jobs), including the framework integrations. They enforce action/hostname checks, `assurance` floors (`require_assurance`) and reject `limited` or unknown `access` values unless `allow_limited` is enabled, and both ship HTML integrity-marker middleware (see below). Full prop/API references live in each SDK's README.
 
 ## REST siteverify for any language
 
@@ -645,11 +749,14 @@ curl -sS -X POST https://captcha.example.com/api/v1/siteverify \
 ### Node.js (fetch, Node 18+)
 
 ```js
-async function siteverify({ baseUrl, secret, token, remoteip, expectedAction, expectedHostname }) {
+async function siteverify({ baseUrl, secret, token, remoteip, expectedAction, expectedHostname, expectedAssurance = 0 }) {
   const res = await fetch(`${baseUrl}/api/v1/siteverify`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ secret, response: token, remoteip }),
+    body: JSON.stringify({
+      secret, response: token, remoteip,
+      ...(expectedAction ? { action: expectedAction } : {}),
+    }),
   });
   const data = await res.json().catch(() => ({}));
   if (res.status === 429 || data?.error?.code === "rate_limited") {
@@ -664,6 +771,9 @@ async function siteverify({ baseUrl, secret, token, remoteip, expectedAction, ex
       raw === "missing-input-response" ? "missing_token" :
       raw === "invalid-input-response" ? "invalid_token" :
       raw === "timeout-or-duplicate" ? "token_expired_or_used" :
+      raw === "action-mismatch" ? "action_mismatch" :
+      raw === "ip-mismatch" ? "ip_mismatch" :
+      raw === "missing-input-remoteip" ? "missing_remoteip" :
       raw === "missing-input-secret" || raw === "invalid-input-secret" ? "invalid_secret" :
       "verification_failed";
     return { ok: false, status: code === "invalid_secret" ? 502 : 403, code, raw, data };
@@ -673,6 +783,14 @@ async function siteverify({ baseUrl, secret, token, remoteip, expectedAction, ex
   }
   if (expectedHostname && data.hostname !== expectedHostname) {
     return { ok: false, status: 403, code: "hostname_mismatch", data };
+  }
+  // Agent-policy tokens: reject limited (and any unknown) access by default.
+  const access = data.access ?? "";
+  if (access !== "" && access !== "full") {
+    return { ok: false, status: 403, code: access === "limited" ? "limited_access" : "verification_failed", data };
+  }
+  if ((data.assurance ?? 0) < expectedAssurance) {
+    return { ok: false, status: 403, code: "insufficient_assurance", data };
   }
   return { ok: true, data };
 }
@@ -686,10 +804,12 @@ import requests
 BASE_URL = "https://captcha.example.com"
 SECRET = "vsk_your_secret"
 
-def siteverify(token: str, remoteip: str | None = None, expected_action: str = "signup", expected_hostname: str | None = "app.example.com"):
+def siteverify(token: str, remoteip: str | None = None, expected_action: str = "signup", expected_hostname: str | None = "app.example.com", expected_assurance: int = 0):
     payload = {"secret": SECRET, "response": token}
     if remoteip:
         payload["remoteip"] = remoteip
+    if expected_action:
+        payload["action"] = expected_action
     try:
         r = requests.post(f"{BASE_URL}/api/v1/siteverify", json=payload, headers={"Accept": "application/json"}, timeout=5)
     except requests.RequestException as exc:
@@ -708,6 +828,9 @@ def siteverify(token: str, remoteip: str | None = None, expected_action: str = "
             "missing-input-response": "missing_token",
             "invalid-input-response": "invalid_token",
             "timeout-or-duplicate": "token_expired_or_used",
+            "action-mismatch": "action_mismatch",
+            "ip-mismatch": "ip_mismatch",
+            "missing-input-remoteip": "missing_remoteip",
             "missing-input-secret": "invalid_secret",
             "invalid-input-secret": "invalid_secret",
         }.get(raw, "verification_failed")
@@ -716,6 +839,11 @@ def siteverify(token: str, remoteip: str | None = None, expected_action: str = "
         return False, "action_mismatch", data.get("action", "")
     if expected_hostname and data.get("hostname") != expected_hostname:
         return False, "hostname_mismatch", data.get("hostname", "")
+    access = data.get("access", "")
+    if access not in ("", "full"):
+        return False, "limited_access" if access == "limited" else "verification_failed", access
+    if (data.get("assurance") or 0) < expected_assurance:
+        return False, "insufficient_assurance", data.get("assurance")
     return True, "ok", data
 ```
 
@@ -731,11 +859,18 @@ def siteverify(token: str, remoteip: str | None = None, expected_action: str = "
   above). Set the configured action to empty only when one endpoint
   legitimately accepts tokens for any action.
 - **Assurance and access**: `assurance` is 0 passive, 1 pow, 2 interactive,
-  3 strong (agent_policy tokens are 1). `access` is omitted for human tokens,
-  `"full"` for policy-allowed agent tokens and `"limited"` for limited agent
-  tokens. The middlewares reject limited tokens with 403 `limited_access` by
-  default (opt in with `allow_limited`) and can require a minimum assurance
-  (`require_assurance`) with 403 `insufficient_assurance`.
+  3 strong (strong-order challenges and strong first-visit/quota-step-up;
+  agent_policy tokens are 1). `access` is omitted for human tokens, `"full"`
+  for policy-allowed agent tokens and `"limited"` for limited agent tokens.
+  The middlewares reject `"limited"` (and any unknown `access` value) with 403
+  `limited_access` by default; opt in only for safe routes with
+  `WithAllowLimited(true)` / `allow_limited=True` / `.allow_limited(true)`.
+  Require a minimum assurance with `WithRequireAssurance(level)` (Go),
+  `require_assurance=level` (Python) or `.require_assurance(level)` (Rust);
+  below-floor tokens return 403 `insufficient_assurance`. Match the floor with
+  the site's `action_policy` (`min_assurance`) so the browser is offered a
+  challenge that can reach it. Direct REST code should check `data.assurance`
+  and `data.access` itself (as in the Node and Python examples above).
 - **Hostname**: `resp.hostname` is the page hostname the token was issued for
   (derived from the `Origin` header or the widget's reported hostname). Compare
   it to your expected hostname(s) if your backend is reachable from several
@@ -817,7 +952,7 @@ Content-Security-Policy:
 | `style-src 'unsafe-inline'` | The widget injects its own stylesheet and inline CSS variables inside the Shadow DOM; the appearance settings (colors, radius, background) are inline styles. Without it the widget renders unstyled or invisible. |
 | `img-src ... data: <verity origin>` | Text challenges use `data:image/png`; image tiles and uploaded logos load from the Verity origin (or the logo host you configure). |
 | `media-src data: <verity origin>` | Audio challenges play a `data:audio/wav` sample. |
-| `worker-src blob: 'self'` | The proof-of-work challenge runs a Blob Web Worker. If workers are blocked the widget falls back to another challenge, but allowing `blob:` lets PoW stay silent. |
+| `worker-src blob: 'self'` | Proof-of-work and pre-challenge ticket PoW run Blob Web Workers. If workers are blocked the widget still works but cannot keep PoW/tickets silent; allowing `blob:` keeps the hardened flow fast. |
 
 If your policy cannot allow `'unsafe-inline'` styles, list the widget host container in a `style-src-attr`/`style-src-elem` exception rather than dropping the directive globally; the widget has no nonce support in V1.
 
@@ -838,6 +973,12 @@ If your policy cannot allow `'unsafe-inline'` styles, list the widget host conta
 | `502` with a code like `invalid_request` | Unexpected non-2xx response with Verity's error envelope | Inspect `Error.StatusCode`/`Message`; usually a misconfigured URL or proxy |
 | Widget never appears; `onError` gets `script_load_failed` | Wrong `apiBase`/`scriptSrc`, server down, or CSP blocks the script | Check the browser network tab; allow the Verity origin in `script-src` and `connect-src` (see the CSP note below) |
 | Widget `error` with `origin_not_allowed` | Page origin not in the site's `origins` | Add the exact scheme+host+port to the site's `origins` config |
+| Widget network shows `ticket_required` | New/untrusted client must solve the pre-challenge ticket PoW; this is normal in production | Use a current widget (it solves the ticket automatically); custom browser clients must implement the ticket step from [API.md](API.md#agent-hardened-protocol) |
+| `403 browser_required` | A script or old widget called `/api/v1/challenges` without the `browser` report and `fingerprint` shape | Use the current widget for browser flows; do not call challenge endpoints from bare HTTP scripts |
+| `403 agent_blocked` / `429 agent_quota_exceeded` / `429 traffic_blocked` | Crawler/agent policy blocked the UA, its quota was exceeded, or traffic mode is `block_new` | Review **Access** agent rules, quotas and traffic mode; legitimate verified crawlers get limited tokens under the balanced preset |
+| `403 limited_access` from the middleware | A verified crawler's `access: "limited"` token reached a route that requires full tokens | Keep limited tokens on safe actions, or opt in explicitly with `allow_limited` on that route |
+| `403 insufficient_assurance` | Token assurance (e.g. `1` PoW) is below the middleware's `require_assurance` (e.g. `2`/`3`) | Raise the site/action `action_policy.min_assurance` to match the route floor, or lower the route floor if PoW is acceptable |
+| `ip-mismatch` / `missing_remoteip` on siteverify | Action policy binds tokens to `remoteip`, but the backend sent a different IP or omitted it | Send the end-user IP as `remoteip` via your trusted proxy or the SDK's `RemoteIP`/`remote_ip` callback |
 | Widget network/CORS errors in dev | Page and Verity on different localhost ports without an allowed origin | Add the dev origin to `origins` (or leave `origins` empty for testing) |
 | React/Vue/Svelte example fails to resolve `react`/`vue`/`svelte` from `../../integrations/...` | Bare imports in files outside the project root resolve from their own directory | Copy the wrapper into your source tree, or replicate the example's `resolveWrapperDeps` Vite plugin |
 | Svelte build prints `legacy_mode_deprecated` warnings | Wrapper uses classic syntax for Svelte 3/4/5 compatibility | Expected; the build succeeds |
@@ -845,7 +986,7 @@ If your policy cannot allow `'unsafe-inline'` styles, list the widget host conta
 | `remoteip` logged as a proxy address (e.g. `172.17.0.1`) | Request arrived through a reverse proxy | Set `Config.RemoteIP` to read the client IP header your proxy sets |
 | Tokens verify in curl but fail from the browser flow | Token already expired (slow manual test) or already redeemed once | Complete the flow promptly; tokens are single-use and short-lived |
 
-## Go integrity-marker injection
+## Integrity-marker HTML injection (Go, Python, Rust)
 
 The Go SDK includes an optional HTML middleware that injects randomized
 integrity markers (hidden fields inside each form and a decoy link) plus an

@@ -21,6 +21,7 @@
   export let locale: string | undefined = undefined;
   export let apiBase: string | undefined = undefined;
   export let preferredType: string | undefined = undefined;
+  export let verificationMode: "checkbox" | "inline" | undefined = undefined;
   export let reducedMotion: boolean | undefined = undefined;
   export let scriptSrc: string | undefined = undefined;
   export let onVerify: ((token: string) => void) | undefined = undefined;
@@ -52,6 +53,7 @@
     locale,
     apiBase,
     preferredType,
+    verificationMode,
     reducedMotion,
     resolvedScriptSrc,
   ]);
@@ -77,6 +79,7 @@
     if (locale !== undefined) options.locale = locale;
     if (apiBase !== undefined) options.apiBase = apiBase;
     if (preferredType !== undefined) options.preferredType = preferredType;
+    if (verificationMode !== undefined) options.verificationMode = verificationMode;
     if (reducedMotion !== undefined) options.reducedMotion = reducedMotion;
     options.callback = (token: string) => onVerify?.(token);
     options.expired = () => onExpired?.();

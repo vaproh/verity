@@ -108,6 +108,6 @@ export function brandMark(size = 30): SVGSVGElement {
   el.setAttribute("focusable", "false");
   el.setAttribute("class", "brand-mark");
   el.innerHTML =
-    '<rect width="32" height="32" rx="9" fill="#4f46e5"/><path d="M8.5 9.5 15.5 22 24.5 6.5" fill="none" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>';
+    '<rect class="brand-mark__tile" width="32" height="32" rx="9"/><path d="M8.5 9.5 15.5 22 24.5 6.5" fill="none" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>';
   return el;
 }

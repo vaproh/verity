@@ -49,9 +49,11 @@ test("analytics: stat cards, chart, legend toggles and the accessible data table
   await expect(page.locator(".ts-envelope")).toHaveCount(0);
   await legend.locator(".legend-toggle", { hasText: "Requests" }).click();
   await expect(page.locator(".ts-envelope")).toHaveCount(24);
+  await expect(page.locator(".ts-seg").first()).toHaveAttribute("fill", "var(--chart-verified)");
   await legend.locator(".legend-toggle", { hasText: "Verified" }).click();
-  await expect(page.locator(".ts-seg").first()).not.toHaveAttribute("fill", "#15803d");
+  await expect(page.locator(".ts-seg").first()).not.toHaveAttribute("fill", "var(--chart-verified)");
   await legend.locator(".legend-toggle", { hasText: "Verified" }).click();
+  await expect(page.locator(".ts-seg").first()).toHaveAttribute("fill", "var(--chart-verified)");
 
   // Tooltip on hover.
   const box = await chart.boundingBox();

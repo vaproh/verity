@@ -67,10 +67,10 @@ interface RiskState {
 }
 
 const THRESHOLD_META: { key: ThresholdKey; label: string; sub: string; color: string; action: string }[] = [
-  { key: "passive_approve", label: "Passive approval below", sub: "Token issued, no interaction", color: "#15803d", action: "Passive approval · token without interaction" },
-  { key: "monitor", label: "Monitor below", sub: "Silent proof of work", color: "#0f766e", action: "Monitor · silent proof of work" },
-  { key: "challenge", label: "Challenge below", sub: "Interactive challenge", color: "#4f46e5", action: "Challenge · interactive challenge" },
-  { key: "strong", label: "Strong below", sub: "Stronger challenge", color: "#b45309", action: "Strong · stronger challenge" },
+  { key: "passive_approve", label: "Passive approval below", sub: "Token issued, no interaction", color: "var(--band-passive)", action: "Passive approval · token without interaction" },
+  { key: "monitor", label: "Monitor below", sub: "Silent proof of work", color: "var(--band-monitor)", action: "Monitor · silent proof of work" },
+  { key: "challenge", label: "Challenge below", sub: "Interactive challenge", color: "var(--band-challenge)", action: "Challenge · interactive challenge" },
+  { key: "strong", label: "Strong below", sub: "Stronger challenge", color: "var(--band-strong)", action: "Strong · stronger challenge" },
 ];
 const BAND_LABELS = ["Passive", "Monitor", "Challenge", "Strong", "Block"];
 const BAND_ACTIONS = ["Passive approval", "Silent proof of work", "Interactive challenge", "Strong challenge", "Blocked (429)"];
@@ -255,7 +255,7 @@ export function mount(ctx: PageCtx): void {
         {},
         h(
           "div",
-          { class: "risk-meter-wrap", style: { "--band-0": "#15803d", "--band-1": "#0f766e", "--band-2": "#4f46e5", "--band-3": "#b45309", "--band-4": "#c53d24" } as Record<string, string> },
+          { class: "risk-meter-wrap", style: { "--band-0": "var(--band-passive)", "--band-1": "var(--band-monitor)", "--band-2": "var(--band-challenge)", "--band-3": "var(--band-strong)", "--band-4": "var(--band-block)" } as Record<string, string> },
           meter,
           legend,
         ),

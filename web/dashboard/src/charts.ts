@@ -13,11 +13,11 @@ export type SeriesKey = (typeof SERIES_KEYS)[number];
 export type SeriesToggleKey = "requests" | SeriesKey;
 
 export const SERIES_META: Record<SeriesToggleKey, { label: string; color: string }> = {
-  requests: { label: "Requests", color: "#141416" },
-  verified: { label: "Verified", color: "#15803d" },
-  failed: { label: "Failed", color: "#b45309" },
-  blocked: { label: "Blocked", color: "#c53d24" },
-  rate_limited: { label: "Rate limited", color: "#8b8a93" },
+  requests: { label: "Requests", color: "var(--chart-requests)" },
+  verified: { label: "Verified", color: "var(--chart-verified)" },
+  failed: { label: "Failed", color: "var(--chart-failed)" },
+  blocked: { label: "Blocked", color: "var(--chart-blocked)" },
+  rate_limited: { label: "Rate limited", color: "var(--chart-rate-limited)" },
 };
 
 export type VisibleSeries = Record<SeriesToggleKey, boolean>;
@@ -363,16 +363,16 @@ export function createTimeSeriesChart(mount: HTMLElement, opts: { height?: numbe
       const sw = Math.max(1, bar.w - inset * 2);
       for (const seg of bar.segments) {
         if (seg.h < 0.4) continue;
-        svg.append(
-          svgEl("rect", {
-            class: "ts-seg",
-            x: bar.x + inset,
-            y: seg.y,
-            width: sw,
-            height: Math.max(0.8, seg.h),
-            fill: seg.color,
-          }),
-        );
+        const rect = svgEl("rect", {
+          class: "ts-seg",
+          x: bar.x + inset,
+          y: seg.y,
+          width: sw,
+          height: Math.max(0.8, seg.h),
+          fill: seg.color,
+        });
+        rect.style.fill = seg.color;
+        svg.append(rect);
       }
     }
 

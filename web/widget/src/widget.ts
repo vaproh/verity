@@ -1286,7 +1286,9 @@ class Widget implements VerityInstance {
       '<div class="v-foot"' +
       (footHidden ? " hidden" : "") +
       ">" +
-      (r.branding ? '<span class="v-branding">' + esc(this.t("protectedBy")) + "</span>" : "") +
+      (r.branding
+        ? '<a class="v-branding" href="https://github.com/vaproh/verity" target="_blank" rel="noopener noreferrer" title="' + esc(this.t("brandingTitle")) + '">' + esc(this.t("protectedBy")) + "</a>"
+        : "") +
       '<span class="v-meta">' +
       meta +
       "</span></div>";

@@ -224,7 +224,10 @@ test("i18n: explicit locale hi, auto navigator prefix, fallback en, config local
     assert.equal(root.querySelector("[data-act=refresh]").getAttribute("aria-label"), "चुनौती रीफ़्रेश करें");
     assert.equal(root.querySelector("[data-act=audio]").getAttribute("aria-label"), "ऑडियो चुनौती");
     assert.equal(root.querySelector(".v-tile").getAttribute("aria-label"), "विकल्प 1");
-    assert.equal(root.querySelector(".v-branding").textContent, "Verity द्वारा सुरक्षित");
+    const hiBranding = root.querySelector(".v-branding");
+    assert.equal(hiBranding.tagName, "A");
+    assert.equal(hiBranding.textContent, "Verity द्वारा सुरक्षित");
+    assert.equal(hiBranding.getAttribute("href"), "https://github.com/vaproh/verity");
     assert.equal(root.getAttribute("aria-label"), "Verity सत्यापन");
     // wrong answer strings
     root.querySelector(".v-tile").click();
@@ -297,7 +300,13 @@ test("branding, logo validation and error hiding, background option", async () =
     assert.equal(logo.getAttribute("alt"), "Verity");
     assert.equal(root.querySelector(".v-mark"), null);
     assert.equal(root.querySelector(".v-wordmark"), null);
-    assert.equal(root.querySelector(".v-branding").textContent, "Protected by Verity");
+    const branding = root.querySelector(".v-branding");
+    assert.equal(branding.tagName, "A");
+    assert.equal(branding.textContent, "Protected by Verity");
+    assert.equal(branding.getAttribute("href"), "https://github.com/vaproh/verity");
+    assert.equal(branding.getAttribute("target"), "_blank");
+    assert.equal(branding.getAttribute("rel"), "noopener noreferrer");
+    assert.equal(branding.getAttribute("title"), "Verity on GitHub (opens in a new tab)");
     logo.dispatchEvent(new env.window.Event("error"));
     assert.equal(logo.style.display, "none");
 

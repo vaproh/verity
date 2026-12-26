@@ -41,6 +41,7 @@ web/dashboard/
 │   ├── main.ts                boot, auth gate, hash router, sidebar/top bar shell, mobile drawer
 │   ├── api.ts                 typed fetch client (/api/v1/admin), CSRF header, 401/429 handling
 │   ├── store.ts               admin + sites + selected site (localStorage: selection only)
+│   ├── theme.ts               System/Light/Dark mode + accent scheme state, storage, controls
 │   ├── data.ts                shared types, defaults, tolerant response normalizers
 │   ├── format.ts              pure formatters, parsers and validators
 │   ├── charts.ts              pure chart geometry + SVG time-series renderer/tooltip
@@ -55,7 +56,7 @@ web/dashboard/
 ├── test/
 │   ├── unit.test.mjs          formatters, validators, chart geometry, snippets, routes, normalizers
 │   └── e2e/*.spec.ts          Playwright: auth, overview, sites, keys, configure, assets, analytics,
-│                              security, axe accessibility scans
+│                              security, theme modes/schemes, axe accessibility scans (light + dark)
 └── dist/                      committed build output (app.js, app.css, index.html, fonts/)
 ```
 
@@ -65,16 +66,39 @@ web/dashboard/
 (ES module, minified), `app.css` (minified; fonts emitted to `dist/fonts/` with their
 OFL license texts). `index.html` references `./app.css` and `./app.js` relatively so it
 works under `/admin/` without a `<base>` tag. The build prints per-file sizes and warns
-above the 900 KB budget (currently ≈ 783 KB, dominated by the Inter variable font).
+above the 900 KB budget (currently ≈ 800 KB, dominated by the Inter variable font).
 
 ## Design — "Verity verification console"
 
 A calm, editorial security instrument rather than a template dashboard:
 
 - **Palette:** warm paper canvas `#f6f5f1`, card `#fcfbf8`, ink `#141416`, hairline rules
-  `#e3e1da`; one confident ultramarine accent `#4f46e5` (widget-compatible), vermilion
-  `#c53d24` for destructive/blocked, emerald `#15803d` for success, amber `#b45309` for
-  warnings, teal `#0f766e` for the monitor band.
+  `#e3e1da`; one confident accent (ultramarine `#4f46e5` by default, widget-compatible),
+  vermilion `#c53d24` for destructive/blocked, emerald `#15803d` for success, amber
+  `#b45309` for warnings, teal `#0f766e` for the monitor band. Every colour is a CSS
+  custom property (`--paper`, `--ink-3`, `--accent-fill`, `--chart-*`, `--band-*`, `--code-*`,
+  `--shadow-*`), with dark mode overrides for the same semantic tokens.
+- **Themes & color schemes:** System / Light / Dark plus four accent schemes —
+  Ultramarine (`indigo`, default), Emerald (`emerald`), Rose (`rose`), Slate (`slate`).
+  Controls live in the sidebar footer and on the login screen (theme mode segmented
+  control + accent swatches). `theme.ts` persists the choices in `localStorage` under
+  `verity.theme` (`system|light|dark`, default `system`) and `verity.accent`
+  (`indigo|emerald|rose|slate`, default `indigo`) and sets `data-theme` (resolved
+  `light|dark`), `data-theme-mode` and `data-accent` on `<html>` as soon as `main.ts`
+  loads (`initTheme()`), before boot. `system` follows `prefers-color-scheme` live via
+  `matchMedia`; CSS also has a pre-init `@media (prefers-color-scheme: dark)` fallback for
+  `html:not([data-theme])` so there is no light flash before the module runs, and sets
+  `color-scheme` alongside the meta tag. Risk-band and severity/success/warning colours stay
+  semantically stable across schemes (bands use `--band-*` tokens, chart series use
+  `--chart-*` tokens); accents drive `--accent`, `--accent-fill`, `--accent-ink`,
+  `--accent-wash`, `--accent-line`, `--accent-border`, `--accent-ring`, `--accent-bright`
+  and `--accent-glow`.
+  **Adding a scheme:** add the id and label to `ACCENT_SCHEMES` in
+  `web/dashboard/src/theme.ts`, add a light block `html[data-accent="<id>"] { … }` and a
+  dark block `html[data-theme="dark"][data-accent="<id>"] { … }` defining the accent tokens
+  in `web/dashboard/src/styles.css`, add a
+  `.theme-swatch[data-accent-option="<id>"] .theme-swatch__dot` swatch colour, and extend the
+  scheme assertions in `test/e2e/theme.spec.ts`.
 - **Type:** Inter variable for UI; JetBrains Mono for overline labels (11px, uppercase,
   letter-spaced), identifiers, code and tabular numerals. Bundled locally, with solid
   system fallbacks in the stack and `font-display: swap`.
@@ -171,8 +195,11 @@ Plain Node `http`, no dependencies, in-memory state, resets on restart:
   normalizers (flat and wrapped shapes, missing fields).
 - **E2E** (`test/e2e/*.spec.ts`): auth (wrong/correct password, intended route, logout,
   expired session, boot 401, mobile drawer), overview, sites, keys, challenges,
-  appearance, intelligence, assets, analytics, security and axe scans (login, every page,
-  dialogs, expanded decision, open mobile drawer). Each test resets the mock first.
+  appearance, intelligence, assets, analytics, security, theme modes/schemes
+  (`theme.spec.ts`: dark mode persistence across reload, live System `prefers-color-scheme`,
+  accent token/persistence in light and dark) and axe scans in light and dark modes (login,
+  every page, dialogs, expanded decision, open mobile drawer, including a non-default
+  scheme). Each test resets the mock first.
 
 ## Mock server vs. real backend
 
@@ -245,7 +272,7 @@ alternatives (raw arrays, `{sites: […]}` / `{keys: […]}` / `{decisions: […
   fails; the mock serves generated SVG illustrations for built-ins.
 - Analytics chart tooltips are pointer/keyboard driven; touch users get the expandable
   data table as the complete alternative.
-- No dark console theme (light theme is primary); the widget's own dark theme is previewed
-  via the canvas switch.
+- Console theme and accent are stored per browser profile (`localStorage`), not synced
+  across devices; the widget's own dark theme is previewed via the canvas switch.
 - Very large asset libraries paginate 60 at a time; client-side "Custom"/pack filters only
   apply to pages already loaded.

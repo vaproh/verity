@@ -2,6 +2,7 @@
 
 import { ApiError, api, errorMessage } from "../api";
 import { brandMark, icon } from "../icons";
+import { themeControls } from "../theme";
 import { callout, field, h, input, setBusy, setFieldError } from "../ui";
 
 export interface LoginOptions {
@@ -18,11 +19,11 @@ const FEATURES: { icon: "shield" | "zap" | "lock"; title: string; text: string }
 
 function brandPanel(): HTMLElement {
   const segments: [number, string][] = [
-    [20, "#15803d"],
-    [20, "#0f766e"],
-    [30, "#4f46e5"],
-    [20, "#b45309"],
-    [10, "#c53d24"],
+    [20, "var(--band-passive)"],
+    [20, "var(--band-monitor)"],
+    [30, "var(--band-challenge)"],
+    [20, "var(--band-strong)"],
+    [10, "var(--band-block)"],
   ];
   return h(
     "section",
@@ -36,7 +37,7 @@ function brandPanel(): HTMLElement {
     h(
       "div",
       { class: "login__brand-main" },
-      h("div", { class: "overline", style: { color: "#a7a2ff" }, text: "Verification, measured" }),
+      h("div", { class: "overline", style: { color: "var(--accent-bright)" }, text: "Verification, measured" }),
       h("p", { class: "login__headline" }, "Verification, ", h("em", { text: "without the surveillance." })),
       h(
         "p",
@@ -158,6 +159,7 @@ export function renderLogin(container: HTMLElement, opts: LoginOptions): void {
       "div",
       { class: "login__form" },
       h("div", { class: "login__mobile-brand" }, brandMark(28), h("span", { text: "Verity" })),
+      h("div", { class: "login__theme" }, themeControls()),
       h(
         "div",
         { class: "login__form-head" },

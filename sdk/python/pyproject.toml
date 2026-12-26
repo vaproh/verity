@@ -1,0 +1,51 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "verity-captcha"
+version = "0.1.0"
+description = "Server-side token verification client and framework integrations for Verity CAPTCHA"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Verity" }]
+keywords = ["captcha", "verity", "verification", "siteverify"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+    "Typing :: Typed",
+]
+dependencies = []
+
+[project.optional-dependencies]
+flask = ["Flask>=2.2"]
+django = ["Django>=4.2"]
+starlette = ["starlette>=0.27"]
+fastapi = ["fastapi>=0.100"]
+test = [
+    "pytest>=7",
+    "Flask>=2.2",
+    "Django>=4.2",
+    "fastapi>=0.100",
+    "httpx>=0.24",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["verity*"]
+
+[tool.setuptools.package-data]
+verity = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

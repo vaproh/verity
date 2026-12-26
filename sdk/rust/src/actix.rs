@@ -1,0 +1,303 @@
+//! actix-web 4 middleware for Verity token verification.
+//!
+//! ```no_run
+//! use actix_web::{web, App, HttpServer, HttpMessage, HttpRequest, HttpResponse};
+//! use verity::{Client, SiteVerifyResponse};
+//! use verity::actix::Verity;
+//!
+//! let client = Client::builder()
+//!     .secret_key("vsk_...")
+//!     .server_url("https://captcha.example.com")
+//!     .action("signup")
+//!     .build()
+//!     .unwrap();
+//!
+//! // App::new().wrap(Verity::new(client)).route("/signup", web::post().to(handler))
+//! async fn handler(req: HttpRequest) -> HttpResponse {
+//!     let result = req.extensions().get::<SiteVerifyResponse>().cloned();
+//!     HttpResponse::Ok().json(result.map(|value| value.action))
+//! }
+//! ```
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use actix_web::body::{BoxBody, EitherBody};
+use actix_web::dev::{forward_ready, Payload, Service, ServiceRequest, ServiceResponse, Transform};
+use actix_web::http::header;
+use actix_web::http::StatusCode;
+use actix_web::{Error as ActixError, HttpMessage, HttpResponse};
+use futures_util::future::{ready, LocalBoxFuture, Ready};
+use futures_util::StreamExt;
+
+use crate::client::{check_response, Client};
+use crate::error::{status_for_code, Error, CODE_MISSING_TOKEN};
+use crate::extract::{
+    extract_token, is_form_content_type, is_json_content_type, normalize_remote_ip,
+    token_from_headers, DEFAULT_TOKEN_FIELD, MAX_FORM_BODY_BYTES,
+};
+
+/// Custom error response handler for the actix-web middleware.
+pub type ErrorHandler = Arc<dyn Fn(&Error) -> HttpResponse + Send + Sync>;
+
+/// Default JSON error response: `{"error":{"code","message"}}`, `Cache-Control: no-store`.
+pub fn error_response(error: &Error) -> HttpResponse {
+    let status = StatusCode::from_u16(status_for_code(error.code()))
+        .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let mut response = HttpResponse::build(status).json(serde_json::json!({
+        "error": {"code": error.code(), "message": error.message()}
+    }));
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, header::HeaderValue::from_static("no-store"));
+    response
+}
+
+/// actix-web middleware verifying the token before the wrapped service.
+#[derive(Clone)]
+pub struct Verity {
+    client: Client,
+    token_field: String,
+    max_form_bytes: usize,
+    on_error: Option<ErrorHandler>,
+}
+
+impl Verity {
+    /// Build middleware from a configured [`Client`]. `client.action()` and
+    /// `client.hostname()` are enforced when set.
+    pub fn new(client: Client) -> Self {
+        Self {
+            client,
+            token_field: DEFAULT_TOKEN_FIELD.to_string(),
+            max_form_bytes: MAX_FORM_BODY_BYTES,
+            on_error: None,
+        }
+    }
+
+    pub fn token_field(mut self, field: impl Into<String>) -> Self {
+        self.token_field = field.into();
+        self
+    }
+
+    pub fn max_form_bytes(mut self, bytes: usize) -> Self {
+        self.max_form_bytes = bytes;
+        self
+    }
+
+    /// Custom failure response; receives the typed error and returns an `HttpResponse`.
+    pub fn on_error<F>(mut self, handler: F) -> Self
+    where
+        F: Fn(&Error) -> HttpResponse + Send + Sync + 'static,
+    {
+        self.on_error = Some(Arc::new(handler));
+        self
+    }
+
+    /// Alias for [`Verity::on_error`].
+    pub fn error_handler<F>(self, handler: F) -> Self
+    where
+        F: Fn(&Error) -> HttpResponse + Send + Sync + 'static,
+    {
+        self.on_error(handler)
+    }
+
+    fn fail(&self, error: Error) -> HttpResponse {
+        match &self.on_error {
+            Some(handler) => handler(&error),
+            None => error_response(&error),
+        }
+    }
+}
+
+/// Alias for [`Verity`].
+pub type VerityMiddleware = Verity;
+
+impl<S, B> Transform<S, ServiceRequest> for Verity
+where
+    S: Service<ServiceRequest, Response = ServiceResponse<B>, Error = ActixError> + 'static,
+    S::Future: 'static,
+    B: 'static,
+{
+    type Response = ServiceResponse<EitherBody<B>>;
+    type Error = ActixError;
+    type Transform = VerityMiddlewareService<S>;
+    type InitError = ();
+    type Future = Ready<Result<Self::Transform, Self::InitError>>;
+
+    fn new_transform(&self, service: S) -> Self::Future {
+        ready(Ok(VerityMiddlewareService {
+            service: Rc::new(service),
+            layer: self.clone(),
+        }))
+    }
+}
+
+/// Service produced by the actix-web middleware.
+pub struct VerityMiddlewareService<S> {
+    service: Rc<S>,
+    layer: Verity,
+}
+
+fn declared_too_large(req: &ServiceRequest, max: usize) -> bool {
+    req.headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .map(|length| length > max as u64)
+        .unwrap_or(false)
+}
+
+async fn read_payload(mut payload: Payload, max: usize) -> Option<Vec<u8>> {
+    let mut data = Vec::new();
+    while let Some(chunk) = payload.next().await {
+        match chunk {
+            Ok(bytes) => {
+                if data.len() + bytes.len() > max {
+                    return None;
+                }
+                data.extend_from_slice(&bytes);
+            }
+            Err(_) => return None,
+        }
+    }
+    Some(data)
+}
+
+impl<S, B> Service<ServiceRequest> for VerityMiddlewareService<S>
+where
+    S: Service<ServiceRequest, Response = ServiceResponse<B>, Error = ActixError> + 'static,
+    S::Future: 'static,
+    B: 'static,
+{
+    type Response = ServiceResponse<EitherBody<B>>;
+    type Error = ActixError;
+    type Future = LocalBoxFuture<'static, Result<Self::Response, Self::Error>>;
+
+    forward_ready!(service);
+
+    fn call(&self, mut req: ServiceRequest) -> Self::Future {
+        let service = Rc::clone(&self.service);
+        let layer = self.layer.clone();
+        Box::pin(async move {
+            let (header_pairs, content_type, query, remote_ip) = {
+                let request = req.request();
+                let header_pairs: Vec<(String, String)> = request
+                    .headers()
+                    .iter()
+                    .filter_map(|(name, value)| {
+                        value
+                            .to_str()
+                            .ok()
+                            .map(|value| (name.as_str().to_string(), value.to_string()))
+                    })
+                    .collect();
+                let content_type = request
+                    .headers()
+                    .get(header::CONTENT_TYPE)
+                    .and_then(|value| value.to_str().ok())
+                    .map(str::to_string);
+                let query = request.query_string().to_string();
+                let remote_ip = request
+                    .peer_addr()
+                    .map(|addr| normalize_remote_ip(Some(&addr.ip().to_string())))
+                    .unwrap_or_default();
+                (header_pairs, content_type, query, remote_ip)
+            };
+            let header_refs: Vec<(&str, &str)> = header_pairs
+                .iter()
+                .map(|(name, value)| (name.as_str(), value.as_str()))
+                .collect();
+            let field = layer.token_field.as_str();
+
+            let mut token = token_from_headers(&header_refs);
+            if token.is_none() {
+                if is_json_content_type(content_type.as_deref().unwrap_or("")) {
+                    token = extract_token(
+                        &header_refs,
+                        content_type.as_deref(),
+                        b"",
+                        Some(&query),
+                        Some(field),
+                    );
+                } else if is_form_content_type(content_type.as_deref().unwrap_or("")) {
+                    if declared_too_large(&req, layer.max_form_bytes) {
+                        token = None;
+                    } else {
+                        let payload = {
+                            let (_, payload_slot) = req.parts_mut();
+                            payload_slot.take()
+                        };
+                        match read_payload(payload, layer.max_form_bytes).await {
+                            Some(bytes) => {
+                                token = extract_token(
+                                    &header_refs,
+                                    content_type.as_deref(),
+                                    &bytes,
+                                    Some(&query),
+                                    Some(field),
+                                );
+                                if token.is_some() {
+                                    req.set_payload(Payload::from(bytes));
+                                }
+                            }
+                            // Oversized/unreadable form bodies fail closed.
+                            None => token = None,
+                        }
+                    }
+                } else {
+                    token = extract_token(
+                        &header_refs,
+                        content_type.as_deref(),
+                        b"",
+                        Some(&query),
+                        Some(field),
+                    );
+                }
+            }
+
+            let token = match token {
+                Some(token) if !token.trim().is_empty() => token,
+                _ => {
+                    let error = Error::for_code(CODE_MISSING_TOKEN, "missing verification token");
+                    let (head, _payload) = req.into_parts();
+                    let response = layer.fail(error);
+                    return Ok(ServiceResponse::new(head, response)
+                        .map_into_right_body::<B>());
+                }
+            };
+
+            let response = match layer.client.siteverify(
+                &token,
+                if remote_ip.is_empty() {
+                    None
+                } else {
+                    Some(remote_ip.as_str())
+                },
+            ) {
+                Ok(response) => response,
+                Err(error) => {
+                    let (head, _payload) = req.into_parts();
+                    let response = layer.fail(error);
+                    return Ok(ServiceResponse::new(head, response)
+                        .map_into_right_body::<B>());
+                }
+            };
+            if let Err(error) = check_response(
+                &response,
+                layer.client.action(),
+                layer.client.hostname(),
+            ) {
+                let (head, _payload) = req.into_parts();
+                let response = layer.fail(error);
+                return Ok(ServiceResponse::new(head, response)
+                    .map_into_right_body::<B>());
+            }
+
+            req.extensions_mut().insert(response);
+            service
+                .call(req)
+                .await
+                .map(|response| response.map_into_left_body::<BoxBody>())
+        })
+    }
+}

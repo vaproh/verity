@@ -17,22 +17,29 @@ Browser ──▶ Caddy / TLS terminator ──▶ verity-gate :8080 ──▶ a
                                              └──▶ Verity /api/v1/siteverify
 ```
 
-- **HTML page requests** (`GET`/`HEAD` with `Accept: text/html`, or an
-  extensionless path when `Accept` is empty or `*/*`) without a valid signed
-  `vg_session` cookie get a self-contained verification wall (`200`,
-  `Cache-Control: no-store`). The upstream app is not contacted.
-- **Non-HTML requests** (CSS, JS, images, fonts, API calls with
-  `Accept: application/json`, and all non-GET/HEAD methods such as `POST`,
-  `PUT`, `DELETE`) are proxied without a gate check.
+- **HTML page requests** without a valid signed `vg_session` cookie get a
+  self-contained verification wall (`200`, `Cache-Control: no-store`). A
+  `GET`/`HEAD` with `Accept: text/html`, or an extensionless path when
+  `Accept` is empty or `*/*`, is answered with the wall without contacting the
+  upstream app. Other unauthenticated `GET`/`HEAD` requests are proxied, but if
+  the upstream response `Content-Type` is `text/html` (or
+  `application/xhtml+xml`) the gate discards the upstream body and returns the
+  wall instead. This also covers arbitrary page URLs requested with
+  `Accept: application/json` or a non-page extension.
+- **Non-HTML requests** (CSS, JS, images, fonts, API calls returning JSON, and
+  all non-GET/HEAD methods such as `POST`, `PUT`, `DELETE`) are proxied without
+  a gate check.
 - **`POST /__gate/verify`** receives the widget token from the wall, redeems it
   server-to-server at Verity `POST {verityUrl}/api/v1/siteverify` with the
   configured secret, action and client IP, and on success sets a short-lived
   signed `HttpOnly; SameSite=Lax` cookie. The wall then reloads the page.
 - **Proxy** preserves method, path, query, headers and streams the request and
   response body through Go's `httputil.ReverseProxy`. Hop-by-hop headers are
-  handled by `ReverseProxy`; the gate sets `X-Forwarded-For`,
-  `X-Forwarded-Host` and `X-Forwarded-Proto`, preserves the public `Host`, and
-  strips its own `vg_session` cookie while forwarding all other cookies.
+  handled by `ReverseProxy`. The gate preserves the public `Host`, strips its
+  own `vg_session` cookie while forwarding all other cookies, strips any
+  client-supplied `Forwarded` header, rewrites `X-Forwarded-For` and
+  `X-Real-IP` to the resolved client IP, and sets `X-Forwarded-Host` and
+  `X-Forwarded-Proto`.
 
 ```
 1. GET /dashboard        (Accept: text/html, no cookie) ──▶ wall (200, no-store)
@@ -65,7 +72,7 @@ All settings are environment variables; every variable also has a flag
 | `VERITY_GATE_WIDGET_URL` | `{verityUrl}/widget.js` | Optional widget script URL override, e.g. a first-party per-install alias. |
 | `VERITY_GATE_VERITY_API_BASE` | `verityUrl` | Optional widget `apiBase` override for a per-install alias. |
 | `VERITY_GATE_ALLOW_LIMITED` | `false` | Accept siteverify responses with `access: "limited"`. By default only `access` omitted or `"full"` are accepted. |
-| `VERITY_GATE_TRUSTED_PROXY` | `false` | Trust the first value of `X-Forwarded-For` as the client IP for siteverify and upstream forwarding. `TRUSTED_PROXY` is read as a fallback name. Only enable when every request reaches the gate through your proxy. |
+| `VERITY_GATE_TRUSTED_PROXY` | `false` | Trust the right-most (last) non-empty `X-Forwarded-For` value as the client IP for siteverify, forwarded headers and upstream requests. Proxies such as Caddy append the real client IP to the right of any client-supplied chain, so the left-most values are untrusted. `TRUSTED_PROXY` is read as a fallback name. Only enable when every request reaches the gate through your proxy. When false, `X-Forwarded-For` is ignored and the TCP peer address is used. In both modes client-supplied `Forwarded` and `X-Real-IP` are stripped and `X-Forwarded-For`/`X-Real-IP` are rewritten to the resolved client IP. |
 
 Flags: `-upstream`, `-listen`, `-verity-url`, `-site-key`, `-secret-key`,
 `-cookie-secret`, `-ttl-seconds`, `-action`, `-widget-url`, `-api-base`,
@@ -82,8 +89,10 @@ Flags: `-upstream`, `-listen`, `-verity-url`, `-site-key`, `-secret-key`,
 - Any siteverify or network failure returns a generic `403 {"ok":false}`; the
   token is never logged or echoed back.
 - The client IP sent as `remoteip` is the TCP peer when
-  `VERITY_GATE_TRUSTED_PROXY` is false, or the first valid `X-Forwarded-For`
-  address when true. Verity uses it only for tokens with IP binding enabled.
+  `VERITY_GATE_TRUSTED_PROXY` is false, or the right-most (last) non-empty
+  `X-Forwarded-For` address when true. If that value is not a valid IP address
+  the gate falls back to the TCP peer. Verity uses `remoteip` only for tokens
+  with IP binding enabled.
 
 ### Gate endpoints
 
@@ -177,8 +186,9 @@ the app port or hostname.
 - **This gate protects HTML page loads only.** It is not an authorization or
   bot-defense layer for APIs. `POST/PUT/PATCH/DELETE` requests, form
   submissions, JSON/GraphQL calls, static assets and WebSocket upgrades pass
-  straight through. Sensitive writes and APIs still need normal authentication,
-  CSRF protection, and Verity token verification with the
+  straight through; unauthenticated `GET`/`HEAD` requests are only blocked when
+  the response is HTML. Sensitive writes and APIs still need normal
+  authentication, CSRF protection, and Verity token verification with the
   [Go SDK](https://github.com/vaproh/verity/blob/main/sdk/go/verity/verity.go) middleware or a server-side
   `siteverify` call (see [INTEGRATIONS.md](INTEGRATIONS.md)).
 - **The cookie is a short-lived proof of passing the wall**, not an identity.
@@ -195,9 +205,14 @@ the app port or hostname.
   variables over flags to avoid leaking secrets through process listings.
 - **Forwarded headers must come from your proxy.** Only set
   `VERITY_GATE_TRUSTED_PROXY=true` when the gate cannot be reached directly.
-  `X-Forwarded-Proto` is trusted for the `Secure` cookie flag and upstream
-  forwarding so TLS-terminating proxies work; terminate plain HTTP at the edge
-  or redirect it to HTTPS.
+  When enabled, the gate takes the right-most non-empty `X-Forwarded-For`
+  entry (the address appended by your edge proxy), not the client-controlled
+  left side of the chain. Regardless of the setting, the gate removes
+  client-supplied `Forwarded` and `X-Real-IP` headers and rewrites
+  `X-Forwarded-For` and `X-Real-IP` to the single resolved client IP before
+  forwarding upstream. `X-Forwarded-Proto` is trusted for the `Secure` cookie
+  flag and upstream forwarding so TLS-terminating proxies work; terminate plain
+  HTTP at the edge or redirect it to HTTPS.
 - **Per-install widget alias / no third-party supply chain.** The wall loads
   `widget.js` from `VERITY_GATE_WIDGET_URL`, or from `VERITY_GATE_VERITY_URL`
   if unset. Point `VERITY_GATE_WIDGET_URL` and `VERITY_GATE_VERITY_API_BASE`
@@ -213,8 +228,10 @@ the app port or hostname.
   from the API origin, both overrides are needed.
 - **Caching:** wall responses are `no-store`; proxied HTML responses are
   rewritten to `Cache-Control: private, no-store` with `Vary: Cookie` so a
-  shared cache cannot hand verified HTML to an unverified visitor. Non-HTML
-  responses pass through with upstream cache headers unchanged.
+  shared cache cannot hand verified HTML to an unverified visitor. Unverified
+  HTML responses intercepted after contacting upstream are discarded and
+  replaced with the `no-store` wall. Non-HTML responses pass through with
+  upstream cache headers unchanged.
 - **Bind the app to the gate.** The upstream should listen only on a private
   interface/network reachable by the gate. If the app is directly reachable,
   the gate is advisory.
@@ -231,11 +248,16 @@ the app port or hostname.
 - **WebSocket/HTTP upgrades** are not gated: the handshake is not an HTML
   navigation and bypasses the wall, but `ReverseProxy` forwards the upgrade to
   the upstream. Protect WebSocket endpoints with application authentication.
-- **HTML detection is heuristic.** `Accept: text/html` is gated for any
-  `GET`/`HEAD`; otherwise extensionless paths are gated only when `Accept` is
-  empty or `*/*`. API clients should send `Accept: application/json` (or use a
-  path with an extension) so their GET requests are not treated as pages, and
-  HTML served at non-GET methods or paths with other extensions is not gated.
+- **HTML detection uses request hints and response `Content-Type`.** Direct
+  wall responses happen before contacting upstream for `GET`/`HEAD` requests
+  that look like page navigations (`Accept: text/html`, or extensionless paths
+  with empty/`*/*` `Accept`). Every other unauthenticated `GET`/`HEAD` response
+  whose upstream `Content-Type` is `text/html` or `application/xhtml+xml` is
+  replaced with the wall, so API JSON and static assets still pass through
+  while HTML served at arbitrary paths or with a non-HTML `Accept` header is
+  still gated. HTML served on non-GET/HEAD methods (for example `POST`) is not
+  gated, and a `HEAD` request that is replaced with the wall still contacts the
+  upstream to read its response headers.
 - **Siteverify scope:** the gate checks `success`, `assurance >= 1`, `access`
   and sends the configured `action`; it does not separately check `hostname`
   or `sitekey` in the response. Use one site key pair per protected deployment

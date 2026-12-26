@@ -100,7 +100,7 @@ func (u *upstreamRecorder) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		ct = "text/css; charset=utf-8"
 	case strings.HasSuffix(r.URL.Path, ".png"):
 		ct = "image/png"
-	case r.URL.Path == "/" || r.URL.Path == "/page" || r.URL.Path == "/dashboard":
+	case r.URL.Path == "/" || r.URL.Path == "/page" || r.URL.Path == "/dashboard" || strings.HasSuffix(r.URL.Path, ".html"):
 		ct = "text/html; charset=utf-8"
 	case strings.HasPrefix(r.URL.Path, "/api/"):
 		ct = "application/json"
@@ -508,6 +508,103 @@ func TestNonHTMLPassesThrough(t *testing.T) {
 	}
 }
 
+func TestResponseBasedHTMLGating(t *testing.T) {
+	t.Run("non-html accept to upstream html shows wall", func(t *testing.T) {
+		env := newTestGate(t, nil)
+		for _, target := range []string{"http://app.example.com/dashboard", "http://app.example.com/page.html"} {
+			rec := serve(env.handler, http.MethodGet, target, "", map[string]string{
+				"Accept": "application/json",
+				"Cookie": "vg_session=forged",
+			})
+			if rec.Code != http.StatusOK {
+				t.Fatalf("%s status = %d, want 200", target, rec.Code)
+			}
+			body := rec.Body.String()
+			if !strings.Contains(body, "Verity.render") {
+				t.Errorf("%s did not return wall: %q", target, body)
+			}
+			if strings.Contains(body, "upstream GET") {
+				t.Errorf("%s leaked upstream HTML: %q", target, body)
+			}
+			if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+				t.Errorf("%s Cache-Control = %q, want no-store", target, got)
+			}
+			if rec.Header().Get("Content-Security-Policy") == "" {
+				t.Errorf("%s wall missing CSP", target)
+			}
+		}
+		if env.upstream.Count() != 2 {
+			t.Fatalf("upstream hits = %d, want 2", env.upstream.Count())
+		}
+	})
+
+	t.Run("valid cookie allows upstream html with non-html accept", func(t *testing.T) {
+		env := newTestGate(t, nil)
+		cookie := signSession(env.cfg.CookieSecret, time.Now().Add(time.Minute).Unix())
+		rec := serve(env.handler, http.MethodGet, "http://app.example.com/dashboard", "", map[string]string{
+			"Accept": "application/json",
+			"Cookie": cookieName + "=" + cookie,
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d", rec.Code)
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, "upstream GET /dashboard") || strings.Contains(body, "Verity.render") {
+			t.Errorf("unexpected body: %q", body)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "private, no-store" {
+			t.Errorf("Cache-Control = %q, want private, no-store", got)
+		}
+		if !strings.Contains(strings.ToLower(rec.Header().Get("Vary")), "cookie") {
+			t.Errorf("Vary = %q, want Cookie", rec.Header().Get("Vary"))
+		}
+	})
+
+	t.Run("api json passes without cookie", func(t *testing.T) {
+		env := newTestGate(t, nil)
+		rec := serve(env.handler, http.MethodGet, "http://app.example.com/api/items", "", map[string]string{
+			"Accept": "application/json",
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d", rec.Code)
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, "upstream GET /api/items") || strings.Contains(body, "Verity.render") {
+			t.Errorf("unexpected body: %q", body)
+		}
+	})
+
+	t.Run("static css passes without cookie", func(t *testing.T) {
+		env := newTestGate(t, nil)
+		rec := serve(env.handler, http.MethodGet, "http://app.example.com/app.css", "", map[string]string{
+			"Accept": "text/css,*/*;q=0.1",
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d", rec.Code)
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, "upstream GET /app.css") || strings.Contains(body, "Verity.render") {
+			t.Errorf("unexpected body: %q", body)
+		}
+	})
+
+	t.Run("head to upstream html shows wall headers without body", func(t *testing.T) {
+		env := newTestGate(t, nil)
+		rec := serve(env.handler, http.MethodHead, "http://app.example.com/dashboard", "", map[string]string{
+			"Accept": "application/json",
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d", rec.Code)
+		}
+		if rec.Body.Len() != 0 {
+			t.Errorf("HEAD body length = %d, want 0", rec.Body.Len())
+		}
+		if !strings.Contains(rec.Header().Get("Content-Type"), "text/html") || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("unexpected wall headers: %v", rec.Header())
+		}
+	})
+}
+
 func TestVerifySuccessSetsCookieAndGrantsAccess(t *testing.T) {
 	env := newTestGate(t, nil)
 	rec := verifyReq(env.handler, "vfy_good_token", nil)
@@ -905,21 +1002,33 @@ func TestRemoteIPTrustedProxy(t *testing.T) {
 		}
 	})
 
-	t.Run("trusted proxy uses first X-Forwarded-For", func(t *testing.T) {
+	t.Run("trusted proxy uses right-most X-Forwarded-For", func(t *testing.T) {
 		env := newTestGate(t, func(c *config) { c.TrustedProxy = true })
-		rec := verifyReq(env.handler, "vfy_x", map[string]string{"X-Forwarded-For": "203.0.113.7, 10.0.0.1"})
+		rec := verifyReq(env.handler, "vfy_x", map[string]string{"X-Forwarded-For": "1.2.3.4, 203.0.113.9"})
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status = %d", rec.Code)
 		}
 		calls := env.verity.Calls()
-		if len(calls) != 1 || calls[0].Request.RemoteIP != "203.0.113.7" {
-			t.Fatalf("remoteip = %+v, want 203.0.113.7", calls)
+		if len(calls) != 1 || calls[0].Request.RemoteIP != "203.0.113.9" {
+			t.Fatalf("remoteip = %+v, want 203.0.113.9", calls)
 		}
 	})
 
-	t.Run("trusted proxy ignores invalid X-Forwarded-For", func(t *testing.T) {
+	t.Run("trusted proxy skips trailing empty X-Forwarded-For entries", func(t *testing.T) {
 		env := newTestGate(t, func(c *config) { c.TrustedProxy = true })
-		rec := verifyReq(env.handler, "vfy_x", map[string]string{"X-Forwarded-For": "not-an-ip, 10.0.0.1"})
+		rec := verifyReq(env.handler, "vfy_x", map[string]string{"X-Forwarded-For": "1.2.3.4, 203.0.113.9, "})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d", rec.Code)
+		}
+		calls := env.verity.Calls()
+		if len(calls) != 1 || calls[0].Request.RemoteIP != "203.0.113.9" {
+			t.Fatalf("remoteip = %+v, want 203.0.113.9", calls)
+		}
+	})
+
+	t.Run("trusted proxy ignores invalid right-most X-Forwarded-For", func(t *testing.T) {
+		env := newTestGate(t, func(c *config) { c.TrustedProxy = true })
+		rec := verifyReq(env.handler, "vfy_x", map[string]string{"X-Forwarded-For": "203.0.113.7, not-an-ip"})
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status = %d", rec.Code)
 		}
@@ -929,12 +1038,15 @@ func TestRemoteIPTrustedProxy(t *testing.T) {
 		}
 	})
 
-	t.Run("proxy forwarding strips spoofed XFF unless trusted", func(t *testing.T) {
+	t.Run("untrusted proxy strips spoofed forwarding headers", func(t *testing.T) {
 		env := newTestGate(t, nil)
 		rec := serve(env.handler, http.MethodGet, "http://app.example.com/api/x", "", map[string]string{
 			"Accept":            "application/json",
-			"X-Forwarded-For":   "203.0.113.7",
+			"X-Forwarded-For":   "1.2.3.4, 203.0.113.7",
+			"X-Forwarded-Host":  "evil.example",
 			"X-Forwarded-Proto": "https",
+			"X-Real-IP":         "1.2.3.4",
+			"Forwarded":         "for=1.2.3.4",
 		})
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status = %d", rec.Code)
@@ -942,6 +1054,46 @@ func TestRemoteIPTrustedProxy(t *testing.T) {
 		got := env.upstream.Requests()[0]
 		if got.Header.Get("X-Forwarded-For") != "192.0.2.1" {
 			t.Errorf("untrusted gateway forwarded X-Forwarded-For = %q", got.Header.Get("X-Forwarded-For"))
+		}
+		if got.Header.Get("X-Real-IP") != "192.0.2.1" {
+			t.Errorf("X-Real-IP = %q, want 192.0.2.1", got.Header.Get("X-Real-IP"))
+		}
+		if got.Header.Get("Forwarded") != "" {
+			t.Errorf("Forwarded leaked upstream: %q", got.Header.Get("Forwarded"))
+		}
+		if got.Header.Get("X-Forwarded-Host") != "app.example.com" {
+			t.Errorf("X-Forwarded-Host = %q, want app.example.com", got.Header.Get("X-Forwarded-Host"))
+		}
+		if got.Header.Get("X-Forwarded-Proto") != "https" {
+			t.Errorf("X-Forwarded-Proto = %q", got.Header.Get("X-Forwarded-Proto"))
+		}
+	})
+
+	t.Run("trusted proxy rewrites forwarding headers with resolved client IP", func(t *testing.T) {
+		env := newTestGate(t, func(c *config) { c.TrustedProxy = true })
+		rec := serve(env.handler, http.MethodGet, "http://app.example.com/api/x", "", map[string]string{
+			"Accept":            "application/json",
+			"X-Forwarded-For":   "1.2.3.4, 203.0.113.9",
+			"X-Forwarded-Host":  "evil.example",
+			"X-Forwarded-Proto": "https",
+			"X-Real-IP":         "1.2.3.4",
+			"Forwarded":         "for=1.2.3.4",
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d", rec.Code)
+		}
+		got := env.upstream.Requests()[0]
+		if got.Header.Get("X-Forwarded-For") != "203.0.113.9" {
+			t.Errorf("X-Forwarded-For = %q, want 203.0.113.9", got.Header.Get("X-Forwarded-For"))
+		}
+		if got.Header.Get("X-Real-IP") != "203.0.113.9" {
+			t.Errorf("X-Real-IP = %q, want 203.0.113.9", got.Header.Get("X-Real-IP"))
+		}
+		if got.Header.Get("Forwarded") != "" {
+			t.Errorf("Forwarded leaked upstream: %q", got.Header.Get("Forwarded"))
+		}
+		if got.Header.Get("X-Forwarded-Host") != "app.example.com" {
+			t.Errorf("X-Forwarded-Host = %q, want app.example.com", got.Header.Get("X-Forwarded-Host"))
 		}
 		if got.Header.Get("X-Forwarded-Proto") != "https" {
 			t.Errorf("X-Forwarded-Proto = %q", got.Header.Get("X-Forwarded-Proto"))

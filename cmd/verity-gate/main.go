@@ -64,7 +64,7 @@ Environment (flags override):
   VERITY_GATE_WIDGET_URL       optional widget script URL override (e.g. per-install alias)
   VERITY_GATE_VERITY_API_BASE  optional widget apiBase override (e.g. per-install alias)
   VERITY_GATE_ALLOW_LIMITED    accept siteverify access="limited" (default false)
-  VERITY_GATE_TRUSTED_PROXY    trust first X-Forwarded-For value for client IP (default false;
+  VERITY_GATE_TRUSTED_PROXY    trust the right-most X-Forwarded-For value for client IP (default false;
                                TRUSTED_PROXY is read as a fallback)
 
 Flags:
@@ -161,7 +161,7 @@ func loadConfig(args []string, getenv func(string) string, stderr io.Writer) (co
 	widgetURL := fs.String("widget-url", getenv("VERITY_GATE_WIDGET_URL"), "optional widget script URL override")
 	apiBase := fs.String("api-base", getenv("VERITY_GATE_VERITY_API_BASE"), "optional widget apiBase override")
 	allowLimited := fs.Bool("allow-limited", allowLimitedDefault, "accept siteverify access=\"limited\"")
-	trustedProxy := fs.Bool("trusted-proxy", trustedProxyDefault, "trust first X-Forwarded-For value as the client IP")
+	trustedProxy := fs.Bool("trusted-proxy", trustedProxyDefault, "trust the right-most X-Forwarded-For value as the client IP")
 
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
@@ -299,6 +299,12 @@ type gate struct {
 	client *http.Client
 }
 
+type contextKey string
+
+const gateHTMLCheckKey contextKey = "verity-gate-html-check"
+
+var errHTMLGate = errors.New("html response requires verification")
+
 func newGate(cfg config, logger *log.Logger) (*gate, error) {
 	if logger == nil {
 		logger = log.New(io.Discard, "", 0)
@@ -312,22 +318,36 @@ func newGate(cfg config, logger *log.Logger) (*gate, error) {
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			in, out := pr.In, pr.Out
+			clientIP := forwardedFor(in, cfg.TrustedProxy)
 			pr.SetURL(target)
 			out.Host = in.Host
 			stripCookie(out.Header, cookieName)
+			out.Header.Del("Forwarded")
+			out.Header.Del("X-Real-IP")
+			out.Header.Set("X-Real-IP", clientIP)
+			out.Header.Set("X-Forwarded-For", clientIP)
 			out.Header.Set("X-Forwarded-Proto", forwardedProto(in))
 			out.Header.Set("X-Forwarded-Host", in.Host)
-			out.Header.Set("X-Forwarded-For", forwardedFor(in, cfg.TrustedProxy))
 		},
 		ModifyResponse: func(resp *http.Response) error {
-			ct := strings.ToLower(resp.Header.Get("Content-Type"))
-			if strings.Contains(ct, "text/html") {
+			ct := resp.Header.Get("Content-Type")
+			needsGate := resp.Request != nil && resp.Request.Context().Value(gateHTMLCheckKey) == true
+			if needsGate && isHTMLContentType(ct) {
+				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+				_ = resp.Body.Close()
+				return errHTMLGate
+			}
+			if isHTMLContentType(ct) {
 				resp.Header.Set("Cache-Control", "private, no-store")
 				addVary(resp.Header, "Cookie")
 			}
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			if errors.Is(err, errHTMLGate) {
+				g.serveWall(w, r)
+				return
+			}
 			logger.Printf("upstream proxy error: %v", err)
 			w.Header().Set("Cache-Control", "no-store")
 			http.Error(w, "bad gateway", http.StatusBadGateway)
@@ -353,11 +373,23 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if isHTMLRequest(r) && !hasValidSession(r, g.cfg.CookieSecret, time.Now()) {
+	validSession := hasValidSession(r, g.cfg.CookieSecret, time.Now())
+	if isHTMLRequest(r) && !validSession {
 		g.serveWall(w, r)
 		return
 	}
+	if !validSession && (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.Header.Get("Upgrade") == "" {
+		r = r.WithContext(context.WithValue(r.Context(), gateHTMLCheckKey, true))
+	}
 	g.proxy.ServeHTTP(w, r)
+}
+
+func isHTMLContentType(raw string) bool {
+	mediaType, _, err := mime.ParseMediaType(raw)
+	if err != nil {
+		mediaType = strings.TrimSpace(strings.ToLower(strings.Split(raw, ";")[0]))
+	}
+	return mediaType == "text/html" || mediaType == "application/xhtml+xml"
 }
 
 // isHTMLRequest reports whether a request is a page navigation that should be
@@ -460,10 +492,18 @@ func addVary(h http.Header, value string) {
 
 func forwardedFor(r *http.Request, trustedProxy bool) string {
 	if trustedProxy {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			first := strings.TrimSpace(strings.Split(xff, ",")[0])
-			if ip := net.ParseIP(first); ip != nil {
-				return ip.String()
+		values := r.Header.Values("X-Forwarded-For")
+		for i := len(values) - 1; i >= 0; i-- {
+			parts := strings.Split(values[i], ",")
+			for j := len(parts) - 1; j >= 0; j-- {
+				candidate := strings.TrimSpace(parts[j])
+				if candidate == "" {
+					continue
+				}
+				if ip := net.ParseIP(candidate); ip != nil {
+					return ip.String()
+				}
+				return remoteHost(r.RemoteAddr)
 			}
 		}
 	}

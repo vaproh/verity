@@ -45,6 +45,7 @@ nav:
   - Integrations: INTEGRATIONS.md
   - Performance: PERFORMANCE.md
   - Development: DEVELOPMENT.md
+  - Releasing: RELEASING.md
   - Contributing: CONTRIBUTING.md
 
 markdown_extensions:

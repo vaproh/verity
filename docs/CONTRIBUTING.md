@@ -154,13 +154,18 @@ limits or setup steps change, update the matching page (`API.md`,
 
 ## Releases
 
-Maintainers cut releases by pushing a `v*` tag (for example `v1.2.0`), which
-runs `.github/workflows/release.yml`: it re-runs Go race tests and web checks,
-cross-compiles binaries (`scripts/release-binaries.sh`) for Linux/macOS (amd64 +
-arm64) and Windows (amd64), pushes the multi-arch image to
-`ghcr.io/vaproh/verity` (version, major.minor, `sha-…`, `latest`), and publishes
-a GitHub Release with binaries, pack archives and `checksums.txt`. Docs pushed
-to `main` deploy via `.github/workflows/pages.yml` (Pages source: "GitHub Actions").
+Maintainers cut releases by pushing an annotated `vMAJOR.MINOR.PATCH` tag (for
+example `v1.2.0`) to `main`, which runs `.github/workflows/release.yml`:
+Go race tests and web checks, cross-compiled binaries for Linux/macOS (amd64 +
+arm64) and Windows (amd64), add-on pack archives, `checksums.txt`, the
+multi-arch image on `ghcr.io/vaproh/verity` (`1.2.0`, `1.2`, `latest`,
+`sha-<short>`), and a GitHub Release with generated notes. Docs and the
+showcase website deploy from `main` via `.github/workflows/pages.yml` (Pages
+source: "GitHub Actions").
+
+The full checklist — pre-tag gates, exact commands, post-release verification,
+release notes, hotfixes, rollback and troubleshooting — is in
+[RELEASING.md](RELEASING.md).
 
 ## Security
 

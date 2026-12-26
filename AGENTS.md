@@ -23,7 +23,7 @@ Guidance for AI coding agents working in this repository. Humans: see [`CONTRIBU
 | Benchmarks / load | `make bench`, `make load` |
 | Docs site | `mkdocs build --strict` (see `mkdocs.yml` / `.github/workflows/pages.yml`) |
 
-CI (`.github/workflows/ci.yml`) runs all of the above; push to `v*` tags triggers `.github/workflows/release.yml` (binaries, pack archives, GHCR image, GitHub release).
+CI (`.github/workflows/ci.yml`) runs all of the above; push to `v*` tags triggers `.github/workflows/release.yml` (binaries, pack archives, GHCR image, GitHub release). Maintainer release checklist and recovery steps: `docs/RELEASING.md`.
 
 ## Layout
 

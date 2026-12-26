@@ -116,6 +116,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Resolve release values
+        id: release
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "major_minor=${version%.*}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
       - name: Download release binaries
         uses: actions/download-artifact@v8
         with:
@@ -130,7 +138,7 @@ jobs:
           body: |
             ## Verity ${{ github.ref_name }}
 
-            Self-hosted CAPTCHA platform in a single binary: adaptive risk engine, five challenge providers, Shadow DOM widget, admin dashboard, Go SDK and React/Vue/Svelte wrappers.
+            Self-hosted CAPTCHA platform in a single binary: adaptive risk engine, five challenge providers, Shadow DOM widget, admin dashboard, Go/Python/Rust SDKs and React/Vue/Svelte wrappers.
 
             ### Container image
 
@@ -141,10 +149,10 @@ jobs:
               -e VERITY_ENV=production \
               -e VERITY_BASE_URL=https://captcha.example.com \
               -e VERITY_ADMIN_PASSWORD \
-              ghcr.io/vaproh/verity:${{ github.ref_name }}
+              ghcr.io/vaproh/verity:${{ steps.release.outputs.version }}
             ```
 
-            Tags: `${{ github.ref_name }}`, `latest` and `sha-${{ github.sha }}` on GHCR (linux/amd64, linux/arm64).
+            Tags: `${{ steps.release.outputs.version }}`, `${{ steps.release.outputs.major_minor }}`, `latest` and `sha-${{ steps.release.outputs.short_sha }}` on GHCR (linux/amd64, linux/arm64). The leading `v` is not part of registry tags; `verity version` reports `v${{ steps.release.outputs.version }}`.
 
             ### Standalone binaries
 
@@ -154,7 +162,7 @@ jobs:
 
             `photos-cc0.zip` (154 CC0 photographs) and `kenney-cc0.zip` (flat CC0 sprites) install in one step: dashboard → Assets → Upload. Both are multi-category packs described by a `pack.json` manifest (`verity-pack/1`).
 
-            See the [README](https://github.com/vaproh/verity#readme) and [docs](https://github.com/vaproh/verity/tree/main/docs) for configuration and integration.
+            [Documentation](https://vaproh.github.io/verity/docs/) · [Website](https://vaproh.github.io/verity/) · [Release runbook](https://vaproh.github.io/verity/docs/RELEASING/)
           files: |
             dist/*.tar.gz
             dist/*.zip

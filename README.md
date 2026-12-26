@@ -470,6 +470,7 @@ Website: **https://vaproh.github.io/verity/** · Documentation: **https://vaproh
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model, cryptography, privacy, hardening checklist |
 | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Raw benchmark output, load-test methodology, pprof notes |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Toolchain, layout, testing, migrations, regenerating assets/audio, docs site preview |
+| [docs/RELEASING.md](docs/RELEASING.md) | Maintainer release runbook: versioning, artifacts, tag checklist, verification, hotfixes, rollback |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Ways to contribute, coding standards, tests, asset licensing, PR and release process |
 | [sdk/python/README.md](sdk/python/README.md) · [sdk/rust/README.md](sdk/rust/README.md) | Python SDK (client + WSGI/Flask/Django/ASGI middleware) and Rust SDK (`verity-captcha` + axum/actix-web middleware) |
 | [web/widget/README.md](web/widget/README.md) · [web/dashboard/README.md](web/dashboard/README.md) | Frontend-specific references |
@@ -528,7 +529,7 @@ Tests: Go race tests across providers, risk, engine, SQLite, API, assets and SDK
 - **Persistent data:** mount a volume at `/data` (owned by uid 10001 in the image). Back it up with `verity backup /backups/verity-$(date +%F).db` plus a copy of `/data/assets`.
 - **Reverse proxies:** add the proxy's IP/CIDR to `trusted_proxies` (or `VERITY_TRUSTED_PROXIES`). Behind a proxy set `base_url` to the public HTTPS origin. `tls.mode: direct` with `cert_file`/`key_file` serves TLS itself.
 - **Images:** published by the release workflow to `ghcr.io/vaproh/verity` for linux/amd64 + linux/arm64 with tags `1.x.y`, `1.x`, `latest` and `sha-…`.
-- **Releases:** pushing a `v*` tag runs tests, cross-compiles binaries, pushes the image and creates a GitHub release with checksums.
+- **Releases:** pushing a `v*` tag runs tests, cross-compiles binaries, pushes the image and creates a GitHub release with checksums. Maintainer checklist, verification and rollback steps are in [docs/RELEASING.md](docs/RELEASING.md).
 
 **Single replica only:** SQLite and uploads on a local disk are not replicated. Network filesystems are not supported.
 

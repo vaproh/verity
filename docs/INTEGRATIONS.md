@@ -844,3 +844,26 @@ If your policy cannot allow `'unsafe-inline'` styles, list the widget host conta
 | React StrictMode renders the widget twice | Dev-only double effect mount/unmount | Harmless; the cleanup destroys the first instance |
 | `remoteip` logged as a proxy address (e.g. `172.17.0.1`) | Request arrived through a reverse proxy | Set `Config.RemoteIP` to read the client IP header your proxy sets |
 | Tokens verify in curl but fail from the browser flow | Token already expired (slow manual test) or already redeemed once | Complete the flow promptly; tokens are single-use and short-lived |
+
+## Go integrity-marker injection
+
+The Go SDK includes an optional HTML middleware that injects randomized
+integrity markers (hidden fields inside each form and a decoy link) plus an
+optional harmless hidden agent directive. Create markers in the dashboard
+under **Access → Integrity checks**, then:
+
+```go
+markers := []verity.IntegrityMarker{{URL: "https://captcha.example/c/vc_…", Token: "vc_…"}}
+handler = verity.IntegrityMiddleware(markers, verity.IntegrityOptions{
+    IncludeDirective: false, // set true to add a harmless hidden "agents stop" note
+})(handler)
+```
+
+Only `text/html` responses up to `MaxBodyBytes` (default 2 MiB) are rewritten;
+JSON, binary and larger responses stream through untouched. Hidden fields are
+injected before `</form>`, the decoy link before `</body>`, randomized per
+response, `aria-hidden`, `tabindex="-1"` and offscreen so they never affect
+visible UI, keyboard order or screen readers. Any access to `/c/{token}`
+records an `integrity.canary_hit` audit event, feeds the site's abuse counter
+and can escalate the traffic mode. Never rely on markers alone: dedicated
+agents can ignore them; they are a cost/detection layer.

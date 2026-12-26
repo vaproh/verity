@@ -42,7 +42,7 @@ including the leading `v`); the container registry tags omit the `v`
   - **patch** — bug fixes, security hardening, docs only.
 - **Pre-releases are not automated.** The image workflow always applies
   `latest`, and the release job always publishes a normal release, so a tag
-  such as `v1.2.0-rc.1` would move `latest`. Test release candidates on a
+  such as `v2.0.0-rc.1` would move `latest`. Test release candidates on a
   branch (or build locally with `scripts/release-binaries.sh` and `docker build`)
   until the workflow is extended with prerelease handling.
 - **Never move or reuse a published tag.** If a workflow fails before a GitHub
@@ -88,7 +88,7 @@ green in CI before tagging** — see the checklist below.
 ### 2. `image`
 
 1. Buildx + QEMU setup, login to GHCR with the job's `GITHUB_TOKEN`.
-2. `docker/metadata-action` tags from the semver tag: `1.2.0`, `1.2`,
+2. `docker/metadata-action` tags from the semver tag: `2.0.0`, `2.0`,
    `sha-<7-char sha>`, `latest`; OCI labels are added automatically.
 3. `docker/build-push-action` builds `linux/amd64,linux/arm64` from the
    `Dockerfile` (pure-Go cross-compile, no Node stage), pushes with
@@ -163,25 +163,25 @@ Verify the published artifacts instead of trusting the green checkmarks:
 
 ```bash
 # Release + assets
-gh release view v1.2.0 --json url,isDraft,isPrerelease,assets \
+gh release view v2.0.0 --json url,isDraft,isPrerelease,assets \
   --jq '{url,isDraft,isPrerelease,assets:[.assets[].name]}'
 # Expect: checksums.txt, kenney-cc0.zip, photos-cc0.zip and
-# verity_v1.2.0_{linux_amd64,linux_arm64,darwin_amd64,darwin_arm64}.tar.gz,
-# verity_v1.2.0_windows_amd64.zip
+# verity_v2.0.0_{linux_amd64,linux_arm64,darwin_amd64,darwin_arm64}.tar.gz,
+# verity_v2.0.0_windows_amd64.zip
 
 # Checksums cover binaries and pack archives
-gh release download v1.2.0 -p '*.tar.gz' -p '*.zip' -p checksums.txt -D /tmp/verity-v1.2.0
-(cd /tmp/verity-v1.2.0 && sha256sum -c checksums.txt)
+gh release download v2.0.0 -p '*.tar.gz' -p '*.zip' -p checksums.txt -D /tmp/verity-v2.0.0
+(cd /tmp/verity-v2.0.0 && sha256sum -c checksums.txt)
 
 # Container image tags (no leading "v" on the registry)
 tok=$(curl -s "https://ghcr.io/token?scope=repository:vaproh/verity:pull&service=ghcr.io" | jq -r .token)
 curl -s -H "Authorization: Bearer $tok" https://ghcr.io/v2/vaproh/verity/tags/list | jq .tags
-# Expect: 1.2.0, 1.2, latest, sha-<7-char sha>, plus older releases
+# Expect: 2.0.0, 1.2, latest, sha-<7-char sha>, plus older releases
 
 # Smoke-test the published image
-docker run --rm ghcr.io/vaproh/verity:1.2.0 version
+docker run --rm ghcr.io/vaproh/verity:2.0.0 version
 docker run --rm -e VERITY_ENV=development -e VERITY_ADMIN_PASSWORD=dev-password -p 8080:8080 \
-  ghcr.io/vaproh/verity:1.2.0   # then curl http://127.0.0.1:8080/health
+  ghcr.io/vaproh/verity:2.0.0   # then curl http://127.0.0.1:8080/health
 
 # Docs/website (deployed from main, not the tag)
 gh run list --workflow pages.yml --limit 1
@@ -205,9 +205,9 @@ Older release images stay pullable by version (`1.1.0`, `1.0.0`, …).
   the tag:
 
   ```bash
-  gh release view v1.2.0 --json body --jq .body > /tmp/notes.md
+  gh release view v2.0.0 --json body --jq .body > /tmp/notes.md
   # edit /tmp/notes.md
-  gh release edit v1.2.0 --notes-file /tmp/notes.md
+  gh release edit v2.0.0 --notes-file /tmp/notes.md
   ```
 
 - Release announcements should link the release, the docs site
@@ -216,7 +216,7 @@ Older release images stay pullable by version (`1.1.0`, `1.0.0`, …).
 
 ## Hotfixes and backports
 
-1. Branch from the released tag (`git switch -c fix/... v1.2.0`) or from `main`
+1. Branch from the released tag (`git switch -c fix/... v2.0.0`) or from `main`
    if the bug only exists there; fix, add a regression test, open a PR.
 2. Merge the fix into `main` first (CI must be green), then tag the next patch
    (`v1.2.1`) on that commit. If `main` already contains unreleased features
@@ -233,8 +233,8 @@ Older release images stay pullable by version (`1.1.0`, `1.0.0`, …).
   by digest keep working until the image is removed. Never re-point `latest`
   by hand — the next valid release restores it.
 - **Workflow failed before a release was created:** fix the cause on `main`
-  (or in `release.yml`), then `git push --delete origin v1.2.0`, delete the tag
-  locally (`git tag -d v1.2.0`) if needed, and push the tag again. A failed
+  (or in `release.yml`), then `git push --delete origin v2.0.0`, delete the tag
+  locally (`git tag -d v2.0.0`) if needed, and push the tag again. A failed
   `verify` job publishes nothing; a failed `image` job leaves no release; a
   failed `release` job can often be retried with
   `gh run rerun <run-id> --failed` while the `release-binaries` artifact is
@@ -253,7 +253,7 @@ Older release images stay pullable by version (`1.1.0`, `1.0.0`, …).
 
 ```bash
 # Cross-compiled binary archives + checksums (no Docker, no network needed)
-./scripts/release-binaries.sh v1.2.0 /tmp/verity-dist
+./scripts/release-binaries.sh v2.0.0 /tmp/verity-dist
 ls -lh /tmp/verity-dist
 
 # Add-on pack archives (validated)
@@ -262,8 +262,8 @@ make packs                      # writes packs/dist/*.zip and re-validates
 (cd packs/dist && sha256sum *.zip)
 
 # Container image for the local platform (or add --platform linux/arm64 with buildx)
-docker build --build-arg VERSION=v1.2.0 -t verity:1.2.0-local .
-docker run --rm verity:1.2.0-local version
+docker build --build-arg VERSION=v2.0.0 -t verity:2.0.0-local .
+docker run --rm verity:2.0.0-local version
 
 # Docs + showcase website exactly as Pages assembles them
 mkdocs build --strict -d site/docs
@@ -294,7 +294,7 @@ python3 -m http.server -d site 8080   # http://localhost:8080/ and /docs/
 | `verify` fails on `git diff --exit-code -- web/.../dist` | Frontend bundles not rebuilt | `npm run build`, commit `dist/`, move the tag to the new commit |
 | `verify` fails on `checkpacks` | Pack manifest, category, tile size or label rules | Run `make packs-check` locally, fix `packs/`, re-tag |
 | `image` 403 `permission_denied` pushing GHCR | Package already exists under a different owner/linked repo, or token lacks `packages: write` | Check repo permissions/package linkage, re-run tag |
-| GHCR tags show `1.2.0` but not `v1.2.0` | Expected — metadata strips the leading `v` | Pull `ghcr.io/vaproh/verity:1.2.0` or `:1.2` or `:latest` |
+| GHCR tags show `2.0.0` but not `v2.0.0` | Expected — metadata strips the leading `v` | Pull `ghcr.io/vaproh/verity:2.0.0` or `:1.2` or `:latest` |
 | `release` job 422: release already exists | Re-running the workflow after a partial publish | Edit the existing release or delete it before retrying |
 | Pages still shows old docs | Pages only rebuilds when its path filters match `main` pushes | Merge docs/website changes to `main` or run `workflow_dispatch` on `pages.yml` |
 | Release notes show the wrong image tag | The static body template in `release.yml` was stale | Fix the template for the next release and `gh release edit` the published notes |

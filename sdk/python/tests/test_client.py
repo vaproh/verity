@@ -385,3 +385,12 @@ def test_check_response_assurance_and_limited_access():
     assert check_response(human, require_assurance=2) is None
     err = check_response(human, require_assurance=3)
     assert isinstance(err, InsufficientAssuranceError)
+    full = SiteVerifyResponse(success=True, action="signup", assurance=2, access="full")
+    assert check_response(full) is None
+    unknown = SiteVerifyResponse(
+        success=True, action="signup", assurance=2, access="superadmin"
+    )
+    for allow in (False, True):
+        err = check_response(unknown, allow_limited=allow)
+        assert isinstance(err, LimitedAccessError)
+        assert err.code == CODE_LIMITED_ACCESS and err.status_code == 403

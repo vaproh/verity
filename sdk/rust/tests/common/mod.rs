@@ -278,6 +278,22 @@ pub fn standard_mock_verity(
                 }),
             );
         }
+        if token == "vfy_superadmin" {
+            return StubResponse::json(
+                200,
+                serde_json::json!({
+                    "success": true,
+                    "sitekey": "pub_test",
+                    "action": action,
+                    "hostname": "app.example.com",
+                    "challenge_ts": "2026-01-01T00:00:00Z",
+                    "challenge_type": "agent_policy",
+                    "error-codes": [],
+                    "assurance": 2,
+                    "access": "superadmin"
+                }),
+            );
+        }
         if token == "vfy_used" {
             return StubResponse::json(
                 200,

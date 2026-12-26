@@ -153,6 +153,14 @@ def _is_html_content_type(value: Optional[str]) -> bool:
     return value is not None and "text/html" in str(value).lower()
 
 
+def _status_forbids_body(status: Any) -> bool:
+    try:
+        code = int(str(status).split(" ", 1)[0])
+    except (TypeError, ValueError):
+        return False
+    return 100 <= code < 200 or code in (204, 304)
+
+
 def _wsgi_header(headers: List[Tuple[str, str]], name: str) -> Optional[str]:
     target = name.lower()
     for key, value in headers:
@@ -192,15 +200,31 @@ class IntegrityWSGIMiddleware:
             return self.app(environ, start_response)
 
         captured: Dict[str, Any] = {}
+        written: List[bytes] = []
+
+        def write(data: Any) -> None:
+            if isinstance(data, str):
+                data = data.encode("utf-8")
+            else:
+                data = bytes(data)
+            if data:
+                written.append(data)
 
         def capture(status: str, headers: Any, exc_info: Any = None):
             captured["status"] = status
             captured["headers"] = [(str(k), str(v)) for k, v in headers]
             if exc_info is not None:
                 captured["exc_info"] = exc_info
-            return lambda data: None
+            return write
 
         app_iter = self.app(environ, capture)
+
+        def skip_rewrite(status: Any, headers: Any) -> bool:
+            return (
+                _status_forbids_body(status)
+                or bool((_wsgi_header(headers, "content-encoding") or "").strip())
+                or not _is_html_content_type(_wsgi_header(headers, "content-type"))
+            )
 
         def generate():
             iterator = iter(app_iter)
@@ -209,12 +233,23 @@ class IntegrityWSGIMiddleware:
             mode: Optional[str] = None  # "pass" | "buffer" | "overflow"
             checked_html = False
             max_bytes = self.options.max_body_bytes
-            try:
+
+            def iter_chunks():
                 while True:
+                    while written:
+                        yield written.pop(0)
                     try:
                         chunk = next(iterator)
                     except StopIteration:
                         break
+                    while written:
+                        yield written.pop(0)
+                    yield chunk
+                while written:
+                    yield written.pop(0)
+
+            try:
+                for chunk in iter_chunks():
                     if isinstance(chunk, str):
                         chunk = chunk.encode("utf-8")
                     else:
@@ -222,9 +257,7 @@ class IntegrityWSGIMiddleware:
                     headers = captured.get("headers")
                     if not checked_html and headers is not None:
                         checked_html = True
-                        if not _is_html_content_type(
-                            _wsgi_header(headers, "content-type")
-                        ):
+                        if skip_rewrite(captured.get("status"), headers):
                             mode = "pass"
                             start_response(captured["status"], headers)
                             if chunks:
@@ -257,9 +290,7 @@ class IntegrityWSGIMiddleware:
                     if headers is None:
                         return
                     checked_html = True
-                    if not _is_html_content_type(
-                        _wsgi_header(headers, "content-type")
-                    ):
+                    if skip_rewrite(captured.get("status"), headers):
                         start_response(captured["status"], headers)
                         if chunks:
                             yield b"".join(chunks)
@@ -307,6 +338,15 @@ def _asgi_header_value(headers: Any, name: bytes) -> Optional[str]:
 
 def _is_html_asgi_headers(headers: Any) -> bool:
     return _is_html_content_type(_asgi_header_value(headers, b"content-type"))
+
+
+def _asgi_skip_rewrite(message: Dict[str, Any]) -> bool:
+    headers = message.get("headers")
+    return (
+        _status_forbids_body(message.get("status"))
+        or bool((_asgi_header_value(headers, b"content-encoding") or "").strip())
+        or not _is_html_asgi_headers(headers)
+    )
 
 
 def _rewrite_asgi_headers(headers: Any, body_length: int) -> List[Any]:
@@ -364,7 +404,7 @@ class IntegrityASGIMiddleware:
             message_type = message.get("type")
             if message_type == "http.response.start":
                 start_message = message
-                if _is_html_asgi_headers(message.get("headers")):
+                if not _asgi_skip_rewrite(message):
                     buffering = True
                     chunks = []
                     total = 0
@@ -466,6 +506,17 @@ class IntegrityFlaskMiddleware:
 
     def process_response(self, response: Any) -> Any:
         if not self.markers:
+            return response
+        try:
+            from flask import has_request_context, request
+
+            if has_request_context() and (request.method or "").upper() == "HEAD":
+                return response
+        except Exception:
+            pass
+        if _status_forbids_body(getattr(response, "status_code", 200)):
+            return response
+        if (response.headers.get("Content-Encoding") or "").strip():
             return response
         if not _is_html_content_type(response.headers.get("Content-Type")):
             return response
@@ -586,15 +637,27 @@ class IntegrityDjangoMiddleware:
 
     def __call__(self, request: Any):
         response = self.get_response(request)
+        if (getattr(request, "method", "") or "").upper() == "HEAD":
+            return response
         return self.process_response(response)
 
     def process_response(self, response: Any) -> Any:
         if not self.markers:
             return response
+        if _status_forbids_body(getattr(response, "status_code", 200)):
+            return response
         content_type = None
         headers = getattr(response, "headers", None)
         if headers is not None:
             content_type = headers.get("Content-Type")
+        encoding = headers.get("Content-Encoding") if headers is not None else None
+        if encoding is None:
+            try:
+                encoding = response.get("Content-Encoding")
+            except Exception:
+                encoding = None
+        if (encoding or "").strip():
+            return response
         if content_type is None:
             content_type = getattr(response, "content_type", None)
         if not _is_html_content_type(content_type):

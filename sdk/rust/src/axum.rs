@@ -337,6 +337,13 @@ impl IntegrityLayer {
     }
 }
 
+fn has_content_encoding(headers: &axum::http::HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_ENCODING)
+        .map(|value| !value.as_bytes().iter().all(u8::is_ascii_whitespace))
+        .unwrap_or(false)
+}
+
 impl<S> Layer<S> for IntegrityLayer {
     type Service = IntegrityService<S>;
 
@@ -376,6 +383,14 @@ where
             let is_head = request.method() == Method::HEAD;
             let response = inner.call(request).await?;
             if is_head || layer.markers.is_empty() {
+                return Ok(response);
+            }
+            let status = response.status();
+            if status.is_informational()
+                || status == StatusCode::NO_CONTENT
+                || status == StatusCode::NOT_MODIFIED
+                || has_content_encoding(response.headers())
+            {
                 return Ok(response);
             }
             let is_html = response

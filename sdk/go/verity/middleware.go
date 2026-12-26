@@ -77,8 +77,12 @@ func Middleware(cfg Config, next http.Handler, opts ...MiddlewareOption) http.Ha
 			writeError(w, r, cfg, &Error{Code: CodeActionMismatch, Message: "verification token was issued for a different action"}, http.StatusForbidden)
 			return
 		}
-		if resp.Access == "limited" && !options.allowLimited {
-			writeError(w, r, cfg, &Error{Code: CodeLimitedAccess, Message: "limited access token is not allowed"}, http.StatusForbidden)
+		if resp.Access != "" && resp.Access != "full" && !(resp.Access == "limited" && options.allowLimited) {
+			message := "access level is not allowed"
+			if resp.Access == "limited" {
+				message = "limited access token is not allowed"
+			}
+			writeError(w, r, cfg, &Error{Code: CodeLimitedAccess, Message: message}, http.StatusForbidden)
 			return
 		}
 		if options.requireAssurance > 0 && resp.Assurance < options.requireAssurance {

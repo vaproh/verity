@@ -311,4 +311,22 @@ fn check_response_enforces_access_and_assurance() {
     let error = check_response_with_options(&human, Some("signup"), None, Some(3), false)
         .unwrap_err();
     assert_eq!(error.code(), CODE_INSUFFICIENT_ASSURANCE);
+    let full = SiteVerifyResponse {
+        success: true,
+        action: "signup".to_string(),
+        assurance: Some(2),
+        access: "full".to_string(),
+        ..Default::default()
+    };
+    check_response_with_options(&full, Some("signup"), None, None, false).unwrap();
+    let unknown = SiteVerifyResponse {
+        access: "superadmin".to_string(),
+        ..full
+    };
+    for allow_limited in [false, true] {
+        let error =
+            check_response_with_options(&unknown, Some("signup"), None, None, allow_limited)
+                .unwrap_err();
+        assert_eq!(error.code(), CODE_LIMITED_ACCESS);
+    }
 }

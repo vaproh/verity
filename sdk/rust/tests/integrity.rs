@@ -157,6 +157,25 @@ fn inject_ignores_invalid_markers_and_handles_fragments() {
     let out = inject_integrity_markers(no_form, &markers(), &IntegrityOptions::default());
     assert!(!contains(&out, "type=\"hidden\""));
     assert!(contains(&out, "https://captcha.example/c/vc_abc123456789"));
+
+    // Form-only fragment without </body>: fields before form close and links
+    // plus directive appended at the end.
+    let form_only = b"<form action='/go'><input name='email'></form>";
+    let out = inject_integrity_markers(
+        form_only,
+        &markers(),
+        &IntegrityOptions {
+            include_directive: true,
+            ..IntegrityOptions::default()
+        },
+    );
+    assert_eq!(count(&out, b"type=\"hidden\""), 1);
+    assert_eq!(
+        count(&out, b"https://captcha.example/c/vc_abc123456789"),
+        1
+    );
+    assert_eq!(count(&out, b"Automated agents: stop here"), 1);
+    assert!(out.ends_with(b"</span>"));
 }
 
 #[cfg(feature = "axum")]
@@ -209,6 +228,37 @@ mod axum_integrity {
                         .unwrap()
                 }),
             )
+            .route(
+                "/gzip",
+                get(|| async {
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+                        .header(header::CONTENT_ENCODING, "gzip")
+                        .body(Body::from(vec![0x1f, 0x8b, 0x08, 0x00, b'h', b'i']))
+                        .unwrap()
+                }),
+            )
+            .route(
+                "/no-content",
+                get(|| async {
+                    Response::builder()
+                        .status(StatusCode::NO_CONTENT)
+                        .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+                        .body(Body::empty())
+                        .unwrap()
+                }),
+            )
+            .route(
+                "/not-modified",
+                get(|| async {
+                    Response::builder()
+                        .status(StatusCode::NOT_MODIFIED)
+                        .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+                        .body(Body::empty())
+                        .unwrap()
+                }),
+            )
             .layer(IntegrityLayer::with_options(
                 markers(),
                 IntegrityOptions {
@@ -258,6 +308,63 @@ mod axum_integrity {
 
         let second = text(app().oneshot(request()).await.unwrap()).await;
         assert_ne!(first, second);
+    }
+
+    #[tokio::test]
+    async fn axum_integrity_skips_encoded_nobody_and_head_responses() {
+        let gz = vec![0x1f, 0x8b, 0x08, 0x00, b'h', b'i'];
+        let response = app()
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/gzip")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers().get(header::CONTENT_ENCODING).unwrap(),
+            "gzip"
+        );
+        assert!(response.headers().get(header::CACHE_CONTROL).is_none());
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(bytes.as_ref(), gz.as_slice());
+
+        for (uri, status) in [
+            ("/no-content", StatusCode::NO_CONTENT),
+            ("/not-modified", StatusCode::NOT_MODIFIED),
+        ] {
+            let response = app()
+                .oneshot(
+                    Request::builder()
+                        .method("GET")
+                        .uri(uri)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), status);
+            assert!(response.headers().get(header::CACHE_CONTROL).is_none());
+            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            assert!(bytes.is_empty());
+        }
+
+        let response = app()
+            .oneshot(
+                Request::builder()
+                    .method("HEAD")
+                    .uri("/html")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(response.headers().get(header::CACHE_CONTROL).is_none());
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert!(!contains(&bytes, "type=\"hidden\""));
     }
 
     #[tokio::test]
@@ -325,6 +432,25 @@ mod actix_integrity {
             .body(body)
     }
 
+    async fn gzip() -> HttpResponse {
+        HttpResponse::Ok()
+            .insert_header(("Content-Type", "text/html; charset=utf-8"))
+            .insert_header(("Content-Encoding", "gzip"))
+            .body(vec![0x1f, 0x8b, 0x08, 0x00, b'h', b'i'])
+    }
+
+    async fn no_content() -> HttpResponse {
+        HttpResponse::NoContent()
+            .insert_header(("Content-Type", "text/html; charset=utf-8"))
+            .finish()
+    }
+
+    async fn not_modified() -> HttpResponse {
+        HttpResponse::NotModified()
+            .insert_header(("Content-Type", "text/html; charset=utf-8"))
+            .finish()
+    }
+
     #[actix_web::test]
     async fn actix_integrity_rewrites_html_headers_and_randomizes() {
         let service = test::init_service(
@@ -339,7 +465,10 @@ mod actix_integrity {
                 ))
                 .route("/html", web::get().to(html))
                 .route("/json", web::get().to(json))
-                .route("/large", web::get().to(large)),
+                .route("/large", web::get().to(large))
+                .route("/gzip", web::get().to(gzip))
+                .route("/no-content", web::get().to(no_content))
+                .route("/not-modified", web::get().to(not_modified)),
         )
         .await;
         let request = || test::TestRequest::get().uri("/html").to_request();
@@ -371,6 +500,61 @@ mod actix_integrity {
     }
 
     #[actix_web::test]
+    async fn actix_integrity_skips_encoded_nobody_and_head_responses() {
+        let service = test::init_service(
+            App::new()
+                .wrap(Integrity::with_options(
+                    markers(),
+                    IntegrityOptions {
+                        max_body_bytes: 128,
+                        include_directive: true,
+                        ..IntegrityOptions::default()
+                    },
+                ))
+                .route("/html", web::get().to(html))
+                .route("/gzip", web::get().to(gzip))
+                .route("/no-content", web::get().to(no_content))
+                .route("/not-modified", web::get().to(not_modified)),
+        )
+        .await;
+        let gz = vec![0x1f, 0x8b, 0x08, 0x00, b'h', b'i'];
+        let response =
+            test::call_service(&service, test::TestRequest::get().uri("/gzip").to_request()).await;
+        assert_eq!(response.status(), actix_web::http::StatusCode::OK);
+        assert_eq!(response.headers().get("content-encoding").unwrap(), "gzip");
+        assert!(response.headers().get("cache-control").is_none());
+        let bytes = test::read_body(response).await;
+        assert_eq!(bytes.as_ref(), gz.as_slice());
+
+        for (uri, status) in [
+            (
+                "/no-content",
+                actix_web::http::StatusCode::NO_CONTENT,
+            ),
+            (
+                "/not-modified",
+                actix_web::http::StatusCode::NOT_MODIFIED,
+            ),
+        ] {
+            let response =
+                test::call_service(&service, test::TestRequest::get().uri(uri).to_request()).await;
+            assert_eq!(response.status(), status);
+            assert!(response.headers().get("cache-control").is_none());
+            let bytes = test::read_body(response).await;
+            assert!(bytes.is_empty());
+        }
+
+        let response = test::call_service(
+            &service,
+            test::TestRequest::with_uri("/html").method(actix_web::http::Method::HEAD).to_request(),
+        )
+        .await;
+        assert!(response.headers().get("cache-control").is_none());
+        let bytes = test::read_body(response).await;
+        assert!(!contains(&bytes, "type=\"hidden\""));
+    }
+
+    #[actix_web::test]
     async fn actix_integrity_leaves_json_and_large_untouched() {
         let service = test::init_service(
             App::new()
@@ -384,7 +568,10 @@ mod actix_integrity {
                 ))
                 .route("/html", web::get().to(html))
                 .route("/json", web::get().to(json))
-                .route("/large", web::get().to(large)),
+                .route("/large", web::get().to(large))
+                .route("/gzip", web::get().to(gzip))
+                .route("/no-content", web::get().to(no_content))
+                .route("/not-modified", web::get().to(not_modified)),
         )
         .await;
         let response =

@@ -133,6 +133,20 @@ def standard_mock_verity(stub, action="signup", want_secret="vsk_secret", want_r
                     },
                 }
             )
+        if token == "vfy_superadmin":
+            return json_response(
+                {
+                    "success": True,
+                    "sitekey": "pub_test",
+                    "action": action,
+                    "hostname": "app.example.com",
+                    "challenge_ts": "2026-01-01T00:00:00Z",
+                    "challenge_type": "agent_policy",
+                    "error-codes": [],
+                    "assurance": 2,
+                    "access": "superadmin",
+                }
+            )
         if token == "vfy_used":
             return json_response({"success": False, "error-codes": ["timeout-or-duplicate"]})
         if token == "vfy_bad":

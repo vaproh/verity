@@ -329,6 +329,17 @@ async fn axum_sends_action_and_enforces_assurance_and_limited_access() {
         "limited_access"
     );
 
+    let app = test_router(client_for(&server, Some("signup"), None));
+    let request = Request::builder()
+        .method("POST")
+        .uri("/protected")
+        .header("X-Verity-Token", "vfy_superadmin")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(body_json(response).await["error"]["code"], "limited_access");
+
     let layer = VerityLayer::new(client_for(&server, Some("signup"), None))
         .allow_limited(true);
     let router = Router::new()
@@ -345,9 +356,19 @@ async fn axum_sends_action_and_enforces_assurance_and_limited_access() {
         .header("X-Verity-Token", "vfy_limited")
         .body(Body::empty())
         .unwrap();
-    let response = router.oneshot(request).await.unwrap();
+    let response = router.clone().oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(body_text(response).await, "signup:limited");
+
+    let request = Request::builder()
+        .method("POST")
+        .uri("/protected")
+        .header("X-Verity-Token", "vfy_superadmin")
+        .body(Body::empty())
+        .unwrap();
+    let response = router.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(body_json(response).await["error"]["code"], "limited_access");
 
     let layer = VerityLayer::new(client_for(&server, Some("signup"), None))
         .allow_limited(true)

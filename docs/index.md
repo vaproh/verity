@@ -24,8 +24,10 @@ home. No Node.js in production.
   (pure Go) is the only datastore.
 - **Adaptive, not annoying.** A deterministic risk score chooses between
   passive approval, a silent proof-of-work, an interactive challenge, a
-  stronger challenge, or a block. Real browsers usually see nothing at all;
-  `curl` and headless browsers get challenged.
+  stronger challenge, or a block. In production's agent-hardened profile a
+  new client pays a ticket PoW + one strong first-visit challenge; verified
+  humans then get silent PoW within a small quota, while scripts and
+  unverified agents face tickets, strong visual challenges or blocks.
 - **Explainable by design.** Every decision lists its signals — name, category,
   value, confidence, availability, disposition, points and a plain-English
   explanation. No opaque "risk: 0.73".
@@ -35,9 +37,10 @@ home. No Node.js in production.
 - **Accessible widget.** 25 KB gzipped, Shadow DOM isolated, light/dark/auto
   themes, size variants, CSS custom properties, six languages, keyboard-first,
   reduced-motion aware and audio-capable. Passes axe with zero violations.
-- **Privacy-first.** No canvas/audio/font fingerprinting, no cross-site device
-  IDs, no cookies on the public API. IPs and user agents are stored only as
-  keyed hashes. No external requests at runtime.
+- **Privacy-first.** Bounded environment fingerprints and interaction summaries
+  are stored only as per-install salted hashes — no raw values, no cross-site
+  device IDs, no cookies on the public API. IPs and user agents are stored only
+  as keyed hashes. No external requests at runtime.
 - **Serious about tokens.** 256-bit opaque tokens stored only as SHA-256
   hashes, bound to site, action, session and hostname, single-use and consumed
   atomically. A replay test with 40 concurrent requests yields one winner.
@@ -50,17 +53,22 @@ home. No Node.js in production.
 | Area | What you get |
 |---|---|
 | Challenge providers | Proof of work, arithmetic, image selection (`select_category`, `odd_one_out`, `pairs`), text recognition and an audio alternative. A per-site **always require a challenge** override can force any interactive challenge (or a fixed image/text/arithmetic/audio/PoW challenge) even when the risk band would allow passive approval, and `image.packs` can restrict image challenges to specific asset packs (built-in or uploaded packs such as `photos-cc0`). Answers never appear in public payloads. |
-| Risk engine | Server-observed collectors (user agent, headers, session, behavior, optional static network feeds) plus an unverified browser report; per-signal weights and thresholds; full decision breakdown in the dashboard. |
+| Agent-hardened profile (production default) | Single-use ticket PoW + signed site-scoped client identities; first visit and cheap-token quota step-up clear a strong unlabeled odd-one-out image challenge; verified returning humans get silent PoW within a quota (3/min, 10/hour per client). Per-action assurance floors, TTLs, optional exact/subnet IP binding and mint quotas; embedded offline hosting/proxy/crawler reputation; balanced crawler/agent policy; automatic + manual traffic modes; opaque signed image tile URLs; privacy-preserving fingerprints and behavior summaries; integrity markers/canaries including public repo markers. See [Security](SECURITY.md) and [Attack lab](ATTACK_LAB.md) for the honest limits (a real-browser vision agent can still solve one visual challenge in ~70–120 s). |
+| Risk engine | Server-observed collectors (user agent, headers, session, behavior, network reputation) plus an additive browser report/fingerprint; per-signal weights and thresholds; full decision breakdown in the dashboard. |
 | Widget | Shadow DOM isolated, 25 KB gzipped, themes and sizes, CSS custom properties, logo/background/branding, six locales, keyboard access and reduced motion. Default **checkbox mode**: an "I'm not a bot" box starts verification and opens every challenge in a popup; `widget.verification_mode: "inline"` (or `verificationMode` render option) keeps the auto-start inline panel. Customizable in Appearance. |
-| Admin dashboard | Overview, sites, API keys and rotation, challenge configuration (including the always-require-a-challenge override and image asset-pack selection), appearance editor with live preview, browser intelligence, asset manager, analytics, sign-in protection, security posture and audit log. Light/dark themes with four accent schemes. |
+| Admin dashboard | Overview, sites, API keys and rotation, challenge configuration (including the always-require-a-challenge override and image asset-pack selection), **Access** (action policies, crawler/agent policy, traffic mode, integrity checks, service-check simulator and 24h summary), appearance editor with live preview, browser intelligence, asset manager, analytics, sign-in protection, security posture and audit log. Light/dark themes with four accent schemes. |
 | Images and assets | 154 original MIT illustrations in seven categories, per-site uploads (JPEG/PNG/WebP), validated ZIP pack imports with `pack.json` manifests, plus optional CC0 photo and Kenney sprite packs. |
 | Integrations | Plain HTML, React, Vue 3 and Svelte wrappers; Go, Python and Rust server SDKs with framework middleware; REST `siteverify` for any language. |
 | Security | PBKDF2-SHA256 admin passwords with a 12–200 character policy, lockout, 30-minute idle sessions, optional Verity sign-in challenge, canonical admin host, HMAC-signed cookies, per-session CSRF tokens, strict CSP, minimal `/health`, no CORS on `siteverify`, `security.txt`, rate limits, trusted-proxy handling and content-validated uploads. |
-| Operations | Docker/Compose/Caddy, systemd, cross-platform binaries, SQLite WAL with embedded migrations, backup command and responsive default limits. |
+| Operations | Docker/Compose/Caddy, systemd, cross-platform binaries, SQLite WAL with embedded migrations, backup command, reverse-proxy HTML page gate (`verity-gate`), canary CLI/GitHub Action and responsive default limits. |
 
-![Verity widget states: passive success, arithmetic challenge, image challenge](assets/widget-states.png)
+![Verity widget states: verified success, matching-pairs image challenge in a popup, and an arithmetic challenge popup in dark mode](assets/widget-states.png)
 
 ![Browser intelligence page with explainable risk signals](assets/dashboard-intelligence.png)
+
+![Access page with action policies, crawler/agent policy, traffic mode and integrity checks](assets/dashboard-access.png)
+
+![Service check simulator showing GPTBot classified as ai_training and blocked, with the 24h agent traffic summary above](assets/dashboard-access-simulator.png)
 
 ## Quick start
 

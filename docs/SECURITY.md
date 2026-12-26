@@ -70,7 +70,7 @@ All randomness comes from `crypto/rand`. Verification tokens live 120 seconds by
 ## Risk and privacy
 
 - Public API endpoints set no cookies. The widget carries its opaque session token in request bodies / `X-Verity-Session`; only the dashboard uses a first-party `verity_admin` cookie. Cross-origin responses never allow credentials.
-- No canvas, audio, font or hardware fingerprinting. The browser report is limited to booleans (`js`, `webcrypto`, `worker`) and an initialization time.
+- The widget sends a bounded environment vector (timezone, languages, screen/DPR bucket, hardware hints, `webdriver`, hashed canvas/WebGL digests) plus aggregate interaction summaries. The server stores only a per-install salted keyed hash for a short window; raw values are never persisted, there are no cross-site identifiers and no third-party calls. These claims are additive risk only: they can raise friction but never lower a score or grant passive approval. There is no audio probing, font enumeration or accessibility gating.
 - Raw IPs and raw user agents are not stored in the database. IPv6 addresses are grouped by /64 for hashing and rate limiting, because one client typically controls an entire /64.
 - Session records store a hash of the IP, a hash of the User-Agent and counters.
 - `audit_logs` keep decisions, scores, reasons and signal summaries for administrator visibility and are pruned by the retention job (default 30 days). They never contain cookies, session tokens or full headers. Non-critical audit rows are written from an in-memory queue in small batches (20 ms); admin actions and abuse events are synchronous. A hard crash can lose the last few milliseconds of queued audit rows — never tokens, rate limits or consumption state.

@@ -17,7 +17,8 @@ guide covers setup, standards, tests, licensing and review.
   responses. Test correct, wrong, expired and exhausted paths.
 - **Risk signals** — add collectors/policies in `internal/risk` with explanation,
   confidence, disposition and weight overrides; unavailable signals contribute
-  zero. No fingerprinting or cross-site identifiers.
+  zero. Privacy fingerprints are hashed per-install and never stored raw; no
+  cross-site identifiers and no third-party calls.
 - **Dashboard and widget** — strict TypeScript, no framework or runtime deps;
   keep the widget Shadow DOM isolated, accessible, tested and under budget.
 - **Docs and screenshots** — fixes to `docs/*.md`, `docs/index.md` and screenshots

@@ -6,6 +6,7 @@
 // Requires: bin/verity (make build), ImageMagick (`magick`), Python 3 + Pillow
 // for the widget state strip, and Playwright's Chromium.
 import { spawn, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -244,14 +245,23 @@ async function main() {
       if (i === 59) throw new Error("image challenge tiles did not finish loading");
     }
     const srcs = await page.locator(".v-tile img").evaluateAll((imgs) => imgs.map((i) => i.src));
+    // Tile URLs are opaque per-response aliases, so identify the matching pair
+    // by downloaded image bytes rather than by URL equality.
+    const digests = [];
+    for (const src of srcs) {
+      const rs = await fetch(src);
+      if (!rs.ok) throw new Error(`tile fetch failed: ${rs.status}`);
+      digests.push(createHash("sha256").update(Buffer.from(await rs.arrayBuffer())).digest("hex"));
+    }
     const counts = new Map();
-    srcs.forEach((s, i) => counts.set(s, [...(counts.get(s) || []), i]));
+    digests.forEach((d, i) => counts.set(d, [...(counts.get(d) || []), i]));
     const pair = [...counts.values()].find((v) => v.length === 2);
+    if (!pair) throw new Error(`no matching image pair among ${digests.length} tiles`);
     const tiles = page.locator(".v-tile");
     await tiles.nth(pair[0]).click();
     await tiles.nth(pair[1]).click();
     await page.waitForTimeout(350);
-    await page.locator(".v-root").screenshot({ path: path.join(TMP, "state-image.png") });
+    await page.locator(".v-dialog").screenshot({ path: path.join(TMP, "state-image.png") });
     await ctx.close();
   }
 
@@ -264,7 +274,7 @@ async function main() {
     await page.locator("[data-input=answer]").waitFor({ timeout: 20000 });
     await page.locator("[data-input=answer]").fill("24");
     await page.waitForTimeout(300);
-    await page.locator(".v-root").screenshot({ path: path.join(TMP, "state-arithmetic.png") });
+    await page.locator(".v-dialog").screenshot({ path: path.join(TMP, "state-arithmetic.png") });
     await ctx.close();
   }
 
@@ -325,6 +335,24 @@ async function main() {
     await tp.locator(".asset-card").first().waitFor({ timeout: 15000 });
     await tp.waitForTimeout(2000);
     await tp.screenshot({ path: path.join(OUT, "assets-packs.png"), fullPage: false });
+
+    // Agent-hardened Access page: top section (action + agent policy).
+    await tp.goto(`${API}/admin/#/access`);
+    await tp.locator("form[aria-label='Simulate service check']").waitFor({ timeout: 15000 });
+    await tp.evaluate(() => window.scrollTo(0, 0));
+    await tp.waitForTimeout(1400);
+    await tp.screenshot({ path: path.join(OUT, "dashboard-access.png"), fullPage: false });
+
+    // Service check simulator with a live result (GPTBot -> blocked).
+    const simForm = tp.locator("form[aria-label='Simulate service check']");
+    const simInputs = simForm.locator("input");
+    await simInputs.nth(0).fill("Mozilla/5.0 (compatible; GPTBot/1.0; +https://openai.com/gptbot)");
+    await simInputs.nth(1).fill("203.0.113.10");
+    await simForm.locator("button[type=submit]").click();
+    await tp.locator(".sim-result").first().waitFor({ timeout: 15000 });
+    await simForm.evaluate((el) => el.closest(".card")?.scrollIntoView({ block: "start" }));
+    await tp.waitForTimeout(500);
+    await tp.screenshot({ path: path.join(OUT, "dashboard-access-simulator.png"), fullPage: false });
 
     await tall.close();
     await ctx.close();

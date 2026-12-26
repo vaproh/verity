@@ -53,11 +53,11 @@ No Redis. No Postgres. No third-party verification APIs. No telemetry phoning ho
 ## Why Verity
 
 - **One binary, 16 MB.** Server, widget, dashboard, migrations, fonts, 154 built-in illustrations, audio samples and tests are compiled in. SQLite (pure Go) is the only datastore.
-- **Adaptive, not annoying.** A deterministic risk score chooses between passive approval, a silent proof-of-work, an interactive challenge, a stronger challenge, or a block. Real browsers usually see nothing at all; `curl` and headless browsers get challenged.
+- **Adaptive, not annoying.** A deterministic risk score chooses between passive approval, a silent proof-of-work, an interactive challenge, a stronger challenge, or a block. Production's agent-hardened profile adds a single-use ticket PoW and a strong first-visit challenge for new client identities, then silent PoW within a small per-client quota for verified humans; `curl`, scripts and unverified agents get tickets, strong visual challenges or blocks.
 - **Explainable by design.** Every decision lists its signals — name, category, value, confidence, availability, disposition, points and a plain-English explanation. No opaque "risk: 0.73".
 - **Five challenge providers.** Proof of work (Web Worker), arithmetic, image selection (3 modes), text recognition and an accessibility audio challenge. All answers stay server-side.
 - **Beautiful, accessible widget.** 25 KB gzipped, Shadow DOM isolated, light/dark/auto themes, size variants, CSS custom properties, six languages, keyboard-first, reduced-motion aware, audio alternative. Passes axe with zero violations.
-- **Privacy-first.** No canvas/audio/font fingerprinting, no cross-site device IDs, no cookies on the public API. IPs and user agents are stored only as keyed hashes (IPv6 grouped by /64). No external requests at runtime.
+- **Privacy-first.** The widget sends a bounded environment vector (timezone, languages, screen/hardware buckets, `webdriver`, hashed canvas/WebGL digests) and aggregate interaction summaries; the server stores only a salted per-install keyed hash, never raw values. No cross-site device IDs, no audio/font probing, no accessibility gating, no cookies on the public API, no external runtime requests. IPs and user agents are stored only as keyed hashes (IPv6 grouped by /64).
 - **Serious about tokens.** 256-bit opaque tokens, stored only as SHA-256 hashes, site/action/session/hostname-bound, single-use, atomically consumed in SQLite. A replay test with 40 concurrent requests yields exactly one winner.
 - **Self-hosting is the happy path.** Docker image, Compose examples (plain + Caddy), systemd unit, standalone cross-platform binaries, YAML + environment overrides, and production safety checks that refuse to start with weak defaults.
 
@@ -180,7 +180,7 @@ Release archives include `verity`, `verity.yaml.example`, README and LICENSE for
 Styling precedence: server defaults → page CSS custom properties on the container (`#captcha { --v-primary: #0f766e; --v-radius: 16px; }`) → explicit `render()` options. Supported properties: `--v-primary`, `--v-background`, `--v-text`, `--v-border`, `--v-muted`, `--v-success`, `--v-error`, `--v-radius`, `--v-font`.
 
 <p align="center">
-  <img src="docs/assets/widget-states.png" alt="Verity widget states: passive success, arithmetic challenge, image challenge" width="900">
+  <img src="docs/assets/widget-states.png" alt="Verity widget states: verified success, matching-pairs image popup and arithmetic challenge popup in dark mode" width="900">
 </p>
 
 ## Verify tokens on your backend
@@ -439,12 +439,16 @@ Per-site settings live in the dashboard (or `PATCH /api/v1/admin/sites/{id}`): w
 
 ## Admin dashboard
 
-The **Access** page configures action policies (assurance floor, TTL, IP binding, mint quotas), the crawler/agent policy and its balanced preset, traffic modes (`normal`, `guarded`, `under_attack`, `block_new` / automatic), and integrity markers with live hit counts. Runtime branding can be disabled (`widget.branding: false`) or replaced with a custom logo.
+The **Access** page configures action policies (assurance floor, TTL, IP binding, mint quotas), the crawler/agent policy and its balanced preset, traffic modes (`normal`, `guarded`, `under_attack`, `block_new` / automatic), integrity markers with live hit counts, and a service-check simulator with 24-hour agent outcome summary. Runtime branding can be disabled (`widget.branding: false`) or replaced with a custom logo.
+
+<p align="center">
+  <img src="docs/assets/dashboard-access.png" alt="Access page: action policies, agent policy, traffic mode, integrity checks and simulator" width="900">
+</p>
 
 
 Served at `/admin/` from the same binary. Sign in with the configured admin credentials; mutations require a per-session CSRF token and a `SameSite=Strict` cookie. The console ships with **System / Light / Dark** themes and four accent schemes (**Ultramarine**, **Emerald**, **Rose**, **Slate**), persisted per browser in `localStorage`.
 
-Admin accounts are protected by default: passwords must be **12–200 characters** with at least two of upper/lower case, digits and symbols, must not contain the username or common/placeholder strings (production refuses weak or placeholder `admin.password` values at startup; `hash-password` validates the same policy); sign-in locks an IP out for **15 minutes after 10 failed attempts**, sessions expire after **30 minutes of inactivity** (12 hours absolute), and every admin sign-in can optionally require a real **Verity challenge**. Turn on *Sign-in protection* on the **Security** page: the first enable creates a hidden internal site (invisible to site lists, analytics, asset routes and site routes) pinned to a stricter risk policy, so a fresh browser-shaped visitor gets an **interactive challenge** (arithmetic/image/text) instead of a passive token; only a returning verified session (score 0) passes passively. The login form renders the real widget with action `admin_login`, and `/api/v1/admin/login` consumes the token atomically before checking the password. The option is off by default and needs no config file edits. The challenge raises the cost of automated attacks but is not bot-proof (vision models can read image/text challenges); keep a strong password, lockout and rate limits, and consider Cloudflare Access, mTLS or passkeys in front of the console for higher assurance.
+Admin accounts are protected by default: passwords must be **12–200 characters** with at least two of upper/lower case, digits and symbols, must not contain the username or common/placeholder strings (production refuses weak or placeholder `admin.password` values at startup; `hash-password` validates the same policy); sign-in locks an IP out for **15 minutes after 10 failed attempts**, sessions expire after **30 minutes of inactivity** (12 hours absolute), and every admin sign-in can optionally require a real **Verity challenge**. Turn on *Sign-in protection* on the **Security** page: the first enable creates a hidden internal site (invisible to site lists, analytics, asset routes and site routes) pinned to a stricter risk policy and inheriting the hardened profile, so a first-time sign-in pays the ticket PoW and clears a **strong interactive challenge**; a verified returning browser gets quota-limited silent PoW and 90+ is blocked. The login form renders the real widget with action `admin_login`, and `/api/v1/admin/login` consumes the token atomically before checking the password. The option is off by default and needs no config file edits. The challenge raises the cost of automated attacks but is not bot-proof (vision models can read image/text challenges); keep a strong password, lockout and rate limits, and consider Cloudflare Access, mTLS or passkeys in front of the console for higher assurance.
 
 | Page | What it does |
 |---|---|

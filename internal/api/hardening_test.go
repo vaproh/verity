@@ -163,3 +163,62 @@ func TestProductionTicketFlowHTTP(t *testing.T) {
 		t.Fatalf("unexpected status after ticket: %s", data)
 	}
 }
+
+func TestAdminAgentSimulatorAndCatalog(t *testing.T) {
+	a := newAPITest(t, nil)
+	csrf := a.login()
+	site := a.createSite(csrf, "sim-site", nil)
+	auth := map[string]string{"X-CSRF-Token": csrf}
+
+	resp, data := a.json("GET", "/api/v1/admin/agents/catalog", nil, nil)
+	expectStatus(t, resp, data, 200)
+	cat := decode(t, data)
+	if len(cat["categories"].([]any)) == 0 {
+		t.Fatalf("catalog missing categories: %s", data)
+	}
+
+	resp, data = a.json("POST", "/api/v1/admin/agents/simulate", map[string]any{
+		"site_id": site.ID, "user_agent": "Mozilla/5.0 (compatible; GPTBot/1.0; +https://openai.com/gptbot)", "ip": "203.0.113.10",
+	}, auth)
+	expectStatus(t, resp, data, 200)
+	res := decode(t, data)
+	cls := res["classification"].(map[string]any)
+	dec := res["decision"].(map[string]any)
+	if cls["class"] != "ai_training" || cls["crawler"] != "gptbot" || dec["action"] != "block" {
+		t.Fatalf("unexpected GPTBot simulation: %s", data)
+	}
+
+	resp, data = a.json("POST", "/api/v1/admin/agents/simulate", map[string]any{
+		"site_id": site.ID, "user_agent": "Mozilla/5.0 (compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot)", "ip": "104.210.140.130",
+	}, auth)
+	expectStatus(t, resp, data, 200)
+	res = decode(t, data)
+	cls = res["classification"].(map[string]any)
+	dec = res["decision"].(map[string]any)
+	if cls["class"] != "ai_search" || cls["verified"] != true || dec["action"] != "limited" {
+		t.Fatalf("unexpected OAI simulation: %s", data)
+	}
+
+	resp, data = a.json("POST", "/api/v1/admin/agents/simulate", map[string]any{
+		"site_id": site.ID, "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36", "ip": "203.0.113.10",
+	}, auth)
+	expectStatus(t, resp, data, 200)
+	res = decode(t, data)
+	if res["classification"].(map[string]any)["class"] != "" {
+		t.Fatalf("human UA should have empty class: %s", data)
+	}
+
+	resp, data = a.json("POST", "/api/v1/admin/agents/simulate", map[string]any{
+		"site_id": site.ID, "user_agent": "curl/8.0", "ip": "not-an-ip",
+	}, auth)
+	expectStatus(t, resp, data, 422)
+
+	resp, data = a.json("GET", "/api/v1/admin/sites/"+site.ID+"/agents/summary", nil, nil)
+	expectStatus(t, resp, data, 200)
+	sum := decode(t, data)
+	for _, k := range []string{"blocked", "limited", "challenged", "allowed"} {
+		if _, ok := sum[k]; !ok {
+			t.Fatalf("summary missing %q: %s", k, data)
+		}
+	}
+}

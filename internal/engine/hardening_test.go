@@ -307,3 +307,47 @@ func TestHostingRaisesChallengeAndWebdriverBlocks(t *testing.T) {
 		t.Fatalf("hosting+webdriver error = %v, want risk_blocked", err)
 	}
 }
+
+func TestTrafficModesAndIntegrityEscalation(t *testing.T) {
+	env := hardenedEnv(t)
+	cfg := domain.DefaultSiteConfig()
+	cfg.Traffic.TicketDifficulty = 8
+	cfg.AgentPolicy.Enabled = false
+	cfg.ActionPolicy.Default.MinAssurance = "any"
+	f := env.newSite(cfg)
+
+	// Canary hit escalates automatically (thresholds set low for the test).
+	env.eng.traffic.setThresholds(f.site.ID, 1, 2)
+	m := &domain.IntegrityMarker{ID: "itm_test", SiteID: f.site.ID, Label: "t", Kind: "marker", Token: "vc_testmarker12345678", CreatedAt: env.clock}
+	if err := env.store.CreateIntegrityMarker(env.ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ierr := env.eng.RecordIntegrityHit(env.ctx, m.Token, "203.0.113.10"); ierr != nil {
+		t.Fatal(ierr)
+	}
+	mode, auto := env.eng.TrafficMode(env.ctx, f.site.ID)
+	if mode != "under_attack" || !auto {
+		t.Fatalf("after canary hits: mode=%q auto=%v, want under_attack true", mode, auto)
+	}
+	// Cool-down returns to normal after 5 quiet minutes.
+	env.clock = env.clock.Add(6 * time.Minute)
+	mode, _ = env.eng.TrafficMode(env.ctx, f.site.ID)
+	if mode != "normal" {
+		t.Fatalf("after cooldown: mode=%q, want normal", mode)
+	}
+
+	// Manual block_new freezes challenge creation.
+	if _, _, serr := env.eng.SetTrafficMode(env.ctx, f.site.ID, "block_new", true, env.clock); serr != nil {
+		t.Fatal(serr)
+	}
+	req := env.chromeRequest(f)
+	_, err := env.eng.CreateChallenge(env.ctx, req)
+	var ee *Error
+	if !errors.As(err, &ee) || ee.Code != CodeTrafficBlocked {
+		t.Fatalf("block_new error = %v, want traffic_blocked", err)
+	}
+	// Releasing the override resumes automatic mode.
+	if _, auto, err := env.eng.SetTrafficMode(env.ctx, f.site.ID, "", false, env.clock); err != nil || !auto {
+		t.Fatalf("release traffic: auto=%v err=%v", auto, err)
+	}
+}

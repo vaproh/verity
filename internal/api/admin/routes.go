@@ -25,6 +25,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/sites/{id}/integrity", h.authed(h.ListIntegrity))
 	mux.HandleFunc("POST /api/v1/admin/sites/{id}/integrity", h.authed(h.CreateIntegrity))
 	mux.HandleFunc("DELETE /api/v1/admin/sites/{id}/integrity/{itemId}", h.authed(h.DeleteIntegrity))
+	mux.HandleFunc("GET /api/v1/admin/sites/{id}/agents/summary", h.authed(h.AgentSummary))
+	mux.HandleFunc("GET /api/v1/admin/agents/catalog", h.authed(h.AgentCatalog))
+	mux.HandleFunc("POST /api/v1/admin/agents/simulate", h.authed(h.SimulateAgent))
 	mux.HandleFunc("GET /api/v1/admin/sites/{id}/keys", h.authed(h.ListKeys))
 	mux.HandleFunc("POST /api/v1/admin/sites/{id}/keys/rotate", h.authed(h.RotateKeys))
 

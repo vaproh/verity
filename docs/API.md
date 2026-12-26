@@ -511,3 +511,14 @@ overrides and 50 agent rules; rule categories `ai_search`, `ai_training`,
 `ai_crawler_other`, `search_engine`, `browser_automation`, `scanner`,
 `http_library`, `unknown_agent`; agent actions `allow|limited|challenge|block`;
 rule `verified` is optional; ticket difficulty 8–24.
+
+### Agent simulator and traffic summary
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/v1/admin/agents/catalog` | Categories, actions, providers and verified crawler IDs known to this build. |
+| `POST` | `/api/v1/admin/agents/simulate` | Body `{"site_id","user_agent","ip"}`. Classifies the UA/IP (`class`, `crawler`, `verified`, `hosting`, `proxy`), evaluates the site's agent policy (`action`, `challenge_provider`, `matched_rule_index`, optional `limits`) and reports the current `traffic` mode. No challenge, token or audit row is created. |
+| `GET` | `/api/v1/admin/sites/{id}/agents/summary` | Counts of agent policy outcomes in the last 24 hours: `{"blocked","limited","challenged","allowed"}`. |
+
+Simulation is read-only and requires an admin session. Invalid IPs or missing
+fields return `422 validation_failed`.

@@ -576,6 +576,7 @@ type agentDecision struct {
 	Action            string
 	ChallengeProvider string
 	Limits            domain.AgentLimits
+	MatchedRule       int
 }
 
 type crawlerPattern struct {
@@ -689,14 +690,84 @@ func (e *Engine) evaluateAgentPolicy(cfg *domain.SiteConfig, ua, ip string) agen
 	verified := e.agentVerified(crawler, ip)
 	ap := cfg.AgentPolicy
 	if !ap.Enabled {
-		return agentDecision{Matched: true, Class: class, Crawler: crawler, Verified: verified, Action: "", ChallengeProvider: "auto"}
+		return agentDecision{Matched: true, Class: class, Crawler: crawler, Verified: verified, Action: "", ChallengeProvider: "auto", MatchedRule: -1}
 	}
-	for _, r := range ap.Rules {
+	for i, r := range ap.Rules {
 		if matchAgentRule(r, class, crawler, verified) {
-			return agentDecision{Matched: true, Class: class, Crawler: crawler, Verified: verified, Action: r.Action, ChallengeProvider: r.ChallengeProvider, Limits: r.Limits}
+			return agentDecision{Matched: true, Class: class, Crawler: crawler, Verified: verified, Action: r.Action, ChallengeProvider: r.ChallengeProvider, Limits: r.Limits, MatchedRule: i}
 		}
 	}
-	return agentDecision{Matched: true, Class: class, Crawler: crawler, Verified: verified, Action: ap.DefaultAction, ChallengeProvider: ap.DefaultChallengeProvider}
+	return agentDecision{Matched: true, Class: class, Crawler: crawler, Verified: verified, Action: ap.DefaultAction, ChallengeProvider: ap.DefaultChallengeProvider, MatchedRule: -1}
+}
+
+// SimulationClassification is the caller classification returned by SimulateAgent.
+type SimulationClassification struct {
+	Class    string `json:"class"`
+	Crawler  string `json:"crawler"`
+	Verified bool   `json:"verified"`
+	Hosting  bool   `json:"hosting"`
+	Proxy    bool   `json:"proxy"`
+}
+
+// SimulationDecision is the policy outcome returned by SimulateAgent.
+type SimulationDecision struct {
+	Action            string              `json:"action"`
+	ChallengeProvider string              `json:"challenge_provider"`
+	MatchedRuleIndex  int                 `json:"matched_rule_index"`
+	Limits            *domain.AgentLimits `json:"limits,omitempty"`
+}
+
+// SimulationResult is the admin simulator verdict for one UA/IP pair.
+type SimulationResult struct {
+	Classification SimulationClassification `json:"classification"`
+	Decision       SimulationDecision       `json:"decision"`
+	Traffic        map[string]any           `json:"traffic"`
+}
+
+// SimulateAgent classifies a synthetic request and evaluates the site's
+// agent policy without creating challenges, tokens or audit rows.
+func (e *Engine) SimulateAgent(ctx context.Context, siteID string, cfg *domain.SiteConfig, ua, ip string) SimulationResult {
+	class, crawler := "", ""
+	if id, role, ok := netrep.Crawler(ua); ok {
+		crawler, class = id, role
+	} else {
+		class, crawler = classifyAgentUA(ua)
+	}
+	verified := e.agentVerified(crawler, ip)
+	hostingProvider, hosting := netrep.Hosting(ip)
+	_, proxy := netrep.Proxy(ip)
+	ag := e.evaluateAgentPolicy(cfg, ua, ip)
+	res := SimulationResult{
+		Classification: SimulationClassification{
+			Class: class, Crawler: crawler, Verified: verified, Hosting: hosting, Proxy: proxy,
+		},
+		Decision: SimulationDecision{Action: "challenge", ChallengeProvider: "auto", MatchedRuleIndex: -1},
+	}
+	if class != "" && ag.Matched && ag.Action != "" {
+		res.Decision.Action = ag.Action
+		res.Decision.ChallengeProvider = ag.ChallengeProvider
+		res.Decision.MatchedRuleIndex = ag.MatchedRule
+		if ag.Action == "challenge" && res.Decision.ChallengeProvider == "" {
+			res.Decision.ChallengeProvider = cfg.AgentPolicy.DefaultChallengeProvider
+			if res.Decision.ChallengeProvider == "" {
+				res.Decision.ChallengeProvider = "pow"
+			}
+		}
+		if ag.Action == "limited" {
+			lim := ag.Limits
+			if lim.PerMinute == 0 {
+				lim.PerMinute = 60
+			}
+			if lim.PerDay == 0 {
+				lim.PerDay = 10000
+			}
+			res.Decision.Limits = &lim
+		}
+	}
+	mode, auto := e.TrafficMode(ctx, siteID)
+	res.Traffic = map[string]any{"mode": mode, "auto": auto}
+	_ = hostingProvider
+	return res
 }
 
 // issuePolicyToken issues a policy token (allow/limited) for a matched agent

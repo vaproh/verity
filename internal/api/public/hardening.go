@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"regexp"
 
+	"github.com/vaproh/verity/internal/engine"
 	"github.com/vaproh/verity/internal/storage"
 )
 
@@ -18,7 +19,12 @@ func (h *Handler) Canary(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	t := r.PathValue("token")
 	if canaryTokenRe.MatchString(t) && h.Engine != nil {
-		if _, _, err := h.Engine.RecordIntegrityHit(r.Context(), t, h.IP.Resolve(r)); err != nil && !errors.Is(err, storage.ErrNotFound) {
+		ip := h.IP.Resolve(r)
+		if _, _, err := h.Engine.RecordIntegrityHit(r.Context(), t, ip); errors.Is(err, storage.ErrNotFound) {
+			if perr := h.Engine.RecordPublicIntegrityHit(r.Context(), t, ip); perr != nil && !errors.Is(perr, engine.ErrNotPublicMarker) {
+				h.Log.Error("public integrity hit failed", "error", perr)
+			}
+		} else if err != nil {
 			h.Log.Error("integrity hit failed", "error", err)
 		}
 	}

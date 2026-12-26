@@ -139,6 +139,17 @@ Active by default in production (`env: production`) on all sites:
 - **Integrity markers (canaries)**: randomized `vc_…` links served under
   `/c/{token}`. Hitting one records `integrity.canary_hit`, counts five abuse
   events, can escalate the traffic mode, and always returns a generic 404.
+- **Public documentation markers**: repository files may contain harmless
+  public marker links (`vc_pub_…`) with legacy-looking verifier keys. These
+  are not real credentials and need no admin registration or server-side
+  state. Detection only fires when an agent actually follows one: the hit is
+  audited as `integrity.public_marker_hit` (at most five rows per minute per
+  IP hash), adds three abuse events per unthrottled hit to the first non-internal
+  site so automatic traffic escalation still works, and always returns the same generic 404.
+  Anyone who reads the source or docs can recognize them, so they catch
+  automated repo-scraping agents that act on documentation rather than
+  passive readers. The token string is the version: rotating a decoy means
+  shipping a new `vc_pub_…` constant and updating the documentation URLs.
 - **Solver-farm resistance**: single-use short-lived action-scoped tokens,
   optional action/IP binding enforced on `siteverify`, persistent budgets by
   IP / prefix / action / site, and audit visibility. Verified checks are

@@ -31,6 +31,7 @@ Open `http://localhost:8080/admin/`, sign in, create a site and copy the embed s
 | Path | Contents |
 |---|---|
 | `cmd/verity` | binary entry point (`serve`, `backup`, `version`) |
+| `cmd/verity-gate` | reference reverse-proxy HTML page gate (`verity-gate`) |
 | `internal/domain` | shared types: site config, challenge states, risk signals, analytics |
 | `internal/config` | YAML config + environment overrides + validation |
 | `internal/storage` | `Store` interface, SQLite implementation and embedded migrations |

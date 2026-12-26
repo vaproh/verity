@@ -1,0 +1,21 @@
+# Caddy example for verity-gate: the public app host goes through the gate,
+# and the public Verity host serves the widget + siteverify API.
+#
+# Both domains are required. Keep the upstream app container private; only
+# Caddy is published on 80/443. See docs/PAGE_GATE.md.
+{$APP_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy gate:8080 {
+		header_up X-Forwarded-Proto {scheme}
+	}
+	header {
+		-Server
+	}
+}
+
+{$CAPTCHA_DOMAIN} {
+	reverse_proxy verity:8080
+	header {
+		-Server
+	}
+}

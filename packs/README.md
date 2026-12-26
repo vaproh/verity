@@ -7,7 +7,7 @@ binary — and install in one upload through the dashboard or the admin API.
 | Pack | Contents | License | Folder |
 |---|---|---|---|
 | **CC0 Photos** (`photos-cc0`) | 154 real photographs, 22 per category, 256×256 WebP (≈1.6 MiB) | CC0 1.0 — no attribution required | [`photos-cc0/`](photos-cc0/) |
-| **Kenney CC0 Sprites** (`kenney-cc0`) | 154 flat 2D object sprites, 22 per category, 256×256 PNG | CC0 1.0 — attribution not required | [`kenney-cc0/`](kenney-cc0/) |
+| **Kenney CC0 Sprites** (`kenney-cc0`) | 154 flat 2D object sprites, 22 per category, 256×256 PNG RGBA (≈4.6 MiB) | CC0 1.0 — attribution not required | [`kenney-cc0/`](kenney-cc0/) |
 
 Each pack covers the seven built-in categories (`animals`, `vehicles`, `food`,
 `nature`, `objects`, `architecture`, `household`) with 22 distinct tiles each,

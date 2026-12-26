@@ -414,8 +414,13 @@ Analytics are aggregated on demand from indexed tables (never on the verificatio
 - **ZIP collections:** up to 20 MiB, 200 entries, 60 MiB decompressed. Rejects path traversal, absolute/drive paths, symlinks, encrypted entries, nested archives, SVGs, oversize entries and decompression bombs; only validated images are written, under server-generated names.
 - **Add-on packs (one-step install):** a ZIP with a `pack.json` manifest (`verity-pack/1`, spec in [docs/API.md](docs/API.md#pack-archives-packjson)) installs a curated multi-category pack in one upload — every tile keeps its own category, label, license and source. Two ready-made packs live in [`packs/`](packs) and ship as release assets:
   - **CC0 Photos** — 154 real photographs (22 per category, 256×256 WebP, ≈1.6 MiB) from PxHere under CC0 1.0; no attribution required (`packs/photos-cc0/`).
-  - **Kenney CC0 Sprites** — flat 2D object sprites rendered to 256×256 tiles from Kenney's CC0 packs (`packs/kenney-cc0/`).
+  - **Kenney CC0 Sprites** — 154 flat 2D object sprites (22 per category, 256×256 PNG, ≈4.6 MiB) from 15 of Kenney's CC0 packs (`packs/kenney-cc0/`).
   Both are optional downloads; the built-in illustrations above stay embedded in the binary.
+
+<p align="center">
+  <img src="packs/photos-cc0/preview.png" alt="CC0 Photos add-on pack preview" width="620">
+  <img src="packs/kenney-cc0/preview.png" alt="Kenney CC0 Sprites add-on pack preview" width="620">
+</p>
 - **Per-site isolation:** uploads belong to one site and are only selected for that site's challenges. Asset URLs use 128-bit random identifiers.
 
 <p align="center">

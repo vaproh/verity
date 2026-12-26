@@ -1,0 +1,1088 @@
+{
+  "format": "verity-pack/1",
+  "pack": "kenney-cc0",
+  "title": "Kenney CC0 Sprites",
+  "description": "Flat 2D object sprites rendered as 256 px tiles for Verity image challenges.",
+  "license": "CC0 1.0",
+  "attribution": "Sprites by Kenney (kenney.nl), CC0 1.0. Attribution is not required.",
+  "assets": [
+    {
+      "file": "tiles/animals/bear.png",
+      "label": "Bear",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/animal-pack-remastered"
+    },
+    {
+      "file": "tiles/animals/chicken.png",
+      "label": "Chicken",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/animal-pack-remastered"
+    },
+    {
+      "file": "tiles/animals/cow.png",
+      "label": "Cow",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/animal-pack-remastered"
+    },
+    {
+      "file": "tiles/animals/dog.png",
+      "label": "Dog",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/animal-pack-remastered"
+    },
+    {
+      "file": "tiles/animals/duck.png",
+      "label": "Duck",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/animal-pack-remastered"
+    },
+    {
+      "file": "tiles/animals/elephant.png",
+      "label": "Elephant",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/animal-pack-remastered"
+    },
+    {
+      "file": "tiles/animals/giraffe.png",
+      "label": "Giraffe",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/animal-pack-remastered"
+    },
+    {
+      "file": "tiles/animals/gorilla.png",
+      "label": "Gorilla",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/animal-pack-remastered"
+    },
+    {
+      "file": "tiles/animals/hippo.png",
+      "label": "Hippo",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/animal-pack-remastered"
+    },
+    {
+      "file": "tiles/animals/horse.png",
+      "label": "Horse",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/animal-pack-remastered"
+    },
+    {
+      "file": "tiles/animals/monkey.png",
+      "label": "Monkey",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/animal-pack-remastered"
+    },
+    {
+      "file": "tiles/animals/owl.png",
+      "label": "Owl",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/animal-pack-remastered"
+    },
+    {
+      "file": "tiles/animals/panda.png",
+      "label": "Panda",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/animal-pack-remastered"
+    },
+    {
+      "file": "tiles/animals/parrot.png",
+      "label": "Parrot",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/animal-pack-remastered"
+    },
+    {
+      "file": "tiles/animals/penguin.png",
+      "label": "Penguin",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/animal-pack-remastered"
+    },
+    {
+      "file": "tiles/animals/pig.png",
+      "label": "Pig",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/animal-pack-remastered"
+    },
+    {
+      "file": "tiles/animals/rabbit.png",
+      "label": "Rabbit",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/animal-pack-remastered"
+    },
+    {
+      "file": "tiles/animals/rhino.png",
+      "label": "Rhino",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/animal-pack-remastered"
+    },
+    {
+      "file": "tiles/animals/sloth.png",
+      "label": "Sloth",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/animal-pack-remastered"
+    },
+    {
+      "file": "tiles/animals/walrus.png",
+      "label": "Walrus",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/animal-pack-remastered"
+    },
+    {
+      "file": "tiles/animals/whale.png",
+      "label": "Whale",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/animal-pack-remastered"
+    },
+    {
+      "file": "tiles/animals/zebra.png",
+      "label": "Zebra",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/animal-pack-remastered"
+    },
+    {
+      "file": "tiles/vehicles/ambulance.png",
+      "label": "Ambulance",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/car-kit"
+    },
+    {
+      "file": "tiles/vehicles/firetruck.png",
+      "label": "Firetruck",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/car-kit"
+    },
+    {
+      "file": "tiles/vehicles/police-car.png",
+      "label": "Police Car",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/car-kit"
+    },
+    {
+      "file": "tiles/vehicles/taxi.png",
+      "label": "Taxi",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/car-kit"
+    },
+    {
+      "file": "tiles/vehicles/sedan.png",
+      "label": "Sedan",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/car-kit"
+    },
+    {
+      "file": "tiles/vehicles/hatchback.png",
+      "label": "Hatchback",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/car-kit"
+    },
+    {
+      "file": "tiles/vehicles/race-car.png",
+      "label": "Race Car",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/car-kit"
+    },
+    {
+      "file": "tiles/vehicles/futuristic-race-car.png",
+      "label": "Futuristic Race Car",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/car-kit"
+    },
+    {
+      "file": "tiles/vehicles/suv.png",
+      "label": "SUV",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/car-kit"
+    },
+    {
+      "file": "tiles/vehicles/delivery-van.png",
+      "label": "Delivery Van",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/car-kit"
+    },
+    {
+      "file": "tiles/vehicles/box-truck.png",
+      "label": "Box Truck",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/car-kit"
+    },
+    {
+      "file": "tiles/vehicles/flatbed-truck.png",
+      "label": "Flatbed Truck",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/car-kit"
+    },
+    {
+      "file": "tiles/vehicles/pickup-truck.png",
+      "label": "Pickup Truck",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/car-kit"
+    },
+    {
+      "file": "tiles/vehicles/tractor.png",
+      "label": "Tractor",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/car-kit"
+    },
+    {
+      "file": "tiles/vehicles/front-loader.png",
+      "label": "Front Loader",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/car-kit"
+    },
+    {
+      "file": "tiles/vehicles/locomotive.png",
+      "label": "Locomotive",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/train-kit"
+    },
+    {
+      "file": "tiles/vehicles/bullet-train.png",
+      "label": "Bullet Train",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/train-kit"
+    },
+    {
+      "file": "tiles/vehicles/classic-tram.png",
+      "label": "Classic Tram",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/train-kit"
+    },
+    {
+      "file": "tiles/vehicles/sailboat.png",
+      "label": "Sailboat",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/watercraft-kit"
+    },
+    {
+      "file": "tiles/vehicles/cargo-ship.png",
+      "label": "Cargo Ship",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/watercraft-kit"
+    },
+    {
+      "file": "tiles/vehicles/speedboat.png",
+      "label": "Speedboat",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/watercraft-kit"
+    },
+    {
+      "file": "tiles/vehicles/cruise-ship.png",
+      "label": "Cruise Ship",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/watercraft-kit"
+    },
+    {
+      "file": "tiles/food/apple.png",
+      "label": "Apple",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/food-kit"
+    },
+    {
+      "file": "tiles/food/avocado.png",
+      "label": "Avocado",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/food-kit"
+    },
+    {
+      "file": "tiles/food/banana.png",
+      "label": "Banana",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/food-kit"
+    },
+    {
+      "file": "tiles/food/bread.png",
+      "label": "Bread",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/food-kit"
+    },
+    {
+      "file": "tiles/food/burger.png",
+      "label": "Burger",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/food-kit"
+    },
+    {
+      "file": "tiles/food/cake.png",
+      "label": "Cake",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/food-kit"
+    },
+    {
+      "file": "tiles/food/carrot.png",
+      "label": "Carrot",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/food-kit"
+    },
+    {
+      "file": "tiles/food/cheese.png",
+      "label": "Cheese",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/food-kit"
+    },
+    {
+      "file": "tiles/food/cherries.png",
+      "label": "Cherries",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/food-kit"
+    },
+    {
+      "file": "tiles/food/cookie.png",
+      "label": "Cookie",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/food-kit"
+    },
+    {
+      "file": "tiles/food/croissant.png",
+      "label": "Croissant",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/food-kit"
+    },
+    {
+      "file": "tiles/food/cupcake.png",
+      "label": "Cupcake",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/food-kit"
+    },
+    {
+      "file": "tiles/food/donut.png",
+      "label": "Donut",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/food-kit"
+    },
+    {
+      "file": "tiles/food/french-fries.png",
+      "label": "French Fries",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/food-kit"
+    },
+    {
+      "file": "tiles/food/grapes.png",
+      "label": "Grapes",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/food-kit"
+    },
+    {
+      "file": "tiles/food/hot-dog.png",
+      "label": "Hot Dog",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/food-kit"
+    },
+    {
+      "file": "tiles/food/lemon.png",
+      "label": "Lemon",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/food-kit"
+    },
+    {
+      "file": "tiles/food/orange.png",
+      "label": "Orange",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/food-kit"
+    },
+    {
+      "file": "tiles/food/strawberry.png",
+      "label": "Strawberry",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/food-kit"
+    },
+    {
+      "file": "tiles/food/sushi.png",
+      "label": "Sushi",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/food-kit"
+    },
+    {
+      "file": "tiles/food/taco.png",
+      "label": "Taco",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/food-kit"
+    },
+    {
+      "file": "tiles/food/watermelon.png",
+      "label": "Watermelon",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/food-kit"
+    },
+    {
+      "file": "tiles/household/cushioned-chair.png",
+      "label": "Cushioned Chair",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/furniture-kit"
+    },
+    {
+      "file": "tiles/household/sofa.png",
+      "label": "Sofa",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/furniture-kit"
+    },
+    {
+      "file": "tiles/household/bed.png",
+      "label": "Bed",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/furniture-kit"
+    },
+    {
+      "file": "tiles/household/bathtub.png",
+      "label": "Bathtub",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/furniture-kit"
+    },
+    {
+      "file": "tiles/household/toilet.png",
+      "label": "Toilet",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/furniture-kit"
+    },
+    {
+      "file": "tiles/household/bathroom-sink.png",
+      "label": "Bathroom Sink",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/furniture-kit"
+    },
+    {
+      "file": "tiles/household/shower.png",
+      "label": "Shower",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/furniture-kit"
+    },
+    {
+      "file": "tiles/household/refrigerator.png",
+      "label": "Refrigerator",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/furniture-kit"
+    },
+    {
+      "file": "tiles/household/stove.png",
+      "label": "Stove",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/furniture-kit"
+    },
+    {
+      "file": "tiles/household/microwave.png",
+      "label": "Microwave",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/furniture-kit"
+    },
+    {
+      "file": "tiles/household/washing-machine.png",
+      "label": "Washing Machine",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/furniture-kit"
+    },
+    {
+      "file": "tiles/household/bookshelf.png",
+      "label": "Bookshelf",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/furniture-kit"
+    },
+    {
+      "file": "tiles/household/coffee-table.png",
+      "label": "Coffee Table",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/furniture-kit"
+    },
+    {
+      "file": "tiles/household/dining-table.png",
+      "label": "Dining Table",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/furniture-kit"
+    },
+    {
+      "file": "tiles/household/desk.png",
+      "label": "Desk",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/furniture-kit"
+    },
+    {
+      "file": "tiles/household/office-chair.png",
+      "label": "Office Chair",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/furniture-kit"
+    },
+    {
+      "file": "tiles/household/floor-lamp.png",
+      "label": "Floor Lamp",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/furniture-kit"
+    },
+    {
+      "file": "tiles/household/table-lamp.png",
+      "label": "Table Lamp",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/furniture-kit"
+    },
+    {
+      "file": "tiles/household/television.png",
+      "label": "Television",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/furniture-kit"
+    },
+    {
+      "file": "tiles/household/rug.png",
+      "label": "Rug",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/furniture-kit"
+    },
+    {
+      "file": "tiles/household/potted-plant.png",
+      "label": "Potted Plant",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/furniture-kit"
+    },
+    {
+      "file": "tiles/household/trash-can.png",
+      "label": "Trash Can",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/furniture-kit"
+    },
+    {
+      "file": "tiles/objects/axe.png",
+      "label": "Axe",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/survival-kit"
+    },
+    {
+      "file": "tiles/objects/hammer.png",
+      "label": "Hammer",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/survival-kit"
+    },
+    {
+      "file": "tiles/objects/pickaxe.png",
+      "label": "Pickaxe",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/survival-kit"
+    },
+    {
+      "file": "tiles/objects/shovel.png",
+      "label": "Shovel",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/survival-kit"
+    },
+    {
+      "file": "tiles/objects/treasure-chest.png",
+      "label": "Treasure Chest",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/survival-kit"
+    },
+    {
+      "file": "tiles/objects/barrel.png",
+      "label": "Barrel",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/survival-kit"
+    },
+    {
+      "file": "tiles/objects/signpost.png",
+      "label": "Signpost",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/survival-kit"
+    },
+    {
+      "file": "tiles/objects/gift.png",
+      "label": "Gift",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/holiday-kit"
+    },
+    {
+      "file": "tiles/objects/snowman.png",
+      "label": "Snowman",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/holiday-kit"
+    },
+    {
+      "file": "tiles/objects/sled.png",
+      "label": "Sled",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/holiday-kit"
+    },
+    {
+      "file": "tiles/objects/wreath.png",
+      "label": "Wreath",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/holiday-kit"
+    },
+    {
+      "file": "tiles/objects/candy-cane.png",
+      "label": "Candy Cane",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/holiday-kit"
+    },
+    {
+      "file": "tiles/objects/lantern.png",
+      "label": "Lantern",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/holiday-kit"
+    },
+    {
+      "file": "tiles/objects/wooden-cart.png",
+      "label": "Wooden Cart",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/fantasy-town-kit"
+    },
+    {
+      "file": "tiles/objects/gacha-machine.png",
+      "label": "Gacha Machine",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/mini-shop"
+    },
+    {
+      "file": "tiles/objects/shopping-cart.png",
+      "label": "Shopping Cart",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/mini-shop"
+    },
+    {
+      "file": "tiles/objects/hand-truck.png",
+      "label": "Hand Truck",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/mini-shop"
+    },
+    {
+      "file": "tiles/objects/arcade-machine.png",
+      "label": "Arcade Machine",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/mini-arcade"
+    },
+    {
+      "file": "tiles/objects/pinball-machine.png",
+      "label": "Pinball Machine",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/mini-arcade"
+    },
+    {
+      "file": "tiles/objects/claw-machine.png",
+      "label": "Claw Machine",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/mini-arcade"
+    },
+    {
+      "file": "tiles/objects/vending-machine.png",
+      "label": "Vending Machine",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/mini-arcade"
+    },
+    {
+      "file": "tiles/objects/cash-register.png",
+      "label": "Cash Register",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/mini-arcade"
+    },
+    {
+      "file": "tiles/architecture/city-office.png",
+      "label": "City Office",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/city-kit-commercial"
+    },
+    {
+      "file": "tiles/architecture/showroom.png",
+      "label": "Showroom",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/city-kit-commercial"
+    },
+    {
+      "file": "tiles/architecture/office-tower.png",
+      "label": "Office Tower",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/city-kit-commercial"
+    },
+    {
+      "file": "tiles/architecture/office-block.png",
+      "label": "Office Block",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/city-kit-commercial"
+    },
+    {
+      "file": "tiles/architecture/apartment-building.png",
+      "label": "Apartment Building",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/city-kit-commercial"
+    },
+    {
+      "file": "tiles/architecture/shop.png",
+      "label": "Shop",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/city-kit-commercial"
+    },
+    {
+      "file": "tiles/architecture/skyscraper.png",
+      "label": "Skyscraper",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/city-kit-commercial"
+    },
+    {
+      "file": "tiles/architecture/corner-shop.png",
+      "label": "Corner Shop",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/city-kit-commercial"
+    },
+    {
+      "file": "tiles/architecture/power-plant.png",
+      "label": "Power Plant",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/city-kit-industrial"
+    },
+    {
+      "file": "tiles/architecture/factory.png",
+      "label": "Factory",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/city-kit-industrial"
+    },
+    {
+      "file": "tiles/architecture/sawtooth-factory.png",
+      "label": "Sawtooth Factory",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/city-kit-industrial"
+    },
+    {
+      "file": "tiles/architecture/chimney-factory.png",
+      "label": "Chimney Factory",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/city-kit-industrial"
+    },
+    {
+      "file": "tiles/architecture/warehouse.png",
+      "label": "Warehouse",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/city-kit-industrial"
+    },
+    {
+      "file": "tiles/architecture/water-tower.png",
+      "label": "Water Tower",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/city-kit-industrial"
+    },
+    {
+      "file": "tiles/architecture/suburban-house.png",
+      "label": "Suburban House",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/city-kit-suburban"
+    },
+    {
+      "file": "tiles/architecture/two-story-house.png",
+      "label": "Two-Story House",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/city-kit-suburban"
+    },
+    {
+      "file": "tiles/architecture/white-villa.png",
+      "label": "White Villa",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/city-kit-suburban"
+    },
+    {
+      "file": "tiles/architecture/family-house.png",
+      "label": "Family House",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/city-kit-suburban"
+    },
+    {
+      "file": "tiles/architecture/townhouse.png",
+      "label": "Townhouse",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/city-kit-suburban"
+    },
+    {
+      "file": "tiles/architecture/country-house.png",
+      "label": "Country House",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/city-kit-suburban"
+    },
+    {
+      "file": "tiles/architecture/modern-villa.png",
+      "label": "Modern Villa",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/city-kit-suburban"
+    },
+    {
+      "file": "tiles/architecture/porch-house.png",
+      "label": "Porch House",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/city-kit-suburban"
+    },
+    {
+      "file": "tiles/nature/tree.png",
+      "label": "Tree",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/nature-kit"
+    },
+    {
+      "file": "tiles/nature/leafy-tree.png",
+      "label": "Leafy Tree",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/nature-kit"
+    },
+    {
+      "file": "tiles/nature/oak-tree.png",
+      "label": "Oak Tree",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/nature-kit"
+    },
+    {
+      "file": "tiles/nature/pine-tree.png",
+      "label": "Pine Tree",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/nature-kit"
+    },
+    {
+      "file": "tiles/nature/grass-tuft.png",
+      "label": "Grass Tuft",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/nature-kit"
+    },
+    {
+      "file": "tiles/nature/tall-pine.png",
+      "label": "Tall Pine",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/nature-kit"
+    },
+    {
+      "file": "tiles/nature/palm-tree.png",
+      "label": "Palm Tree",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/nature-kit"
+    },
+    {
+      "file": "tiles/nature/bush.png",
+      "label": "Bush",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/nature-kit"
+    },
+    {
+      "file": "tiles/nature/agave.png",
+      "label": "Agave",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/nature-kit"
+    },
+    {
+      "file": "tiles/nature/red-flower.png",
+      "label": "Red Flower",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/nature-kit"
+    },
+    {
+      "file": "tiles/nature/purple-flower.png",
+      "label": "Purple Flower",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/nature-kit"
+    },
+    {
+      "file": "tiles/nature/yellow-flower.png",
+      "label": "Yellow Flower",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/nature-kit"
+    },
+    {
+      "file": "tiles/nature/red-mushroom.png",
+      "label": "Red Mushroom",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/nature-kit"
+    },
+    {
+      "file": "tiles/nature/brown-mushroom.png",
+      "label": "Brown Mushroom",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/nature-kit"
+    },
+    {
+      "file": "tiles/nature/cactus.png",
+      "label": "Cactus",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/nature-kit"
+    },
+    {
+      "file": "tiles/nature/lily-pad.png",
+      "label": "Lily Pad",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/nature-kit"
+    },
+    {
+      "file": "tiles/nature/log.png",
+      "label": "Log",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/nature-kit"
+    },
+    {
+      "file": "tiles/nature/log-pile.png",
+      "label": "Log Pile",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/nature-kit"
+    },
+    {
+      "file": "tiles/nature/hanging-moss.png",
+      "label": "Hanging Moss",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/nature-kit"
+    },
+    {
+      "file": "tiles/nature/tree-stump.png",
+      "label": "Tree Stump",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/nature-kit"
+    },
+    {
+      "file": "tiles/nature/boulder.png",
+      "label": "Boulder",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/nature-kit"
+    },
+    {
+      "file": "tiles/nature/rock-formation.png",
+      "label": "Rock Formation",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://opengameart.org/content/nature-kit"
+    }
+  ]
+}

@@ -534,6 +534,7 @@ item and always return the same generic 404.
     "rules": [
       {"match":{"category":"ai_training"},"action":"block"},
       {"match":{"category":"ai_search","verified":false},"action":"challenge","challenge_provider":"pow"},
+      {"match":{"category":"search_engine","verified":false},"action":"challenge","challenge_provider":"pow"},
       {"match":{"category":"ai_search","verified":true},"action":"limited","limits":{"per_minute":60,"per_day":10000}},
       {"match":{"category":"search_engine","verified":true},"action":"limited","limits":{"per_minute":60,"per_day":10000}}
     ]
@@ -547,12 +548,14 @@ item and always return the same generic 404.
 }
 ```
 
-`traffic.auto_escalate: false` disables automatic escalation for the site;
-automatic transitions and the five-minute cool-down persist in SQLite.
+Automatic transitions and the five-minute cool-down persist in SQLite.
 Integrity marker hits are throttled per marker/IP (5/min) and `/c/{token}` is
 rate-limited per IP (30/min); public repo markers are audited but never
 escalate traffic modes. `GET /api/v1/arena/stats` is cached server-side for
 30 seconds and limited to 60 requests/minute/IP.
+
+Agent rule `limits` of `0` or omitted default to 60/minute and 10,000/day.
+`traffic.auto_escalate: false` disables automatic escalation for the site.
 
 Validation bounds: assurance `any|pow|interactive|strong`; TTL 5–900 s; IP
 binding `off|exact|subnet`; quotas 0–1,000,000 (0 = unlimited); up to 50 action

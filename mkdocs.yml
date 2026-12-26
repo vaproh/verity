@@ -43,6 +43,7 @@ nav:
   - Architecture: ARCHITECTURE.md
   - Security: SECURITY.md
   - Integrations: INTEGRATIONS.md
+  - Page gate: PAGE_GATE.md
   - Performance: PERFORMANCE.md
   - Development: DEVELOPMENT.md
   - Releasing: RELEASING.md

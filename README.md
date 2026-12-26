@@ -513,6 +513,7 @@ Website: **https://vaproh.github.io/verity/** · Documentation: **https://vaproh
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, request flow, lifecycle, storage, design decisions, limitations |
 | [docs/API.md](docs/API.md) | Complete HTTP API: public + admin endpoints, payloads, error codes, widget API, Go SDK |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | HTML, React, Vue, Svelte, Go middleware, REST examples for Node/Python, troubleshooting |
+| [docs/PAGE_GATE.md](docs/PAGE_GATE.md) | Reference reverse-proxy HTML page gate (`cmd/verity-gate`): env vars, Caddy/Cloudflare deployment, security notes |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model, cryptography, privacy, hardening checklist |
 | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Raw benchmark output, load-test methodology, pprof notes |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Toolchain, layout, testing, migrations, regenerating assets/audio, docs site preview |
@@ -540,6 +541,7 @@ make audio       # regenerate eSpeak NG digit samples
 
 ```
 cmd/verity              single binary (serve, backup, hash-password, version)
+cmd/verity-gate         reference reverse-proxy HTML page gate
 internal/domain         shared types: site config, challenge states, signals, analytics
 internal/config         YAML + env config with production safety checks
 internal/storage        Store interface, SQLite implementation, embedded migrations
@@ -570,6 +572,7 @@ Tests: Go race tests across providers, risk, engine, SQLite, API, assets and SDK
 ## Deployment
 
 - **Docker Compose + Caddy (one VPS, automatic TLS):** [`deployments/docker-compose.caddy.yml`](deployments/docker-compose.caddy.yml) and [`deployments/Caddyfile`](deployments/Caddyfile). Point a DNS record at the host, fill `.env` (including `CAPTCHA_DOMAIN`), then `docker compose --env-file .env -f deployments/docker-compose.caddy.yml up -d --build`.
+- **Raw HTML page gate (`verity-gate`):** [`cmd/verity-gate`](cmd/verity-gate/main.go) is a reference reverse proxy that requires Verity verification before proxying HTML page navigations while letting APIs and static assets through. See [`docs/PAGE_GATE.md`](docs/PAGE_GATE.md) for env vars, Caddy/Cloudflare examples and security notes.
 - **Plain Compose:** [`docker-compose.yml`](docker-compose.yml) publishes on `127.0.0.1:8080`; put nginx/Caddy/Traefik in front.
 - **systemd, no containers:** [`deployments/verity.service`](deployments/verity.service) with `/etc/verity/verity.yaml` and `/etc/verity/verity.env`. Comments at the top show the exact setup commands.
 - **Persistent data:** mount a volume at `/data` (owned by uid 10001 in the image). Back it up with `verity backup /backups/verity-$(date +%F).db` plus a copy of `/data/assets`.

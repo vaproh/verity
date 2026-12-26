@@ -1,0 +1,111 @@
+# Verity + verity-gate in front of an app, behind Caddy (automatic HTTPS).
+#
+#   1. Point APP_DOMAIN and CAPTCHA_DOMAIN at the server (A/AAAA records).
+#   2. Create a Verity site whose origins allow https://$APP_DOMAIN and copy
+#      its pub_… / vsk_… keys into .env:
+#        VERITY_BASE_URL=https://captcha.example.com
+#        VERITY_ADMIN_PASSWORD=...
+#        APP_DOMAIN=app.example.com
+#        CAPTCHA_DOMAIN=captcha.example.com
+#        VERITY_SITE_PUBLIC_KEY=pub_...
+#        VERITY_SITE_SECRET_KEY=vsk_...
+#        VERITY_GATE_COOKIE_SECRET=$(openssl rand -hex 32)
+#   3. docker compose --env-file .env -f deployments/docker-compose.gate.yml up -d --build
+#
+# Replace the placeholder `app` service with your own upstream. Only Caddy is
+# published on the host; the app and gate stay on the internal network.
+services:
+  verity:
+    build:
+      context: ..
+    image: ghcr.io/vaproh/verity:latest
+    container_name: verity-gate-verity
+    restart: unless-stopped
+    environment:
+      VERITY_ENV: production
+      VERITY_BASE_URL: ${VERITY_BASE_URL:?set VERITY_BASE_URL}
+      VERITY_ADMIN_USERNAME: ${VERITY_ADMIN_USERNAME:-admin}
+      VERITY_ADMIN_HOST: ${VERITY_ADMIN_HOST:-}
+      VERITY_ADMIN_PASSWORD: ${VERITY_ADMIN_PASSWORD:?set VERITY_ADMIN_PASSWORD}
+      VERITY_TRUSTED_PROXIES: ${VERITY_TRUSTED_PROXIES:-172.16.0.0/12}
+      VERITY_DATA_DIR: /data
+    volumes:
+      - verity-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks:
+      - web
+
+  # Placeholder upstream: replace with your application container.
+  app:
+    image: nginx:alpine
+    container_name: verity-gate-app
+    restart: unless-stopped
+    networks:
+      - web
+
+  gate:
+    build:
+      context: ..
+      dockerfile: deployments/Dockerfile.gate
+    container_name: verity-gate
+    restart: unless-stopped
+    depends_on:
+      verity:
+        condition: service_healthy
+    environment:
+      VERITY_GATE_UPSTREAM: http://app:80
+      VERITY_GATE_LISTEN: :8080
+      VERITY_GATE_VERITY_URL: ${VERITY_BASE_URL:?set VERITY_BASE_URL}
+      VERITY_GATE_SITE_KEY: ${VERITY_SITE_PUBLIC_KEY:?set VERITY_SITE_PUBLIC_KEY}
+      VERITY_GATE_SECRET_KEY: ${VERITY_SITE_SECRET_KEY:?set VERITY_SITE_SECRET_KEY}
+      VERITY_GATE_COOKIE_SECRET: ${VERITY_GATE_COOKIE_SECRET:?set VERITY_GATE_COOKIE_SECRET}
+      VERITY_GATE_TTL_SECONDS: ${VERITY_GATE_TTL_SECONDS:-300}
+      VERITY_GATE_ACTION: ${VERITY_GATE_ACTION:-page}
+      # Caddy is the only ingress; trust the client IP it forwards.
+      VERITY_GATE_TRUSTED_PROXY: "true"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks:
+      - web
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: verity-gate-caddy
+    restart: unless-stopped
+    depends_on:
+      verity:
+        condition: service_healthy
+      gate:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?set APP_DOMAIN (e.g. app.example.com)}
+      CAPTCHA_DOMAIN: ${CAPTCHA_DOMAIN:?set CAPTCHA_DOMAIN (e.g. captcha.example.com)}
+    volumes:
+      - ./Caddyfile.gate:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - web
+
+volumes:
+  verity-data:
+  caddy-data:
+  caddy-config:
+
+networks:
+  web:

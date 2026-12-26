@@ -331,6 +331,9 @@ func newGate(cfg config, logger *log.Logger) (*gate, error) {
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			ct := resp.Header.Get("Content-Type")
+			if resp.StatusCode == http.StatusSwitchingProtocols {
+				return nil
+			}
 			needsGate := resp.Request != nil && resp.Request.Context().Value(gateHTMLCheckKey) == true
 			if needsGate && isHTMLContentType(ct) {
 				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))

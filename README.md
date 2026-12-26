@@ -389,6 +389,8 @@ Per-site settings live in the dashboard (or `PATCH /api/v1/admin/sites/{id}`): w
 
 Served at `/admin/` from the same binary. Sign in with the configured admin credentials; mutations require a per-session CSRF token and a `SameSite=Strict` cookie. The console ships with **System / Light / Dark** themes and four accent schemes (**Ultramarine**, **Emerald**, **Rose**, **Slate**), persisted per browser in `localStorage`.
 
+Admin accounts are protected by default: passwords must be **12–200 characters** with at least two of upper/lower case, digits and symbols, must not contain the username or common/placeholder strings (production refuses weak or placeholder `admin.password` values at startup); sign-in locks an IP out for **15 minutes after 10 failed attempts**, sessions expire after **30 minutes of inactivity** (12 hours absolute), and every admin sign-in can optionally require a real **Verity challenge**. Turn on *Sign-in protection* on the **Security** page: the first enable creates a hidden internal site (invisible to site lists, analytics and site routes), the login form renders the real widget with action `admin_login`, and `/api/v1/admin/login` consumes the token atomically before checking the password. The option is off by default and needs no config file edits.
+
 | Page | What it does |
 |---|---|
 | **Overview** | 24-hour metrics, activity chart, challenge mix, recent risk decisions, quick start. |
@@ -399,7 +401,7 @@ Served at `/admin/` from the same binary. Sign in with the configured admin cred
 | **Browser intelligence** | Risk band meter with editable thresholds, collector toggles, weight overrides, decision feed with expandable signal explanations. |
 | **Assets** | Built-in packs gallery, uploads (single image, ZIP collection, or multi-category pack with `pack.json`), quota meter, search, delete. |
 | **Analytics** | Requests, issued/verified/failed, success rate, blocked & rate-limited, challenge-type distribution, verify latency, completion p50/p95, top actions. |
-| **Security** | Posture summary (HTTPS, cookie flags, TTLs, trusted proxies, limits), password change, audit log with filters. |
+| **Security** | Posture summary (HTTPS, cookie flags, TTLs, trusted proxies, limits), password change with live policy checks, **Sign-in protection** (optional Verity challenge on admin login, hidden internal site), audit log with filters. |
 
 <p align="center">
   <img src="docs/assets/dashboard-appearance.png" alt="Appearance editor with live widget preview" width="900">

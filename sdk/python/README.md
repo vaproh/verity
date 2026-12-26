@@ -3,7 +3,7 @@
 Server-side token verification for Verity CAPTCHA. Mirrors the Go SDK's
 behaviour and API contract.
 
-- Standard library only in the core (`urllib.request`); no required runtime
+- Standard library only in the core (`http.client`); no required runtime
   dependencies.
 - Framework integrations import their framework lazily and are optional extras.
 - `siteverify` requests are sent to `POST {server_url}/api/v1/siteverify`.
@@ -49,7 +49,7 @@ VerityClient(
     secret_key,                  # required, non-empty vsk_...
     *,
     server_url,                  # required absolute http(s) URL; trailing slashes trimmed
-    timeout=5.0,                 # seconds; default 5.0
+    timeout=5.0,                 # seconds; total request deadline, default 5.0
     action=None,                 # expected action used by middleware integrations (None = any)
     hostname=None,               # expected hostname used by middleware integrations (None = any)
 )
@@ -71,6 +71,11 @@ VerityClient(
 A `success: false` response is returned normally (no exception); call
 `response.to_error()` to map it to a typed `VerityError`. Transport failures,
 timeouts, HTTP 429 and other non-2xx responses raise a `VerityError` subclass.
+
+`timeout` is an overall deadline for the whole siteverify request (connect,
+send, response headers and body), not a per-socket-operation timeout. A slow
+or trickling server raises `ServerUnreachableError` once the deadline passes.
+Malformed or truncated HTTP responses raise `InvalidServerResponseError`.
 
 Direct token checking with the shared middleware semantics:
 
@@ -225,7 +230,9 @@ async def signup(request: Request):
     return {"action": request.state.verity.action}
 ```
 
-The middleware is pure ASGI. On success the result is stored at
+The middleware is pure ASGI and offloads the blocking siteverify call to a
+worker thread with `asyncio.to_thread`, so slow verification does not block the
+event loop. On success the result is stored at
 `scope["state"]["verity"]` (accessible as `request.state.verity`). For form
 requests it buffers the body (bounded to 1 MiB) and replays it downstream;
 JSON bodies are never read. Options mirror the WSGI middleware, with
@@ -246,8 +253,8 @@ callable such as `JSONResponse`, or `None`; may be async) and
 | `invalid_secret` | `InvalidSecretError` | `missing-input-secret` / `invalid-input-secret` | 502 |
 | `verification_failed` | `VerificationFailedError` | Other/missing `error-codes` | 403 |
 | `rate_limited` | `RateLimitedError` | HTTP 429 from siteverify | 429 |
-| `server_unreachable` | `ServerUnreachableError` | Transport/timeout error or HTTP 5xx | 502 |
-| `invalid_server_response` | `InvalidServerResponseError` | Malformed 2xx JSON / unexpected non-JSON non-429/5xx | 502 |
+| `server_unreachable` | `ServerUnreachableError` | Transport/timeout error (including total request deadline) or HTTP 5xx | 502 |
+| `invalid_server_response` | `InvalidServerResponseError` | Malformed/truncated HTTP response, malformed 2xx JSON, or unexpected non-JSON non-429/5xx | 502 |
 | `invalid_config` | `InvalidConfigError` | Missing secret/server URL or non-absolute URL | 500 |
 | other server code | `VerityError` | Non-2xx JSON error envelope with another code | 502 |
 

@@ -30,7 +30,7 @@ use actix_web::{Error as ActixError, HttpMessage, HttpResponse};
 use futures_util::future::{ready, LocalBoxFuture, Ready};
 use futures_util::StreamExt;
 
-use crate::client::{check_response, Client};
+use crate::client::{check_response, Client, SiteVerifyResponse};
 use crate::error::{status_for_code, Error, CODE_MISSING_TOKEN};
 use crate::extract::{
     extract_token, is_form_content_type, is_json_content_type, normalize_remote_ip,
@@ -266,14 +266,27 @@ where
                 }
             };
 
-            let response = match layer.client.siteverify(
-                &token,
-                if remote_ip.is_empty() {
-                    None
-                } else {
-                    Some(remote_ip.as_str())
-                },
-            ) {
+            let client = layer.client.clone();
+            let verify_token = token.clone();
+            let verify_remote_ip = if remote_ip.is_empty() {
+                None
+            } else {
+                Some(remote_ip)
+            };
+            let verified = actix_web::web::block(move || {
+                let response = client.siteverify(&verify_token, verify_remote_ip.as_deref())?;
+                check_response(&response, client.action(), client.hostname())?;
+                Ok::<_, Error>(response)
+            })
+            .await;
+            let result: Result<SiteVerifyResponse, Error> = match verified {
+                Ok(Ok(response)) => Ok(response),
+                Ok(Err(error)) => Err(error),
+                Err(error) => Err(Error::server_unreachable(format!(
+                    "verification task failed: {error}"
+                ))),
+            };
+            let response = match result {
                 Ok(response) => response,
                 Err(error) => {
                     let (head, _payload) = req.into_parts();
@@ -282,16 +295,6 @@ where
                         .map_into_right_body::<B>());
                 }
             };
-            if let Err(error) = check_response(
-                &response,
-                layer.client.action(),
-                layer.client.hostname(),
-            ) {
-                let (head, _payload) = req.into_parts();
-                let response = layer.fail(error);
-                return Ok(ServiceResponse::new(head, response)
-                    .map_into_right_body::<B>());
-            }
 
             req.extensions_mut().insert(response);
             service

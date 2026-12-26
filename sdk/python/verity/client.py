@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import socket
-import urllib.error
+import threading
+import time
 import urllib.parse
-import urllib.request
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional, Sequence, Tuple, List
 
@@ -72,12 +73,34 @@ def _validate_server_url(server_url: Any) -> str:
     return raw
 
 
-def _read_limited(stream: Any, limit: int = MAX_RESPONSE_BYTES) -> bytes:
-    try:
-        data = stream.read(limit)
-    except Exception:
-        return b""
-    return data if isinstance(data, bytes) else bytes(data or b"")
+def _read_limited(
+    response: http.client.HTTPResponse,
+    sock: socket.socket,
+    deadline: float,
+    timed_out: threading.Event,
+    limit: int = MAX_RESPONSE_BYTES,
+) -> bytes:
+    """Read the body in chunks while enforcing the overall request deadline."""
+    chunks: List[bytes] = []
+    total = 0
+    while total < limit:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("siteverify request timed out")
+        sock.settimeout(remaining)
+        chunk = response.read1(min(65536, limit - total))
+        if not chunk:
+            if timed_out.is_set() or time.monotonic() >= deadline:
+                raise TimeoutError("siteverify request timed out")
+            if response.length:
+                raise InvalidServerResponseError(
+                    "malformed siteverify response",
+                    status_code=int(response.status),
+                )
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+    return b"".join(chunks)
 
 
 class VerityClient:
@@ -125,25 +148,87 @@ class VerityClient:
         if remote_ip:
             payload["remoteip"] = remote_ip
         data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
-        request = urllib.request.Request(
-            self.server_url + SITEVERIFY_PATH,
-            data=data,
-            method="POST",
-            headers={
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-            },
-        )
+        parsed_url = urllib.parse.urlsplit(self.server_url)
+        path = (parsed_url.path.rstrip("/") or "") + SITEVERIFY_PATH
+        deadline = time.monotonic() + self.timeout
+        conn: http.client.HTTPConnection
+        if parsed_url.scheme == "https":
+            conn = http.client.HTTPSConnection(
+                parsed_url.hostname, parsed_url.port, timeout=self.timeout
+            )
+        else:
+            conn = http.client.HTTPConnection(
+                parsed_url.hostname, parsed_url.port, timeout=self.timeout
+            )
+        timer: Optional[threading.Timer] = None
+        timed_out = threading.Event()
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as resp:
-                status = int(getattr(resp, "status", resp.getcode()))
-                body = _read_limited(resp)
-        except urllib.error.HTTPError as exc:
-            body = _read_limited(exc)
-            raise _error_from_http(int(exc.code), body) from None
-        except (urllib.error.URLError, socket.timeout, TimeoutError, OSError) as exc:
-            reason = getattr(exc, "reason", exc)
-            raise ServerUnreachableError(str(reason) or "server unreachable") from None
+            conn.connect()
+            sock = conn.sock
+            if sock is None:
+                raise ServerUnreachableError("server unreachable")
+
+            def _abort() -> None:
+                timed_out.set()
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+            timer = threading.Timer(max(deadline - time.monotonic(), 0.0), _abort)
+            timer.daemon = True
+            timer.start()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("siteverify request timed out")
+            sock.settimeout(remaining)
+            conn.request(
+                "POST",
+                path,
+                body=data,
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                },
+            )
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("siteverify request timed out")
+            sock.settimeout(remaining)
+            response = conn.getresponse()
+            status = int(response.status)
+            body = _read_limited(response, sock, deadline, timed_out)
+            response.close()
+            if timed_out.is_set() or time.monotonic() >= deadline:
+                raise TimeoutError("siteverify request timed out")
+        except (socket.timeout, TimeoutError):
+            raise ServerUnreachableError(
+                "siteverify request timed out"
+            ) from None
+        except http.client.RemoteDisconnected as exc:
+            if timed_out.is_set():
+                raise ServerUnreachableError(
+                    "siteverify request timed out"
+                ) from None
+            raise ServerUnreachableError(str(exc) or "server unreachable") from None
+        except (http.client.HTTPException, UnicodeError):
+            if timed_out.is_set():
+                raise ServerUnreachableError(
+                    "siteverify request timed out"
+                ) from None
+            raise InvalidServerResponseError("malformed siteverify response") from None
+        except OSError as exc:
+            if timed_out.is_set():
+                raise ServerUnreachableError(
+                    "siteverify request timed out"
+                ) from None
+            raise ServerUnreachableError(str(exc) or "server unreachable") from None
+        finally:
+            if timer is not None:
+                timer.cancel()
+            conn.close()
+        if not (200 <= status < 300):
+            raise _error_from_http(status, body)
         return _parse_response(status, body)
 
 

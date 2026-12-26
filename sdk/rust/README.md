@@ -8,6 +8,7 @@ behaviour and API contract.
   core.
 - Optional framework features: `axum` (axum 0.8 Tower layer) and `actix-web`
   (actix-web 4 middleware).
+- `Cargo.lock` is committed for reproducible builds.
 
 ## Install
 
@@ -62,7 +63,9 @@ trailing slashes are trimmed. Invalid configuration returns
   `response.to_error()`.
 - Transport failures, timeouts and HTTP 5xx return
   `Error::ServerUnreachable { message, status_code }` (`status_code == 0` for
-  transport/timeout, actual status for 5xx).
+  transport/timeout, actual status for 5xx). `timeout` is an overall request
+  deadline covering connect, send, response headers and reading the body; slow
+  or trickling servers fail once it elapses.
 - HTTP 429 returns `Error::RateLimited { message, status_code: 429 }`.
 - Other non-2xx with `{"error":{"code","message"}}` returns
   `Error::Api { code, message, status_code }`; without a parseable envelope
@@ -142,7 +145,9 @@ async fn signup(Extension(result): Extension<SiteVerifyResponse>) -> String {
 }
 ```
 
-`VerityLayer::new(client)` is a Tower `Layer`/`Service`. It enforces
+`VerityLayer::new(client)` is a Tower `Layer`/`Service`. The blocking
+siteverify call is offloaded with `tokio::task::spawn_blocking` so async
+workers are not stalled. It enforces
 `client.action()` and `client.hostname()` when set, reads
 `ConnectInfo<SocketAddr>` from request extensions for `remoteip` when present,
 buffers form bodies (bounded to 1 MiB, replayed downstream; chunked/oversized
@@ -177,7 +182,9 @@ async fn signup(req: HttpRequest) -> HttpResponse {
 ```
 
 `Verity::new(client)` implements `Transform`/`Service` with the same checks,
-token extraction bounds, and result insertion into request extensions.
+token extraction bounds, and result insertion into request extensions. The
+blocking siteverify call is offloaded with `web::block` so actix-web workers
+are not stalled.
 Request peering address (`peer_addr`) is used for `remoteip`. Options:
 `.token_field(...)`, `.max_form_bytes(...)`, `.on_error(|err| HttpResponse)` /
 `.error_handler(...)`. Default JSON error helper:

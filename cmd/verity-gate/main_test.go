@@ -538,6 +538,23 @@ func TestResponseBasedHTMLGating(t *testing.T) {
 		}
 	})
 
+	t.Run("upgrade header does not bypass html response gate", func(t *testing.T) {
+		env := newTestGate(t, nil)
+		rec := serve(env.handler, http.MethodGet, "http://app.example.com/dashboard", "", map[string]string{
+			"Accept":     "application/json",
+			"Upgrade":    "websocket",
+			"Connection": "Upgrade",
+			"Cookie":     "vg_session=forged",
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", rec.Code)
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, "Verity.render") || strings.Contains(body, "upstream GET") {
+			t.Fatalf("Upgrade request bypassed response HTML gate: %q", body)
+		}
+	})
+
 	t.Run("valid cookie allows upstream html with non-html accept", func(t *testing.T) {
 		env := newTestGate(t, nil)
 		cookie := signSession(env.cfg.CookieSecret, time.Now().Add(time.Minute).Unix())

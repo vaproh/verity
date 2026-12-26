@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"time"
 
 	"github.com/vaproh/verity/internal/engine"
 	"github.com/vaproh/verity/internal/storage"
@@ -20,6 +21,10 @@ func (h *Handler) Canary(w http.ResponseWriter, r *http.Request) {
 	t := r.PathValue("token")
 	if canaryTokenRe.MatchString(t) && h.Engine != nil {
 		ip := h.IP.Resolve(r)
+		if !h.Engine.AllowCanaryHit(ip, time.Now().UTC()) {
+			http.NotFound(w, r)
+			return
+		}
 		if _, _, err := h.Engine.RecordIntegrityHit(r.Context(), t, ip); errors.Is(err, storage.ErrNotFound) {
 			if perr := h.Engine.RecordPublicIntegrityHit(r.Context(), t, ip); perr != nil && !errors.Is(perr, engine.ErrNotPublicMarker) {
 				h.Log.Error("public integrity hit failed", "error", perr)

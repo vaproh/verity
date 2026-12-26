@@ -493,10 +493,11 @@ All require the existing admin session cookie; mutating calls require the
 `GET /api/v1/admin/sites/{id}` now also returns
 `"traffic":{"mode":"normal","auto":true}`.
 
-Integrity marker URLs are `GET /c/{token}` on the public origin. Every hit
-records an `integrity.canary_hit` audit event, increments the marker, feeds
-the IP-hash abuse counter, can escalate the site's traffic mode, and always
-answers a generic 404 with `Cache-Control: no-store`.
+Integrity marker URLs are `GET /c/{token}` on the public origin. Requests are
+rate-limited per client IP (30/min); inside that cap, processed hits (at most
+5/minute per marker/IP) record an `integrity.canary_hit` audit event, increment
+the marker, feed the IP-hash abuse counter and can escalate the site's traffic
+mode. Every request always answers a generic 404 with `Cache-Control: no-store`.
 
 Well-known public markers may be used in documentation decoys; hits are
 audited as `integrity.public_marker_hit` and rate-limited (five audit rows per

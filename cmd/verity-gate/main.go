@@ -378,7 +378,11 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.serveWall(w, r)
 		return
 	}
-	if !validSession && (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.Header.Get("Upgrade") == "" {
+	if !validSession && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		// Response gating applies to every unauthenticated GET/HEAD, including
+		// requests carrying Upgrade headers. Real protocol upgrades answer 101
+		// with a non-HTML content type; an upstream that ignores the bogus
+		// upgrade and returns text/html gets the verification wall instead.
 		r = r.WithContext(context.WithValue(r.Context(), gateHTMLCheckKey, true))
 	}
 	g.proxy.ServeHTTP(w, r)

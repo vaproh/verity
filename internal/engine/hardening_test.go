@@ -684,13 +684,6 @@ func TestFirstVisitTierCannotBeBypassedWithExtraTicket(t *testing.T) {
 	if st, _ := env.store.ClientState(env.ctx, f.site.ID, token.Hash(trS.ClientID)); st != "" {
 		t.Fatalf("client state leaked across sites: %q", st)
 	}
-	// A different signed client id cannot promote another client.
-	vr2, err := env.eng.VerifyChallenge(env.ctx, VerifyRequest{
-		ChallengeID: respS.Challenge.ID, SessionToken: respS.SessionToken,
-		Answer: json.RawMessage(`"42"`), IP: reqS.HTTP.IP, ClientID: tr1.ClientID,
-	})
-	_ = vr2
-	_ = err
 	// A verified state is never downgraded by a later ticket/verify write.
 	if err := env.store.SetClientState(env.ctx, f2.site.ID, token.Hash(trS.ClientID), "new", env.clock); err != nil {
 		t.Fatal(err)
@@ -816,5 +809,110 @@ func TestVerifyDoesNotPromoteUnboundClient(t *testing.T) {
 	}
 	if st, _ := env.store.ClientState(env.ctx, f.site.ID, token.Hash(other)); st == "verified" {
 		t.Fatal("verifier-supplied unbound client was promoted")
+	}
+}
+
+func TestPolicyTokenAndAgentEdgeCases(t *testing.T) {
+	// TTL cap is applied to policy tokens.
+	env := hardenedEnv(t)
+	cfg := domain.DefaultSiteConfig()
+	cfg.Traffic.TicketDifficulty = 8
+	cfg.ActionPolicy.Default.TokenTTLSeconds = 30
+	f := env.newSite(cfg)
+	req := env.chromeRequest(f)
+	req.HTTP.UserAgent = "Mozilla/5.0 (compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot)"
+	req.HTTP.Header.Set("User-Agent", req.HTTP.UserAgent)
+	req.HTTP.IP = "104.210.140.130"
+	resp, err := env.eng.CreateChallenge(env.ctx, req)
+	if err != nil || resp.Status != "verified" {
+		t.Fatalf("policy token ttl case: %+v %v", resp, err)
+	}
+	if got := resp.ExpiresAt.Sub(env.clock); got != 30*time.Second {
+		t.Fatalf("policy token TTL = %v, want 30s", got)
+	}
+
+	// Suspicious fingerprint prevents a policy token and forces a challenge.
+	cfg3 := domain.DefaultSiteConfig()
+	cfg3.Traffic.TicketDifficulty = 8
+	f3 := env.newSite(cfg3)
+	req3 := env.chromeRequest(f3)
+	req3.HTTP.UserAgent, req3.HTTP.Header = req.HTTP.UserAgent, req.HTTP.Header.Clone()
+	req3.HTTP.IP = "104.210.140.130"
+	req3.Fingerprint["webdriver"] = true
+	resp3, err := env.eng.CreateChallenge(env.ctx, req3)
+	if err != nil {
+		var ee *Error
+		if !errors.As(err, &ee) || ee.Code != CodeRiskBlocked {
+			t.Fatalf("suspicious verified crawler: %v, want challenge or risk_blocked", err)
+		}
+	} else if resp3.Status != "challenge" || resp3.Challenge == nil {
+		t.Fatalf("suspicious verified crawler: %+v, want challenge", resp3)
+	}
+
+	// Unverified allow rule: no policy token; ticket then strong challenge.
+	cfg4 := domain.DefaultSiteConfig()
+	cfg4.Traffic.TicketDifficulty = 8
+	cfg4.AgentPolicy.Rules = []domain.AgentRule{{Match: domain.AgentMatch{Category: "ai_search"}, Action: "allow"}}
+	f4 := env.newSite(cfg4)
+	req4 := env.chromeRequest(f4)
+	req4.HTTP.UserAgent, req4.HTTP.Header = req.HTTP.UserAgent, req.HTTP.Header.Clone()
+	req4.HTTP.IP = "203.0.113.77" // unverified
+	_, err = env.eng.CreateChallenge(env.ctx, req4)
+	tr4, ok := AsTicketRequired(err)
+	if !ok {
+		t.Fatalf("unverified allow: want ticket_required, got %v", err)
+	}
+	req4.ClientID, req4.Ticket, req4.TicketNonce = tr4.ClientID, tr4.Ticket.Ticket, solveTicket(t, tr4.Ticket)
+	resp4, err := env.eng.CreateChallenge(env.ctx, req4)
+	if err != nil || resp4.Status != "challenge" || resp4.Challenge == nil || resp4.Challenge.Type == domain.ProviderPoW {
+		t.Fatalf("unverified allow rule: %+v %v, want strong non-PoW challenge", resp4, err)
+	}
+
+	// Scripted http-library class gets ticket + strong visual challenge.
+	cfg5 := domain.DefaultSiteConfig()
+	cfg5.Traffic.TicketDifficulty = 8
+	f5 := env.newSite(cfg5)
+	req5 := env.chromeRequest(f5)
+	req5.HTTP.UserAgent = "curl/8.0.0"
+	req5.HTTP.Header.Set("User-Agent", req5.HTTP.UserAgent)
+	_, err = env.eng.CreateChallenge(env.ctx, req5)
+	tr5, ok := AsTicketRequired(err)
+	if !ok {
+		t.Fatalf("scripted class: want ticket, got %v", err)
+	}
+	req5.ClientID, req5.Ticket, req5.TicketNonce = tr5.ClientID, tr5.Ticket.Ticket, solveTicket(t, tr5.Ticket)
+	resp5, err := env.eng.CreateChallenge(env.ctx, req5)
+	if err != nil || resp5.Status != "challenge" || resp5.Challenge == nil || resp5.Challenge.Type == domain.ProviderPoW {
+		t.Fatalf("scripted class: %+v %v, want strong non-PoW challenge", resp5, err)
+	}
+
+	// Under attack: verified policy crawler still pays a ticket, then gets its
+	// limited policy token; a verified client's state is never downgraded.
+	cfg6 := domain.DefaultSiteConfig()
+	cfg6.Traffic.TicketDifficulty = 8
+	f6 := env.newSite(cfg6)
+	req6 := env.chromeRequest(f6)
+	req6.HTTP.UserAgent, req6.HTTP.Header = req.HTTP.UserAgent, req.HTTP.Header.Clone()
+	req6.HTTP.IP = "104.210.140.130"
+	cid := env.eng.newClientID()
+	if err := env.store.SetClientState(env.ctx, f6.site.ID, token.Hash(cid), "verified", env.clock); err != nil {
+		t.Fatal(err)
+	}
+	req6.ClientID = cid
+	if _, _, err := env.eng.SetTrafficMode(env.ctx, f6.site.ID, "under_attack", true, env.clock); err != nil {
+		t.Fatal(err)
+	}
+	_, err = env.eng.CreateChallenge(env.ctx, req6)
+	tr6, ok := AsTicketRequired(err)
+	if !ok {
+		t.Fatalf("under_attack verified crawler: want ticket, got %v", err)
+	}
+	req6.Ticket, req6.TicketNonce = tr6.Ticket.Ticket, solveTicket(t, tr6.Ticket)
+	resp6, err := env.eng.CreateChallenge(env.ctx, req6)
+	if err != nil || resp6.Status != "verified" {
+		t.Fatalf("under_attack after ticket: %+v %v", resp6, err)
+	}
+	if st, _ := env.store.ClientState(env.ctx, f6.site.ID, token.Hash(cid)); st != "verified" {
+		t.Fatalf("verified client downgraded by ticket consumption: %q", st)
 	}
 }

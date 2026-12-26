@@ -153,14 +153,15 @@ func (h *Handler) GetSite(w http.ResponseWriter, r *http.Request, _ *adminSessio
 	if packs == nil {
 		packs = []string{}
 	}
-	trafficMode := "normal"
-	trafficManual := false
-	if m, manual, terr := h.Store.GetSiteTraffic(ctx, id); terr == nil {
-		trafficMode, trafficManual = m, manual
+	trafficMode, trafficAuto := "normal", true
+	if h.Engine != nil {
+		trafficMode, trafficAuto = h.Engine.TrafficMode(ctx, id)
+	} else if m, manual, terr := h.Store.GetSiteTraffic(ctx, id); terr == nil {
+		trafficMode, trafficAuto = m, !manual
 	}
 	middleware.WriteJSON(w, http.StatusOK, map[string]any{
 		"site": site, "config": cfg, "keys": keys, "stats": stats, "packs": packs,
-		"traffic": map[string]any{"mode": trafficMode, "auto": !trafficManual},
+		"traffic": map[string]any{"mode": trafficMode, "auto": trafficAuto},
 	})
 }
 

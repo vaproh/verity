@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vaproh/verity/internal/config"
 	"github.com/vaproh/verity/internal/domain"
 )
 
@@ -100,5 +101,28 @@ func TestPublicArenaStats(t *testing.T) {
 	m = decode(t, data)
 	if m["blocked"] != float64(1) || m["agent_limited"] != float64(1) || m["integrity_hits"] != float64(1) {
 		t.Fatalf("counts after events: %s", data)
+	}
+}
+
+func TestPublicArenaStatsProductionCache(t *testing.T) {
+	a := newAPITest(t, func(c *config.Config) {
+		c.Env = "production"
+		c.BaseURL = "https://example.test"
+	})
+	resp, data := a.doWith(a.pub, "GET", "/api/v1/arena/stats", "", nil, nil)
+	expectStatus(t, resp, data, http.StatusOK)
+	if decode(t, data)["blocked"] != float64(0) {
+		t.Fatalf("initial stats: %s", data)
+	}
+	// A new event inside the 30s cache window does not change the cached reply.
+	if err := a.store.InsertAudit(context.Background(), &domain.AuditLog{
+		TS: time.Now().UTC(), SiteID: "", Event: "risk.blocked", Data: []byte(`{}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	resp, data = a.doWith(a.pub, "GET", "/api/v1/arena/stats", "", nil, nil)
+	expectStatus(t, resp, data, http.StatusOK)
+	if decode(t, data)["blocked"] != float64(0) {
+		t.Fatalf("expected cached stats, got %s", data)
 	}
 }

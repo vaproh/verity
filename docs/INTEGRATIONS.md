@@ -863,9 +863,9 @@ Only `text/html` responses up to `MaxBodyBytes` (default 2 MiB) are rewritten;
 JSON, binary and larger responses stream through untouched. Hidden fields are
 injected before `</form>`, the decoy link before `</body>`, randomized per
 response, `aria-hidden`, `tabindex="-1"` and offscreen so they never affect
-visible UI, keyboard order or screen readers. Any access to `/c/{token}`
-records an `integrity.canary_hit` audit event, feeds the site's abuse counter
-and can escalate the traffic mode. Never rely on markers alone: dedicated
+visible UI, keyboard order or screen readers. Processed accesses to `/c/{token}`
+(rate-limited per IP and per marker/IP) record an `integrity.canary_hit` audit
+event, feed the site's abuse counter and can escalate the traffic mode. Never rely on markers alone: dedicated
 agents can ignore them; they are a cost/detection layer.
 
 ### Python

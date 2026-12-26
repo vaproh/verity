@@ -69,6 +69,11 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      - name: Tooling tests (canary action, attack lab)
+        run: |
+          node --test .github/actions/verity-canary/run.test.mjs
+          node --test scripts/attack-lab/run.test.mjs
+
       - name: Bundles are reproducible and within budget
         run: |
           npm run build

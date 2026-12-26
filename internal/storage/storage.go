@@ -169,12 +169,16 @@ type Store interface {
 	ListAssets(ctx context.Context, f AssetFilter) (assets []domain.Asset, total int, err error)
 	CountSiteAssets(ctx context.Context, siteID string) (int, error)
 	// PickAssets returns up to limit random assets available to the site (built-in
-	// assets plus that site's uploads), filtered by categories when non-empty.
-	// Assets uploaded by the site are preferred when at least limit matching
-	// assets exist.
-	PickAssets(ctx context.Context, siteID string, categories []string, limit int) ([]domain.Asset, error)
-	// AssetCategories returns categories that have at least one asset available to the site.
-	AssetCategories(ctx context.Context, siteID string) ([]string, error)
+	// assets plus that site's uploads), filtered by categories and packs when
+	// non-empty. Assets uploaded by the site are preferred when at least limit
+	// matching assets exist.
+	PickAssets(ctx context.Context, siteID string, categories, packs []string, limit int) ([]domain.Asset, error)
+	// AssetCategories returns categories that have at least one asset available to
+	// the site (restricted to packs when non-empty).
+	AssetCategories(ctx context.Context, siteID string, packs []string) ([]string, error)
+	// AssetPacks returns distinct non-empty pack names available to the site
+	// (built-in packs plus the site's uploads), sorted.
+	AssetPacks(ctx context.Context, siteID string) ([]string, error)
 
 	// --- Audit, events, analytics ---
 

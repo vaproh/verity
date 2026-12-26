@@ -221,6 +221,7 @@ async function main() {
     const ctx = await browser.newContext({ userAgent: DESKTOP_UA, viewport: { width: 1120, height: 760 }, deviceScaleFactor: 2 });
     const page = await ctx.newPage();
     await page.goto(`${CUSTOMER}/embed.html?sitekey=${primary.publicKey}&api=${encodeURIComponent(API)}&action=signup`);
+    await page.locator("[data-act=start]").click({ timeout: 20000 }).catch(() => {});
     await page.waitForFunction(() => window.__verity && window.__verity.tokens.length >= 1, null, { timeout: 20000 });
     await page.waitForTimeout(350);
     await page.screenshot({ path: path.join(OUT, "widget-embed.png") });
@@ -233,6 +234,7 @@ async function main() {
     const ctx = await browser.newContext({ viewport: { width: 1120, height: 900 }, deviceScaleFactor: 2 });
     const page = await ctx.newPage();
     await page.goto(`${CUSTOMER}/embed.html?sitekey=${imageSite.publicKey}&api=${encodeURIComponent(API)}&action=purchase`);
+    await page.locator("[data-act=start]").click({ timeout: 20000 }).catch(() => {});
     await page.locator(".v-tile").nth(5).waitFor({ timeout: 20000 });
     // Locator.evaluateAll pierces the widget's shadow root (document.querySelectorAll would not).
     for (let i = 0; i < 60; i++) {
@@ -258,6 +260,7 @@ async function main() {
     const ctx = await browser.newContext({ viewport: { width: 1120, height: 760 }, deviceScaleFactor: 2, colorScheme: "dark" });
     const page = await ctx.newPage();
     await page.goto(`${CUSTOMER}/embed.html?sitekey=${mathSite.publicKey}&api=${encodeURIComponent(API)}&action=checkout&theme=dark`);
+    await page.locator("[data-act=start]").click({ timeout: 20000 }).catch(() => {});
     await page.locator("[data-input=answer]").waitFor({ timeout: 20000 });
     await page.locator("[data-input=answer]").fill("24");
     await page.waitForTimeout(300);

@@ -4,7 +4,7 @@ Verity is a single Go binary with three independently usable parts:
 
 1. **verity-core** (`internal/engine`, `internal/providers`, `internal/risk`, `internal/token`) — verification lifecycle, challenge providers, risk scoring and token issuing. It has no dependency on HTTP handlers, HTML, CSS or SQLite.
 2. **verity-server** (`internal/api`, `internal/storage`, `internal/assets`, `cmd/verity`) — JSON API, SQLite persistence, admin surface and asset storage.
-3. **verity-widget** (`web/widget`) — standalone TypeScript browser widget isolated in a Shadow DOM. It only knows the public HTTP API.
+3. **verity-widget** (`web/widget`) — standalone TypeScript browser widget isolated in a Shadow DOM. It only knows the public HTTP API. In its default `checkbox` verification mode it first fetches the public site config, shows an "I'm not a bot" checkbox and sends no challenge request until the visitor clicks it; interactive challenges (image, text, arithmetic, audio) and proof-of-work then open in an accessible modal popup (`role="dialog"`, `aria-modal="true"`), with a close button/Escape returning to the idle checkbox. Passing `inline` (site config `widget.verification_mode` or render option `verificationMode`) restores the auto-start inline panel.
 
 Everything is embedded into the binary: widget, dashboard, database migrations, built-in image packs, audio samples and Go fonts. Node.js is only needed for development.
 
@@ -32,6 +32,8 @@ Your backend ──POST /siteverify──▶ Engine ──▶ atomic single-use 
 | 40–69 | challenge | random interactive challenge from `interactive_order` |
 | 70–89 | strong | random stronger challenge from `strong_order` |
 | 90–100 | block | reject with `429 risk_blocked` |
+
+The image provider asks the engine's `AssetSource` for categories and tiles filtered by `challenge.image.packs` (when non-empty) as well as `challenge.image.categories`, so a site can draw only from selected asset packs (built-in packs or uploaded/imported packs such as `photos-cc0`). Pack names are validated on save against the packs available to the site (`Store.AssetPacks`).
 
 Each site can also set `challenge.force_challenge` to always require a specific provider (`image`, `text`, `arithmetic`, `audio`, `pow`) or `auto` (any interactive challenge). When set, passive approval and the silent monitor flow are skipped for non-blocked requests, while the risk score, band and decision log are still computed and stored as usual; block-band requests remain blocked. The `challenge.issued` audit entry records `force_challenge` when the override changed the decision.
 

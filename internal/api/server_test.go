@@ -1582,3 +1582,91 @@ func TestForcedChallengeSiteConfig(t *testing.T) {
 		t.Fatalf("expected forced audio challenge, got %s", m)
 	}
 }
+
+func TestImageAssetPackSelection(t *testing.T) {
+	a := newAPITest(t, nil)
+	csrf := a.login()
+	site := a.createSite(csrf, "Pack Site", nil)
+	auth := map[string]string{"X-CSRF-Token": csrf}
+
+	// Site detail exposes the available asset packs.
+	resp, data := a.json("GET", "/api/v1/admin/sites/"+site.ID, nil, nil)
+	expectStatus(t, resp, data, 200)
+	packs, _ := decode(t, data)["packs"].([]any)
+	foundPacks := map[string]bool{}
+	for _, p := range packs {
+		foundPacks[p.(string)] = true
+	}
+	for _, want := range []string{"animals", "food", "household"} {
+		if !foundPacks[want] {
+			t.Fatalf("site detail packs missing %q: %v", want, packs)
+		}
+	}
+
+	patchCfg := func(image map[string]any) (*http.Response, []byte) {
+		t.Helper()
+		return a.json("PATCH", "/api/v1/admin/sites/"+site.ID, map[string]any{
+			"config": map[string]any{"challenge": map[string]any{"force_challenge": "image", "image": image}},
+		}, auth)
+	}
+	// Unknown packs are rejected at save time.
+	resp, data = patchCfg(map[string]any{"mode": "select_category", "grid_size": 6, "packs": []string{"does-not-exist"}})
+	expectStatus(t, resp, data, 422)
+	if errorCode(t, data) != "validation_failed" || !strings.Contains(string(data), "challenge.image.packs") {
+		t.Fatalf("expected pack validation error: %s", data)
+	}
+	// Restricted to the animals + food packs; test pack has 3 tiles per category.
+	resp, data = patchCfg(map[string]any{"mode": "select_category", "grid_size": 6, "packs": []string{"animals", "food"}})
+	expectStatus(t, resp, data, 200)
+	imgCfg := decode(t, data)["config"].(map[string]any)["challenge"].(map[string]any)["image"].(map[string]any)
+	if got := imgCfg["packs"].([]any); len(got) != 2 || got[0] != "animals" || got[1] != "food" {
+		t.Fatalf("packs not persisted: %v", got)
+	}
+
+	// Issued image challenges only draw tiles from the selected packs.
+	for i := 0; i < 5; i++ {
+		resp, data = a.pubJSON("POST", "/api/v1/challenges", chromePayload(site.PublicKey), chromeHeaders(""))
+		expectStatus(t, resp, data, 200)
+		m := decode(t, data)
+		if m["status"] != "challenge" {
+			t.Fatalf("expected forced image challenge, got %s", m)
+		}
+		ch := m["challenge"].(map[string]any)
+		if ch["type"] != "image" {
+			t.Fatalf("expected image challenge, got %v", ch["type"])
+		}
+		payload := ch["payload"].(map[string]any)
+		tiles := payload["tiles"].([]any)
+		if len(tiles) == 0 {
+			t.Fatalf("image challenge has no tiles: %s", m)
+		}
+		for _, raw := range tiles {
+			img := raw.(map[string]any)["image"].(string)
+			const marker = "/api/v1/assets/"
+			idx := strings.Index(img, marker)
+			if idx < 0 {
+				t.Fatalf("unexpected tile URL %q", img)
+			}
+			id := strings.TrimSuffix(img[idx+len(marker):], "/image")
+			asset, gerr := a.store.GetAsset(context.Background(), id)
+			if gerr != nil {
+				t.Fatalf("tile asset %q not found: %v", id, gerr)
+			}
+			if asset.Pack != "animals" && asset.Pack != "food" {
+				t.Fatalf("tile asset pack = %q, want animals or food (asset %s)", asset.Pack, id)
+			}
+		}
+	}
+
+	// Clearing packs restores all packs.
+	resp, data = patchCfg(map[string]any{"packs": []string{}})
+	expectStatus(t, resp, data, 200)
+	if got := decode(t, data)["config"].(map[string]any)["challenge"].(map[string]any)["image"].(map[string]any)["packs"]; got != nil {
+		if arr, ok := got.([]any); !ok || len(arr) != 0 {
+			t.Fatalf("expected empty packs after clear, got %v", got)
+		}
+	}
+	// Sites without pack restrictions keep working with normal mixed image challenges.
+	resp, data = patchCfg(map[string]any{"packs": []string{}, "mode": "mixed", "grid_size": 4})
+	expectStatus(t, resp, data, 200)
+}

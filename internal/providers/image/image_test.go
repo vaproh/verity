@@ -37,7 +37,7 @@ func newFakeAssets(perCat int, cats ...string) *fakeAssets {
 	return f
 }
 
-func (f *fakeAssets) Pick(ctx context.Context, siteID string, categories []string, limit int) ([]providers.AssetInfo, error) {
+func (f *fakeAssets) Pick(ctx context.Context, siteID string, categories, packs []string, limit int) ([]providers.AssetInfo, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -60,7 +60,7 @@ func (f *fakeAssets) Pick(ctx context.Context, siteID string, categories []strin
 	return out, nil
 }
 
-func (f *fakeAssets) Categories(ctx context.Context, siteID string) ([]string, error) {
+func (f *fakeAssets) Categories(ctx context.Context, siteID string, packs []string) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

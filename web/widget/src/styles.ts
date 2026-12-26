@@ -151,6 +151,27 @@ export const BASE_CSS = `
 .v-secondary:not(:disabled):hover{background:rgba(127,127,127,.1)}
 .v-icon{display:block;width:16px;height:16px;flex:none}
 .v-live{position:absolute!important;width:1px!important;height:1px!important;margin:-1px!important;padding:0!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;clip-path:inset(50%)!important;white-space:nowrap!important;border:0!important}
+.v-root[data-modal=open]{overflow:visible;z-index:2147483646}
+.v-turnstile{display:flex;align-items:center;gap:12px;width:100%;min-height:62px;padding:10px 14px;margin:0;border:1px solid var(--bd);border-radius:calc(var(--rad)*.62);background:var(--in-bg);color:var(--tx);font-family:inherit;font-size:15px;font-weight:500;line-height:1.3;text-align:left;cursor:pointer;appearance:none;-webkit-appearance:none;transition:border-color .15s ease,box-shadow .15s ease,background-color .15s ease}
+.v-turnstile:not(:disabled):hover{border-color:var(--p);box-shadow:0 4px 14px -8px rgba(0,0,0,.35)}
+.v-turnstile:not(:disabled):active{transform:scale(.995)}
+.v-turnstile:disabled{cursor:default}
+.v-checkbox{display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;border:2px solid var(--mu);border-radius:calc(var(--rad)*.32);background:var(--bg);color:var(--p)}
+.v-turnstile[aria-checked=true] .v-checkbox{border-color:var(--p)}
+.v-turnstile-label{flex:1;min-width:0;overflow-wrap:anywhere}
+.v-turnstile-brand{display:inline-flex;align-items:center;gap:5px;flex:none;color:var(--mu)}
+.v-turnstile-brand .v-mark{width:20px;height:20px}
+.v-overlay{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(8,12,24,.58);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
+.v-dialog{width:min(420px,100%);max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow:auto;display:flex;flex-direction:column;gap:12px;padding:16px 18px 18px;background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:var(--rad);box-shadow:0 24px 60px -16px rgba(0,0,0,.55);font-family:var(--font);font-size:14px;line-height:1.45;text-align:left}
+.v-dialog *{box-sizing:border-box}
+.v-dialog__head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.v-dialog__title{margin:0;font-size:16px;font-weight:600;line-height:1.3;letter-spacing:-.01em;color:var(--tx)}
+.v-close{display:inline-flex;align-items:center;justify-content:center;flex:none;width:36px;height:36px;margin:-4px -6px 0 0;padding:0;border:0;border-radius:calc(var(--rad)*.5);background:transparent;color:var(--mu);font-family:inherit;font-size:24px;line-height:1;cursor:pointer;appearance:none;-webkit-appearance:none}
+.v-close:hover{background:rgba(127,127,127,.12);color:var(--tx)}
+.v-close:disabled{opacity:.45;cursor:default}
+.v-root[data-size=compact] .v-turnstile{min-height:52px;padding:8px 10px;font-size:14px;gap:10px}
+.v-root[data-size=compact] .v-checkbox{width:24px;height:24px}
+.v-root[data-size=expanded] .v-turnstile{min-height:68px;padding:12px 16px;font-size:16px}
 @media (prefers-reduced-motion:reduce){
 .v-root *{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
 .v-root .v-tile,.v-root .v-tile[aria-pressed=true],.v-root .v-tile:not(:disabled):hover,.v-root .v-btn,.v-root .v-primary:not(:disabled):hover,.v-root .v-audio{transform:none!important}

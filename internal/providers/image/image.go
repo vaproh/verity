@@ -49,6 +49,7 @@ type assetCache struct {
 	ctx    context.Context
 	src    providers.AssetSource
 	siteID string
+	packs  []string
 	items  map[string][]providers.AssetInfo
 }
 
@@ -56,7 +57,7 @@ func (c *assetCache) get(cat string) ([]providers.AssetInfo, error) {
 	if v, ok := c.items[cat]; ok {
 		return v, nil
 	}
-	picked, err := c.src.Pick(c.ctx, c.siteID, []string{cat}, 24)
+	picked, err := c.src.Pick(c.ctx, c.siteID, []string{cat}, c.packs, 24)
 	if err != nil {
 		return nil, fmt.Errorf("image: pick assets for %q: %w", cat, err)
 	}
@@ -109,7 +110,7 @@ func (*Provider) Create(ctx context.Context, in providers.CreateInput) (*provide
 		return nil, fmt.Errorf("image: unsupported mode %q", mode)
 	}
 
-	avail, err := in.Assets.Categories(ctx, in.SiteID)
+	avail, err := in.Assets.Categories(ctx, in.SiteID, cfg.Packs)
 	if err != nil {
 		return nil, fmt.Errorf("image: list categories: %w", err)
 	}
@@ -138,7 +139,7 @@ func (*Provider) Create(ctx context.Context, in providers.CreateInput) (*provide
 		return nil, errors.New("image: no configured categories have assets")
 	}
 
-	cache := &assetCache{ctx: ctx, src: in.Assets, siteID: in.SiteID, items: map[string][]providers.AssetInfo{}}
+	cache := &assetCache{ctx: ctx, src: in.Assets, siteID: in.SiteID, packs: cfg.Packs, items: map[string][]providers.AssetInfo{}}
 	baseURL := strings.TrimRight(in.AssetBaseURL, "/")
 	imageURL := func(a providers.AssetInfo) string {
 		if a.URL != "" {

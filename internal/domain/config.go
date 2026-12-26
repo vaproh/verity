@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 // ColorConfig holds widget theme colors (hex CSS colors).
@@ -23,15 +24,16 @@ type ColorConfig struct {
 
 // WidgetConfig controls widget appearance. These values are public.
 type WidgetConfig struct {
-	Theme      string      `json:"theme"`
-	Size       string      `json:"size"`
-	Branding   bool        `json:"branding"`
-	Locale     string      `json:"locale"`
-	Colors     ColorConfig `json:"colors"`
-	Font       string      `json:"font"`
-	Radius     int         `json:"radius"`
-	Logo       string      `json:"logo"`
-	Background string      `json:"background"`
+	Theme            string      `json:"theme"`
+	Size             string      `json:"size"`
+	VerificationMode string      `json:"verification_mode"` // checkbox (click "I'm not a bot" -> popup) or inline (auto-start, inline panel)
+	Branding         bool        `json:"branding"`
+	Locale           string      `json:"locale"`
+	Colors           ColorConfig `json:"colors"`
+	Font             string      `json:"font"`
+	Radius           int         `json:"radius"`
+	Logo             string      `json:"logo"`
+	Background       string      `json:"background"`
 }
 
 type PoWConfig struct {
@@ -46,6 +48,7 @@ type ArithmeticConfig struct {
 type ImageConfig struct {
 	Mode        string   `json:"mode"` // select_category, odd_one_out, pairs, mixed
 	Categories  []string `json:"categories"`
+	Packs       []string `json:"packs"`     // optional asset pack allowlist; empty = all packs
 	GridSize    int      `json:"grid_size"` // 4, 6 or 9
 	MaxAttempts int      `json:"max_attempts"`
 }
@@ -112,6 +115,23 @@ type SiteConfig struct {
 // ImageCategories are the built-in image pack categories.
 var ImageCategories = []string{"animals", "vehicles", "food", "nature", "objects", "architecture", "household"}
 
+// validPackName matches the characters sanitizePack keeps for uploaded and
+// built-in pack names: 1 KB letters/digits/hyphen/underscore, max 40 runes.
+func validPackName(s string) bool {
+	n := 0
+	for _, r := range s {
+		n++
+		if n > 40 {
+			return false
+		}
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_' {
+			continue
+		}
+		return false
+	}
+	return n > 0
+}
+
 // AudioLanguages are the bundled audio languages.
 var AudioLanguages = []string{"en", "hi", "es", "fr", "de", "pt"}
 
@@ -119,10 +139,11 @@ var AudioLanguages = []string{"en", "hi", "es", "fr", "de", "pt"}
 func DefaultSiteConfig() SiteConfig {
 	return SiteConfig{
 		Widget: WidgetConfig{
-			Theme:    "auto",
-			Size:     "normal",
-			Branding: true,
-			Locale:   "auto",
+			Theme:            "auto",
+			Size:             "normal",
+			VerificationMode: "checkbox",
+			Branding:         true,
+			Locale:           "auto",
 			Colors: ColorConfig{
 				Primary:    "#6366f1",
 				Background: "#ffffff",
@@ -144,7 +165,7 @@ func DefaultSiteConfig() SiteConfig {
 			AudioAlternative: true,
 			PoW:              PoWConfig{Difficulty: 18},
 			Arithmetic:       ArithmeticConfig{Operations: []string{"add", "sub", "mul"}, Difficulty: "easy"},
-			Image:            ImageConfig{Mode: "mixed", Categories: append([]string(nil), ImageCategories...), GridSize: 9, MaxAttempts: 3},
+			Image:            ImageConfig{Mode: "mixed", Categories: append([]string(nil), ImageCategories...), Packs: []string{}, GridSize: 9, MaxAttempts: 3},
 			Text:             TextConfig{Length: 5, Font: "sans", Background: "light", MaxAttempts: 3},
 			Audio:            AudioConfig{Language: "en", Length: 5, MaxAttempts: 3},
 		},
@@ -194,6 +215,11 @@ func (c *SiteConfig) Validate() error {
 	case "compact", "normal", "expanded":
 	default:
 		return fmt.Errorf("widget.size must be compact, normal or expanded")
+	}
+	switch w.VerificationMode {
+	case "checkbox", "inline":
+	default:
+		return fmt.Errorf("widget.verification_mode must be checkbox or inline")
 	}
 	if w.Locale != "auto" {
 		if !contains([]string{"en", "hi", "es", "fr", "de", "pt"}, w.Locale) {
@@ -269,6 +295,16 @@ func (c *SiteConfig) Validate() error {
 		if !contains(ImageCategories, cat) {
 			return fmt.Errorf("challenge.image.categories contains unknown category %q", cat)
 		}
+	}
+	if len(ch.Image.Packs) > 20 {
+		return fmt.Errorf("challenge.image.packs must contain at most 20 packs")
+	}
+	seenPacks := make(map[string]bool, len(ch.Image.Packs))
+	for _, p := range ch.Image.Packs {
+		if !validPackName(p) || seenPacks[p] {
+			return fmt.Errorf("challenge.image.packs contains an invalid or duplicate pack name %q", p)
+		}
+		seenPacks[p] = true
 	}
 	if !contains([]string{"4", "6", "9"}, fmt.Sprint(ch.Image.GridSize)) {
 		return fmt.Errorf("challenge.image.grid_size must be 4, 6 or 9")

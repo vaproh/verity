@@ -130,6 +130,7 @@ export function mount(ctx: PageCtx): void {
 
   let state: ChallengeState = { challenge: defaultChallengeConfig(), originsText: "", hostnamesText: "" };
   let saved: ChallengeState = clone(state);
+  let availablePacks: string[] = [];
   let saving = false;
   let validationErrors: string[] = [];
   let serverError: string | null = null;
@@ -347,6 +348,18 @@ export function mount(ctx: PageCtx): void {
       },
     });
     const imageCatsGroup = groupBlock({ label: "Categories", control: imageCats.el, hint: "Images are drawn from these built-in packs plus this site’s uploads. Choose at least one." });
+    const packOptions = Array.from(new Set([...availablePacks, ...ch.image.packs])).sort().map((p) => ({ value: p, label: p }));
+    const imagePacks = chips({
+      options: packOptions,
+      values: ch.image.packs,
+      ariaLabel: "Image asset packs",
+      onChange: (values) => set((c) => (c.image.packs = values)),
+    });
+    const imagePacksGroup = groupBlock({
+      label: "Asset packs",
+      control: imagePacks.el,
+      hint: "Optional. Restrict image challenges to specific asset packs (built-in packs and packs uploaded to this site). Leave empty to use every available pack and upload.",
+    });
     const imageBlock = h(
       "div",
       { class: "provider-block provider-block--wide" },
@@ -354,6 +367,7 @@ export function mount(ctx: PageCtx): void {
       h("p", { class: "provider-block__desc", text: "Tile selection over original vector illustrations, plus any images you upload for this site." }),
       h("div", { class: "field-row field-row--3" }, imageModeField, imageGridGroup.el, imageAttemptsField),
       imageCatsGroup.el,
+      imagePacksGroup.el,
     );
 
     const textLength = rangeNumber({ label: "Text length", min: 4, max: 8, value: ch.text.length, onChange: (v) => set((c) => (c.text.length = v)) });
@@ -515,6 +529,7 @@ export function mount(ctx: PageCtx): void {
       });
       try {
         const detail = await api.getSite(cs.id);
+        availablePacks = detail.packs || [];
         state = { challenge: clone(detail.config.challenge), originsText: detail.config.origins.join("\n"), hostnamesText: detail.config.hostnames.join("\n") };
       } catch {
         state = { challenge: clone(state.challenge), originsText: po.values.join("\n"), hostnamesText: ph.values.join("\n") };
@@ -562,6 +577,7 @@ export function mount(ctx: PageCtx): void {
     try {
       const detail = await api.getSite(site.id);
       if (!ctx.isCurrent()) return;
+      availablePacks = detail.packs || [];
       state = { challenge: clone(detail.config.challenge), originsText: detail.config.origins.join("\n"), hostnamesText: detail.config.hostnames.join("\n") };
       saved = clone(state);
       validationErrors = [];

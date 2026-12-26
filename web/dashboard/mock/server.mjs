@@ -179,6 +179,7 @@ function defaultConfig() {
     widget: {
       theme: "auto",
       size: "normal",
+      verification_mode: "checkbox",
       branding: true,
       locale: "auto",
       colors: { primary: "#6366f1", background: "#ffffff", text: "#18181b", border: "#e4e4e7", muted: "#71717a", success: "#16a34a", error: "#dc2626" },
@@ -195,7 +196,7 @@ function defaultConfig() {
       audio_alternative: true,
       pow: { difficulty: 18 },
       arithmetic: { operations: ["add", "sub", "mul"], difficulty: "easy" },
-      image: { mode: "mixed", categories: [...IMAGE_CATEGORIES], grid_size: 9, max_attempts: 3 },
+      image: { mode: "mixed", categories: [...IMAGE_CATEGORIES], packs: [], grid_size: 9, max_attempts: 3 },
       text: { length: 5, font: "sans", background: "light", max_attempts: 3 },
       audio: { language: "en", length: 5, max_attempts: 3 },
     },
@@ -279,6 +280,7 @@ function validateConfig(c) {
   const w = c.widget || {};
   if (!["auto", "light", "dark"].includes(w.theme)) return "widget.theme must be auto, light or dark";
   if (!["compact", "normal", "expanded"].includes(w.size)) return "widget.size must be compact, normal or expanded";
+  if (!["checkbox", "inline"].includes(w.verification_mode)) return "widget.verification_mode must be checkbox or inline";
   if (w.locale !== "auto" && !["en", "hi", "es", "fr", "de", "pt"].includes(w.locale)) return "widget.locale is not supported";
   for (const k of ["primary", "background", "text", "border", "muted", "success", "error"]) {
     if (typeof w.colors?.[k] !== "string" || !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(w.colors[k])) return `widget.colors.${k} must be a hex color`;
@@ -302,6 +304,7 @@ function validateConfig(c) {
   if (!["select_category", "odd_one_out", "pairs", "mixed"].includes(ch.image?.mode)) return "challenge.image.mode is not supported";
   if (!Array.isArray(ch.image.categories) || ch.image.categories.length === 0) return "challenge.image.categories must not be empty";
   for (const cat of ch.image.categories) if (!IMAGE_CATEGORIES.includes(cat)) return `challenge.image.categories contains unknown category "${cat}"`;
+  if (ch.image.packs !== undefined && (!Array.isArray(ch.image.packs) || ch.image.packs.length > 20 || !ch.image.packs.every((p) => typeof p === "string" && p.length > 0 && p.length <= 40))) return "challenge.image.packs must contain at most 20 non-empty pack names";
   if (![4, 6, 9].includes(ch.image.grid_size)) return "challenge.image.grid_size must be 4, 6 or 9";
   if (!Number.isInteger(ch.image.max_attempts) || ch.image.max_attempts < 1 || ch.image.max_attempts > 10) return "challenge.image.max_attempts must be between 1 and 10";
   if (!Number.isInteger(ch.text?.length) || ch.text.length < 4 || ch.text.length > 8) return "challenge.text.length must be between 4 and 8";
@@ -381,6 +384,7 @@ function audit(event, level, message, extra = {}) {
 
 const activeKey = (siteId) => state.keys.find((k) => k.site_id === siteId && !k.revoked_at);
 const findSite = (id) => state.sites.find((s) => s.id === id);
+const sitePacks = (siteId) => Array.from(new Set(state.assets.filter((a) => a.builtin || a.site_id === siteId).map((a) => a.pack).filter(Boolean))).sort();
 const findAsset = (id) => state.assets.find((a) => a.id === id);
 
 // ---------------------------------------------------------------------------
@@ -1019,6 +1023,7 @@ async function handleAdmin(req, res, url) {
         public_key: k ? k.public_key : "",
         keys: publicSiteKeys(site.id).map(keyView),
         config: site.config,
+        packs: sitePacks(site.id),
         stats_24h: stats24h(site.id),
       });
     }
@@ -1049,6 +1054,7 @@ async function handleAdmin(req, res, url) {
         public_key: k ? k.public_key : "",
         keys: publicSiteKeys(site.id).map(keyView),
         config: site.config,
+        packs: sitePacks(site.id),
         stats_24h: stats24h(site.id),
       });
     }

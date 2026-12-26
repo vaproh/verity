@@ -3,6 +3,7 @@ package admin
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"unicode"
@@ -143,8 +144,17 @@ func (h *Handler) GetSite(w http.ResponseWriter, r *http.Request, _ *adminSessio
 		keys = []domain.SiteKey{}
 	}
 	stats, _ := h.Store.SiteStats24h(ctx, id, h.now())
+	packs, err := h.Store.AssetPacks(ctx, id)
+	if err != nil {
+		h.Log.Error("list site packs failed", "error", err)
+		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	if packs == nil {
+		packs = []string{}
+	}
 	middleware.WriteJSON(w, http.StatusOK, map[string]any{
-		"site": site, "config": cfg, "keys": keys, "stats": stats,
+		"site": site, "config": cfg, "keys": keys, "stats": stats, "packs": packs,
 	})
 }
 
@@ -198,6 +208,25 @@ func (h *Handler) PatchSite(w http.ResponseWriter, r *http.Request, _ *adminSess
 			return
 		}
 		newCfg = &merged
+	}
+	if newCfg != nil && len(newCfg.Challenge.Image.Packs) > 0 {
+		avail, aerr := h.Store.AssetPacks(ctx, id)
+		if aerr != nil {
+			h.Log.Error("list site packs failed", "error", aerr)
+			middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+			return
+		}
+		have := make(map[string]bool, len(avail))
+		for _, p := range avail {
+			have[p] = true
+		}
+		for _, p := range newCfg.Challenge.Image.Packs {
+			if !have[p] {
+				middleware.WriteError(w, http.StatusUnprocessableEntity, "validation_failed",
+					fmt.Sprintf("challenge.image.packs: unknown pack %q for this site", p))
+				return
+			}
+		}
 	}
 	updated, err := h.Store.UpdateSite(ctx, id, newName, newCfg, h.now().UTC())
 	if err != nil {

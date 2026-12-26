@@ -48,7 +48,7 @@ Calling `render()` on an element that already has a widget destroys the old inst
 
 ## Options
 
-Options override values from `GET /api/v1/sites/{sitekey}/config` (cached in module memory per `apiBase + sitekey`; if the config request fails the widget falls back to built-in defaults and still requests a challenge).
+Options override values from `GET /api/v1/sites/{sitekey}/config` (cached in module memory per `apiBase + sitekey`; if the config request fails the widget falls back to built-in defaults). The config is fetched on mount to resolve `widget.verification_mode`; in checkbox mode no challenge is requested until the visitor clicks **I'm not a bot** (or the host calls `execute()`).
 
 | Option | Type | Default | Notes |
 |---|---|---|---|
@@ -56,6 +56,7 @@ Options override values from `GET /api/v1/sites/{sitekey}/config` (cached in mod
 | `action` | `string` | `"default"` | Sent with challenge creation; `[A-Za-z0-9_.:-]{1,64}`. |
 | `theme` | `"auto" \| "light" \| "dark"` | `"auto"` | `auto` follows `prefers-color-scheme` live. |
 | `size` | `"compact" \| "normal" \| "expanded"` | `"normal"` | compact = slim ~48–60px bar; normal = 360px card; expanded = 420px card + helper line. |
+| `verificationMode` | `"checkbox" \| "inline"` | site config, then `"checkbox"` | `checkbox`: idle card shows an **I'm not a bot** checkbox; no challenge request is sent until it is clicked, then every challenge (image, text, arithmetic, audio, proof of work) opens in a modal popup. `inline`: auto-start and render the challenge inside the widget (legacy flow). Overrides `widget.verification_mode` from site config. |
 | `colors` | `{ primary?, background?, text?, border?, muted?, success?, error? }` | — | Hex colors only (`#rgb` / `#rrggbb`). Applied inline on the host element. |
 | `radius` | `number \| string` | `12` | Number → px; or CSS length (`px`, `rem`, `em`, `%`, `0`). |
 | `font` | `string` | system UI stack | CSS `font-family` value. |
@@ -78,7 +79,7 @@ Callback exceptions are caught and logged with `console.debug`; they never break
 Lowest to highest:
 
 1. **Built-in theme defaults** (light and dark palettes) in the shadow stylesheet.
-2. **Server site config** (`widget.colors`, `widget.font`, `widget.radius`, `widget.logo`, `widget.background`, `widget.branding`, `widget.theme`, `widget.size`, `widget.locale`), emitted as a `:host { --v-… }` rule inside the shadow `<style>`.
+2. **Server site config** (`widget.colors`, `widget.font`, `widget.radius`, `widget.logo`, `widget.background`, `widget.branding`, `widget.theme`, `widget.size`, `widget.verification_mode`, `widget.locale`), emitted as a `:host { --v-… }` rule inside the shadow `<style>` (palette/shape values).
 3. **Page CSS custom properties** on the host/target container, e.g. `.verity-widget { --v-primary: #0ea5e9; }` or `#captcha { --v-radius: 8px; }`. Because the server colors are a `:host` rule, normal page CSS on the host wins over them.
 4. **Explicit `render()` options** (`colors`, `radius`, `font`, `background`), applied as inline styles on the host element.
 
@@ -110,11 +111,22 @@ Button label color is computed from the effective primary color for at least 4.5
 
 ## Flow and callbacks
 
-States: `loading` → passive `success` or a `challenge` → `verifying` → `success` | `failed` (inline error, retry) | `expired` | `exhausted` | `error`.
+**Checkbox mode (default, `verificationMode: "checkbox"`):**
 
-- **Create**: `POST {apiBase}/api/v1/challenges` with JSON `{sitekey, action, hostname, preferred_type?, session?, browser: {js, webcrypto, worker, init_ms}}`, `credentials: "include"`, `Accept: application/json`. The returned `session` is persisted and reused on subsequent challenges in the same instance.
+1. `loading`: fetch site config (no challenge request) and resolve the mode.
+2. `idle`: the card shows **Verify you are human** with an **I'm not a bot** checkbox (`role="checkbox"`, `aria-checked="false"`). Nothing is requested from `/challenges` yet.
+3. Clicking the checkbox (or calling `execute()`) enters `loading` and creates the challenge. The card shows a spinner in the checkbox; **passive approval completes inline** with no popup.
+4. Any real challenge (`image`, `text`, `arithmetic`, `audio`, `pow`) opens a **modal popup** inside the widget's shadow root: fixed overlay + centered dialog (`role="dialog"`, `aria-modal="true"`, labelled title, prompt linked via `aria-describedby`), while the card behind shows "Checking your browser". Focus moves to the input/first tile (or the popup controls for PoW).
+5. The popup's Close button or **Escape** (while not verifying) aborts and returns to the unchecked `idle` checkbox. Success closes the popup and shows the verified card; expiry, exhausted attempts and errors close it and show the existing card states.
+6. `reset()` clears the token and returns to the unchecked checkbox (it does not auto-request). `execute()` starts the flow like a click; it is a no-op while a token, challenge or request is active.
+
+**Inline mode (`verificationMode: "inline"` or site config `widget.verification_mode: "inline"`):** the legacy flow — the challenge request starts automatically on mount, challenges render inside the widget body, `reset()` starts a fresh challenge automatically, and no popup is used.
+
+States: `loading` → `idle` → `loading` → passive `success` or a `challenge` (popup in checkbox mode) → `verifying` → `success` | `failed` (inline error, retry) | `expired` | `exhausted` | `error`.
+
+- **Create**: `POST {apiBase}/api/v1/challenges` with JSON `{sitekey, action, hostname, preferred_type?, session?, browser: {js, webcrypto, worker, init_ms}}`, `credentials: "omit"`, `Accept: application/json`. The returned `session` is persisted and reused on subsequent challenges in the same instance.
 - **Passive approval** (`{status:"verified", token, expires_at}`): success UI immediately, token stored, `callback(token)` called once.
-- **Verify**: `POST {apiBase}/api/v1/challenges/{id}/verify` with `Content-Type: application/json`, `X-Verity-Session: session`, body `{answer, session}`, `credentials: "include"`.
+- **Verify**: `POST {apiBase}/api/v1/challenges/{id}/verify` with `Content-Type: application/json`, `X-Verity-Session: session`, body `{answer, session}`, `credentials: "omit"`.
   - `200 verified` → success, token stored, `callback(token)`.
   - `200 failed {attempts_left}` → inline `role="alert"` "Incorrect, try again", attempts indicator, focus returns to input/first tile. At `attempts_left == 0` → exhausted state ("Too many attempts", Try again); `expired()` is **not** called.
   - `410 challenge_expired` → expired state + `expired()` once. `410 challenge_exhausted` → exhausted state, no `expired()`.
@@ -132,7 +144,7 @@ States: `loading` → passive `success` or a `challenge` → `verifying` → `su
 
 | Type | UI / answer |
 |---|---|
-| `pow` | Silent solve in an inline Blob Web Worker using pure-JS SHA-256 over `verity-pow-v1:{challenge}:{session}:{expires_at}:{nonce}` until `difficulty` leading zero bits; progress bar updates as chunks finish; auto-submits `{answer: "<nonce>"}`. If `Worker`/Blob URLs are unavailable or the worker errors, requests a new challenge with `preferred_type: "arithmetic"` once; if the server still returns `pow`, shows "Verification requires a modern browser" (`worker_unavailable`). |
+| `pow` | Silent solve in a Blob Web Worker using pure-JS SHA-256 over `verity-pow-v1:{challenge}:{session}:{expires_at}:{nonce}` until `difficulty` leading zero bits; progress bar updates as chunks finish; auto-submits `{answer: "<nonce>"}`. In checkbox mode it runs in the modal popup ("Checking your browser"); in inline mode it runs inside the widget body. If `Worker`/Blob URLs are unavailable or the worker errors, requests a new challenge with `preferred_type: "arithmetic"` once; if the server still returns `pow`, shows "Verification requires a modern browser" (`worker_unavailable`). |
 | `arithmetic` | Localized "What is {expression}?" with `*` → `×`, ` - ` → `−`; numeric input, Enter or Verify submits trimmed string. |
 | `image` | Modes `select_category` (multi-select, ≥1), `odd_one_out` (single-select, exactly 1), `pairs` (max 2, exactly 2). Tiles are buttons with `aria-pressed`, visible check badge, border and scale; images use `alt=""` and `aria-label="Option N"`. Root-relative image URLs are prefixed with `apiBase`. |
 | `text` | Shows payload image (`data:image/...`, alt "Text challenge image"), text input `maxlength=12`, case-insensitive server check. |
@@ -143,7 +155,8 @@ Every interactive challenge also has Refresh and, when `challenges.audio_availab
 ## Accessibility
 
 - Semantic shadow DOM: root `role="group"` with accessible name ("Verity verification" localized), challenge group labelled by its prompt (`aria-labelledby`), polite `role="status"` live region for state announcements, inline and state errors with `role="alert"`.
-- Focus moves to the input/first tile when a challenge appears (`preventScroll`), returns after a wrong answer, stays on the widget root after interactive success (passive success never steals focus), and moves to Try again/Retry when appropriate.
+- Focus moves to the checkbox on close/Escape from a popup, to the input/first tile when a challenge appears (`preventScroll`), returns after a wrong answer, stays on the widget root after interactive success (passive success never steals focus), and moves to Try again/Retry when appropriate.
+- Checkbox mode: the idle toggle is a `role="checkbox"` button with `aria-checked`; the challenge dialog is `role="dialog"` with `aria-modal="true"`, `aria-labelledby` and `aria-describedby="v-prompt"`; its Close button is labelled "Close verification" (localized), disabled while verifying, and Escape closes when idle.
 - Visible `:focus-visible` outline (`2px solid var(--v-primary)`, 2px offset) on all interactive elements, including the footer branding link (which underlines on hover/focus); buttons/tiles meet 40–44px minimum targets; all providers are keyboard solvable (Tab/Shift+Tab, Enter on inputs, Space/Enter on buttons).
 - Axe (wcag2a/2aa/21a/21aa) reports zero violations across light/dark, all challenge types, errors, compact/expanded and Hindi in the Playwright suite.
 - `prefers-reduced-motion: reduce` and `reducedMotion: true` disable animations, transforms and spinner motion (checkmark is shown in its final state).
@@ -153,7 +166,7 @@ Every interactive challenge also has Refresh and, when `challenges.audio_availab
 - **Plain HTML**: see embed snippet above.
 - **React / Vue / Svelte / etc.**: load `widget.js` once (script tag or dynamic import of the file URL), render a container element, call `Verity.render(ref.current, options)` after mount, and call `widget.destroy()` on unmount. Do not pass callback closures through serialization; keep options in a ref or create the widget inside the mount lifecycle. The widget owns its DOM inside the container's shadow root; avoid re-rendering the container's children.
 - **CSP**: no inline event handlers or `eval` in the widget; PoW creates a `blob:` worker URL, so `worker-src blob:` (or `child-src blob:`) must be allowed for silent PoW. If blocked, the widget falls back to `preferred_type: "arithmetic"`.
-- **Cross-origin API**: the widget sends `credentials: "include"` on challenge/verify and `"omit"` on config; configure CORS on the Verity server for your site origin.
+- **Cross-origin API**: the widget sends `credentials: "omit"` on every request (public API uses no cookies); configure CORS on the Verity server for your site origin.
 
 ## Build and tests
 
@@ -162,15 +175,15 @@ From the repository root:
 ```bash
 npm run build:widget   # node web/widget/build.mjs -> dist/widget.js + dist/widget.css (fails if gzip > 35 KB)
 npm run typecheck      # tsc -p web/widget/tsconfig.json --noEmit (plus dashboard when present)
-npm run test:widget    # node --test web/widget/test/ (jsdom unit/flow tests, 37 tests)
-npm run test:e2e:widget # playwright test -c web/widget/playwright.config.ts (real Chromium + mock API, 32 tests)
+npm run test:widget    # node --test web/widget/test/ (jsdom unit/flow tests, 42 tests)
+npm run test:e2e:widget # playwright test -c web/widget/playwright.config.ts (real Chromium + mock API, 35 tests)
 ```
 
 Playwright uses `VERITY_CHROMIUM_PATH` or the local `~/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome` when present, with `--no-sandbox`. The mock server (`test/mock-server.mjs`) serves the harness, widget assets and a docs-conformant subset of the API (including server-side PoW verification with Node crypto).
 
 ## Size
 
-- `dist/widget.js`: ~69.6 KB raw, ~20.4 KiB gzip (budget: 35 KB; includes embedded CSS, PoW worker source and six locales).
+- `dist/widget.js`: ~75.9 KB raw, ~21.7 KiB gzip / 22,256 bytes (budget: 35 KB; includes embedded CSS, PoW worker source, modal popup and six locales).
 - `dist/widget.css`: ~0.63 KB raw, ~0.35 KB gzip.
 
 ## Known limitations

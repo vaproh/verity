@@ -52,6 +52,7 @@ export function siteConfig(overrides = {}) {
     radius: 12,
     logo: "",
     background: "",
+    verification_mode: "checkbox",
     ...(overrides.widget || {}),
   };
   const challenges = {
@@ -64,7 +65,8 @@ export function siteConfig(overrides = {}) {
   return { sitekey: overrides.sitekey || "pub_test", widget, challenges };
 }
 
-export function setup({ handler, dark = false, language = "en-US", html = '<div id="captcha"></div>', worker, evalExtra } = {}) {
+export function setup(options = {}) {
+  const { handler, dark = false, language = "en-US", html = '<div id="captcha"></div>', worker, evalExtra } = options;
   const fetchMock = makeFetch(handler || (() => jsonResponse(404, { error: { code: "not_found", message: "nope" } })));
   const mqls = [];
   const createdUrls = [];
@@ -127,6 +129,13 @@ export function setup({ handler, dark = false, language = "en-US", html = '<div 
   const beforeKeys = new Set(Object.getOwnPropertyNames(win));
   if (typeof evalExtra === "function") evalExtra(win);
   win.eval(WIDGET_CODE());
+  // Legacy challenge-flow tests exercise the inline verification mode. Pass
+  // setup({ verificationMode: "checkbox" }) in new tests to use the default
+  // click-"I'm not a bot" checkbox + popup flow instead.
+  if (!options || options.verificationMode !== "checkbox") {
+    const baseRender = win.Verity.render.bind(win.Verity);
+    win.Verity.render = (target, renderOptions) => baseRender(target, { verificationMode: "inline", ...renderOptions });
+  }
   const afterKeys = Object.getOwnPropertyNames(win).filter((k) => !beforeKeys.has(k));
 
   return {

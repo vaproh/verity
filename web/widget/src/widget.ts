@@ -19,6 +19,8 @@ export interface VerityOptions {
   action?: string;
   theme?: "auto" | "light" | "dark";
   size?: "compact" | "normal" | "expanded";
+  /** checkbox (default): click "I'm not a bot", challenge opens in a popup; inline: auto-start and render inline. */
+  verificationMode?: "checkbox" | "inline";
   colors?: Partial<Record<ColorKey, string>>;
   radius?: number | string;
   font?: string;
@@ -46,7 +48,8 @@ export interface VerityInstance {
 
 type ThemeMode = "auto" | "light" | "dark";
 type SizeMode = "compact" | "normal" | "expanded";
-type UiState = "loading" | "challenge" | "success" | "expired" | "exhausted" | "error";
+type VerificationMode = "checkbox" | "inline";
+type UiState = "loading" | "idle" | "challenge" | "success" | "expired" | "exhausted" | "error";
 type RetryAction = "create" | "verify";
 
 interface ServerConfig {
@@ -65,6 +68,7 @@ interface Challenge {
 interface Resolved {
   theme: ThemeMode;
   size: SizeMode;
+  verification: VerificationMode;
   branding: boolean;
   locale: LocaleCode;
   logo: string;
@@ -84,6 +88,7 @@ interface ErrorInfo {
 
 const THEMES: readonly ThemeMode[] = ["auto", "light", "dark"];
 const SIZES: readonly SizeMode[] = ["compact", "normal", "expanded"];
+const VERIFICATION_MODES: readonly VerificationMode[] = ["checkbox", "inline"];
 const COLOR_KEYS: readonly ColorKey[] = ["primary", "background", "text", "border", "muted", "success", "error"];
 const SURFACE_KEYS: readonly ColorKey[] = ["background", "text", "border", "muted"];
 
@@ -403,7 +408,7 @@ class Widget implements VerityInstance {
     if (options.preview === true) {
       this.enterPreview();
     } else {
-      void this.runSafely(() => this.loadChallenge({}));
+      void this.runSafely(() => this.bootstrap());
     }
   }
 
@@ -420,13 +425,18 @@ class Widget implements VerityInstance {
       this.clearToken();
       this.notifiedToken = null;
       this.expiredFired = false;
-      return this.loadChallenge({});
+      if (this.resolved.verification === "inline") return this.loadChallenge({});
+      this.enterIdle();
     });
   }
 
   execute(): Promise<void> {
     if (this.destroyed || this.opts.preview === true || this.token || this.challenge || this.inFlight) return Promise.resolve();
     this.expiredFired = false;
+    if (this.state === "idle") {
+      // Programmatic execute() starts the same flow as clicking the checkbox.
+      return this.runSafely(() => this.loadChallenge({}));
+    }
     return this.runSafely(() => this.loadChallenge({}));
   }
 
@@ -491,6 +501,8 @@ class Widget implements VerityInstance {
     const o = this.opts;
     const theme = oneOf(o.theme, THEMES) ?? oneOf(w.theme, THEMES) ?? "auto";
     const size = oneOf(o.size, SIZES) ?? oneOf(w.size, SIZES) ?? "normal";
+    const verification =
+      oneOf(o.verificationMode, VERIFICATION_MODES) ?? oneOf(w.verification_mode, VERIFICATION_MODES) ?? "checkbox";
     const branding = typeof o.branding === "boolean" ? o.branding : typeof w.branding === "boolean" ? w.branding : true;
     const localeRaw = typeof o.locale === "string" && o.locale ? o.locale : typeof w.locale === "string" && w.locale ? w.locale : "auto";
     const locale = resolveLocale(localeRaw);
@@ -505,6 +517,7 @@ class Widget implements VerityInstance {
     return {
       theme,
       size,
+      verification,
       branding,
       locale,
       logo,
@@ -629,6 +642,47 @@ class Widget implements VerityInstance {
   }
 
   // ---------- challenge lifecycle ----------
+
+  /** Fetch site config first so the verification flow (checkbox vs inline) is known before any challenge request. */
+  private async bootstrap(): Promise<void> {
+    if (this.destroyed) return;
+    const gen = this.gen;
+    this.state = "loading";
+    this.render();
+    await this.ensureConfig(gen);
+    if (this.destroyed || gen !== this.gen) return;
+    this.resolved = this.computeResolved();
+    if (this.resolved.verification === "inline") {
+      await this.loadChallenge({});
+      return;
+    }
+    this.enterIdle();
+  }
+
+  private enterIdle(focus = false): void {
+    if (this.destroyed) return;
+    const hadFocus = this.hasFocusWithin();
+    this.gen++;
+    this.abort?.abort();
+    this.abort = null;
+    this.stopTick();
+    this.terminateWorker();
+    this.inFlight = false;
+    this.verifying = false;
+    this.challenge = null;
+    this.selected = [];
+    this.lastAnswer = undefined;
+    this.inlineError = "";
+    this.errorInfo = null;
+    this.retryUntil = 0;
+    this.challengeExpiresAt = 0;
+    this.audioPlaying = false;
+    this.audioPlayed = false;
+    this.audioFailed = false;
+    this.state = "idle";
+    this.render();
+    if (focus || (hadFocus && this.state === "idle")) this.focusAction("[data-act=start]");
+  }
 
   private async loadChallenge(opts: { preferredType?: string; resetSession?: boolean; fromPowFallback?: boolean }): Promise<void> {
     if (this.destroyed) return;
@@ -962,6 +1016,18 @@ class Widget implements VerityInstance {
     return v ? v : undefined;
   }
 
+  private onStartClick(): void {
+    if (this.destroyed || this.inFlight || this.state !== "idle") return;
+    this.expiredFired = false;
+    void this.runSafely(() => this.loadChallenge({}));
+  }
+
+  private onClosePopup(): void {
+    if (this.state !== "challenge" || this.verifying) return;
+    this.enterIdle(true);
+    this.announce(this.t("notRobot"));
+  }
+
   private onVerifyClick(): void {
     if (this.verifying || !this.challenge || this.state !== "challenge") return;
     const ans = this.readAnswer();
@@ -1220,10 +1286,19 @@ class Widget implements VerityInstance {
     let title = "";
     let body = "";
 
-    if (state === "loading") {
-      title = this.t("titleLoading");
-      if (r.size !== "compact") {
-        body = '<div class="v-center"><span class="v-spin" aria-hidden="true"></span><span>' + esc(this.t("loading")) + "</span></div>";
+    const checkboxMode = r.verification === "checkbox";
+    if (state === "idle") {
+      title = this.t("titleIdle");
+      body = this.checkboxRowHtml(false, this.t("notRobot"));
+    } else if (state === "loading") {
+      if (checkboxMode) {
+        title = this.t("titleChecking");
+        body = this.checkboxRowHtml(true, this.t("verifyingBrowser"));
+      } else {
+        title = this.t("titleLoading");
+        if (r.size !== "compact") {
+          body = '<div class="v-center"><span class="v-spin" aria-hidden="true"></span><span>' + esc(this.t("loading")) + "</span></div>";
+        }
       }
     } else if (state === "success") {
       title = this.t("titleSuccess");
@@ -1260,7 +1335,11 @@ class Widget implements VerityInstance {
         esc(label) +
         "</button></div>";
     } else if (state === "challenge" && ch) {
-      if (ch.type === "pow") {
+      if (checkboxMode) {
+        // The challenge itself renders in a modal popup; the card shows progress.
+        title = this.t("titleChecking");
+        body = this.checkboxRowHtml(true, this.t("verifying"));
+      } else if (ch.type === "pow") {
         title = this.t("titleChecking");
         body =
           '<div class="v-pow"><div class="v-center"><span class="v-spin" aria-hidden="true"></span><span>' +
@@ -1293,7 +1372,30 @@ class Widget implements VerityInstance {
       meta +
       "</span></div>";
 
+    const modalOpen = checkboxMode && state === "challenge" && !!ch;
+    let modal = "";
+    if (modalOpen && ch) {
+      const modalTitle = ch.type === "pow" ? this.t("titleChecking") : this.t("titleChallenge");
+      const modalBody =
+        ch.type === "pow"
+          ? '<div class="v-pow"><div class="v-center"><span class="v-spin" aria-hidden="true"></span><span>' +
+            esc(this.t("verifyingBrowser")) +
+            '</span></div><div class="v-bar" aria-hidden="true"><i></i></div></div>'
+          : this.challengeBody(ch);
+      modal =
+        '<div class="v-overlay" data-modal-overlay><div class="v-dialog" role="dialog" aria-modal="true" aria-labelledby="v-popup-title" aria-describedby="v-prompt"><div class="v-dialog__head"><h3 class="v-dialog__title" id="v-popup-title">' +
+        esc(modalTitle) +
+        '</h3><button type="button" class="v-close" data-act="close-popup" aria-label="' +
+        esc(this.t("closeLabel")) +
+        '"' +
+        (this.verifying ? " disabled" : "") +
+        ">\u00d7</button></div>" +
+        modalBody +
+        "</div></div>";
+    }
+
     this.root.dataset.state = state;
+    this.root.dataset.modal = modalOpen ? "open" : "closed";
     this.root.innerHTML =
       '<div class="v-head"><div class="v-brand">' +
       brand +
@@ -1306,7 +1408,8 @@ class Widget implements VerityInstance {
       '</div></div><div class="v-body">' +
       body +
       "</div>" +
-      foot;
+      foot +
+      modal;
 
     const logo = this.root.querySelector<HTMLImageElement>(".v-logo");
     if (logo) logo.addEventListener("error", () => (logo.style.display = "none"));
@@ -1314,6 +1417,23 @@ class Widget implements VerityInstance {
     if (state === "challenge" && ch && ch.type !== "pow") {
       this.bindChallengeDom(ch);
     }
+
+  }
+
+  private checkboxRowHtml(checked: boolean, label: string): string {
+    return (
+      '<button type="button" class="v-turnstile" data-act="start" role="checkbox" aria-checked="' +
+      (checked ? "true" : "false") +
+      '"' +
+      (checked ? " disabled" : "") +
+      '><span class="v-checkbox" aria-hidden="true">' +
+      (checked ? '<span class="v-spin-sm"></span>' : "") +
+      '</span><span class="v-turnstile-label">' +
+      esc(label) +
+      '</span><span class="v-turnstile-brand" aria-hidden="true">' +
+      MARK_SVG +
+      "</span></button>"
+    );
   }
 
   private imagePrompt(p: Record<string, any>): string {
@@ -1486,7 +1606,7 @@ class Widget implements VerityInstance {
     const verifying = this.verifying;
     this.root.querySelectorAll<HTMLInputElement>("input.v-input").forEach((i) => (i.disabled = verifying));
     this.root.querySelectorAll<HTMLButtonElement>(".v-tile").forEach((b) => (b.disabled = verifying));
-    this.root.querySelectorAll<HTMLButtonElement>("[data-act=refresh],[data-act=audio]").forEach((b) => (b.disabled = verifying));
+    this.root.querySelectorAll<HTMLButtonElement>("[data-act=refresh],[data-act=audio],[data-act=close-popup]").forEach((b) => (b.disabled = verifying));
     this.root.querySelectorAll<HTMLButtonElement>("[data-act=audio-play],[data-act=audio-play2]").forEach((b) => (b.disabled = verifying || this.audioPlaying));
     const verifyBtn = this.root.querySelector<HTMLButtonElement>("[data-act=verify]");
     if (verifyBtn) {
@@ -1663,7 +1783,9 @@ class Widget implements VerityInstance {
     const el = target.closest("[data-act]") as HTMLButtonElement | null;
     if (!el || el.disabled) return;
     const act = el.getAttribute("data-act");
-    if (act === "verify") this.onVerifyClick();
+    if (act === "start") this.onStartClick();
+    else if (act === "verify") this.onVerifyClick();
+    else if (act === "close-popup") this.onClosePopup();
     else if (act === "refresh") this.onRefreshClick(false);
     else if (act === "audio") this.onRefreshClick(true);
     else if (act === "audio-play" || act === "audio-play2") this.onAudioPlayClick();
@@ -1674,6 +1796,11 @@ class Widget implements VerityInstance {
   private onKeyDown(ev: Event): void {
     const ke = ev as KeyboardEvent;
     const target = ev.target as HTMLElement | null;
+    if (ke.key === "Escape" && this.root.dataset.modal === "open" && !this.verifying) {
+      ke.preventDefault();
+      this.onClosePopup();
+      return;
+    }
     if (ke.key === "Enter" && target && target.tagName === "INPUT") {
       ke.preventDefault();
       this.onVerifyClick();

@@ -197,25 +197,31 @@ func (s *Store) CountSiteAssets(ctx context.Context, siteID string) (int, error)
 	return n, nil
 }
 
+func appendIn(b *strings.Builder, args *[]any, col string, vals []string) {
+	if len(vals) == 0 {
+		return
+	}
+	b.WriteString(" AND " + col + " IN (")
+	for i, v := range vals {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString("?")
+		*args = append(*args, v)
+	}
+	b.WriteString(")")
+}
+
 // PickAssets returns random assets available to the site, preferring site uploads.
-func (s *Store) PickAssets(ctx context.Context, siteID string, categories []string, limit int) ([]domain.Asset, error) {
+func (s *Store) PickAssets(ctx context.Context, siteID string, categories, packs []string, limit int) ([]domain.Asset, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
 	var b strings.Builder
 	b.WriteString("SELECT " + assetCols + " FROM assets WHERE (site_id IS NULL OR site_id = ?)")
 	args := []any{siteID}
-	if len(categories) > 0 {
-		b.WriteString(" AND category IN (")
-		for i, c := range categories {
-			if i > 0 {
-				b.WriteString(", ")
-			}
-			b.WriteString("?")
-			args = append(args, c)
-		}
-		b.WriteString(")")
-	}
+	appendIn(&b, &args, "category", categories)
+	appendIn(&b, &args, "pack", packs)
 	b.WriteString(" ORDER BY CASE WHEN site_id IS NOT NULL THEN 0 ELSE 1 END, RANDOM() LIMIT ?")
 	args = append(args, limit)
 
@@ -238,12 +244,15 @@ func (s *Store) PickAssets(ctx context.Context, siteID string, categories []stri
 	return out, nil
 }
 
-// AssetCategories returns distinct non-empty categories available to the site.
-func (s *Store) AssetCategories(ctx context.Context, siteID string) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT DISTINCT category FROM assets
-		 WHERE (site_id IS NULL OR site_id = ?) AND category != ''
-		 ORDER BY category`, siteID)
+// AssetCategories returns distinct non-empty categories available to the site,
+// optionally restricted to specific packs.
+func (s *Store) AssetCategories(ctx context.Context, siteID string, packs []string) ([]string, error) {
+	var b strings.Builder
+	b.WriteString("SELECT DISTINCT category FROM assets WHERE (site_id IS NULL OR site_id = ?) AND category != ''")
+	args := []any{siteID}
+	appendIn(&b, &args, "pack", packs)
+	b.WriteString(" ORDER BY category")
+	rows, err := s.db.QueryContext(ctx, b.String(), args...)
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: asset categories: %w", err)
 	}
@@ -258,6 +267,30 @@ func (s *Store) AssetCategories(ctx context.Context, siteID string) ([]string, e
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("sqlite: asset categories: %w", err)
+	}
+	return out, nil
+}
+
+// AssetPacks returns distinct non-empty packs available to the site, sorted.
+func (s *Store) AssetPacks(ctx context.Context, siteID string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT DISTINCT pack FROM assets
+		 WHERE (site_id IS NULL OR site_id = ?) AND pack != ''
+		 ORDER BY pack`, siteID)
+	if err != nil {
+		return nil, fmt.Errorf("sqlite: asset packs: %w", err)
+	}
+	defer rows.Close()
+	out := make([]string, 0)
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, fmt.Errorf("sqlite: scan asset pack: %w", err)
+		}
+		out = append(out, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("sqlite: asset packs: %w", err)
 	}
 	return out, nil
 }

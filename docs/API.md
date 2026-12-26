@@ -34,7 +34,7 @@ Returns what the widget needs to render. Never contains secrets, risk thresholds
 {
   "sitekey": "pub_...",
   "widget": {
-    "theme": "auto", "size": "normal", "branding": true, "locale": "auto",
+    "theme": "auto", "size": "normal", "verification_mode": "checkbox", "branding": true, "locale": "auto",
     "colors": { "primary": "#6366f1", "background": "#ffffff", "text": "#18181b", "border": "#e4e4e7", "muted": "#71717a", "success": "#16a34a", "error": "#dc2626" },
     "font": "", "radius": 12, "logo": "", "background": ""
   },
@@ -195,7 +195,7 @@ All admin endpoints live under `/api/v1/admin`. When `admin.host` is configured,
 ```json
 {
   "widget": {
-    "theme": "auto", "size": "normal", "branding": true, "locale": "auto",
+    "theme": "auto", "size": "normal", "verification_mode": "checkbox", "branding": true, "locale": "auto",
     "colors": { "primary": "#6366f1", "background": "#ffffff", "text": "#18181b", "border": "#e4e4e7", "muted": "#71717a", "success": "#16a34a", "error": "#dc2626" },
     "font": "", "radius": 12, "logo": "", "background": ""
   },
@@ -207,7 +207,7 @@ All admin endpoints live under `/api/v1/admin`. When `admin.host` is configured,
     "audio_alternative": true,
     "pow": { "difficulty": 18 },
     "arithmetic": { "operations": ["add", "sub", "mul"], "difficulty": "easy" },
-    "image": { "mode": "mixed", "categories": ["animals","vehicles","food","nature","objects","architecture","household"], "grid_size": 9, "max_attempts": 3 },
+    "image": { "mode": "mixed", "categories": ["animals","vehicles","food","nature","objects","architecture","household"], "packs": [], "grid_size": 9, "max_attempts": 3 },
     "text": { "length": 5, "font": "sans", "background": "light", "max_attempts": 3 },
     "audio": { "language": "en", "length": 5, "max_attempts": 3 }
   },
@@ -229,6 +229,8 @@ All admin endpoints live under `/api/v1/admin`. When `admin.host` is configured,
   - `"pow"` — always the silent proof-of-work challenge.
   Requests in the block band (score at or above the strong threshold) are still blocked; forcing never bypasses a block. The `challenge.issued` audit entry includes `force_challenge` when the override was used.
 - `interactive_order` / `strong_order`: the providers allowed for that band. One of the listed providers is selected **at random** for each challenge (it is a set, not a priority list).
+- `image.packs`: optional asset-pack allowlist for image challenges (empty = every available pack and upload). Names are the built-in packs (`animals`, `vehicles`, `food`, `nature`, `objects`, `architecture`, `household`) or packs uploaded/imported to the site (for example `photos-cc0`, `kenney-cc0`, or a custom `pack` name from the Assets upload form). Up to 20 names, each 1–40 letters/digits/`-`/`_`, unique. When set, every challenge tile comes from one of the selected packs; the configured `image.categories` still applies as an additional filter. Packs must exist for that site when the config is saved (`PATCH` returns `422 validation_failed` for an unknown pack). `GET /admin/sites/{id}` returns the site's available pack names as `packs`.
+- `widget.verification_mode`: `checkbox` (default) or `inline`. `checkbox` shows an "I'm not a bot" checkbox; clicking it starts verification and every challenge (image, text, arithmetic, audio, proof of work) opens in a modal popup (`role="dialog"`, `aria-modal="true"`); passive approval completes inline without a popup. `inline` starts verification automatically when the widget loads and renders challenges inside the widget. This is the same value as the widget's `verificationMode` option, which overrides the site config per embed.
 - `origins`: allowed browser origins (`https://app.example.com`). Empty allows any origin for this public site key. Non-browser requests without an `Origin` header are unaffected.
 - `hostnames`: optional extra hostnames to accept when `Origin` is absent.
 - `weight_overrides`: multiplier per signal name (`0` removes a signal's contribution). Because config updates are JSON merge-patches, removing an override requires sending `null` for that key (for example `{"ua.crawler": null}`); sending an empty object keeps existing overrides.
@@ -293,7 +295,7 @@ A ZIP collection may carry a pack manifest at its root (or inside a single top-l
 
 - `POST /admin/sites` → `201 { "site": {id,name,created_at,updated_at}, "config": {…}, "keys": {"key_id","public_key","secret_key"} }` — `secret_key` is shown only here.
 - `GET /admin/sites` → `{ "sites": [ {id,name,created_at,updated_at,public_key,active_key_id,stats:{requests_24h,verified_24h,passive_24h}} ] }`
-- `GET /admin/sites/{id}` → `{ "site": {…}, "config": {…}, "keys": [ {id,site_id,public_key,created_at,revoked_at} ], "stats": {…} }` — never contains secret keys or hashes.
+- `GET /admin/sites/{id}` → `{ "site": {…}, "config": {…}, "keys": [ {id,site_id,public_key,created_at,revoked_at} ], "stats": {…}, "packs": ["animals", …] }` — never contains secret keys or hashes; `packs` lists the asset pack names available to the site (built-in packs plus its uploads), for `challenge.image.packs`.
 - `PATCH /admin/sites/{id}` → `{ "site": {…}, "config": {…} }`
 - `POST /admin/sites/{id}/keys/rotate` → `201 { "keys": {"key_id","public_key","secret_key"}, "revoked": 1 }`
 - `DELETE /admin/sites/{id}` → `204`; deletes the site, its keys, sessions, challenges, tokens, assets rows and uploaded asset files.
@@ -330,9 +332,11 @@ A ZIP collection may carry a pack manifest at its root (or inside a single top-l
 
 Global helpers: `Verity.render(target, options)`, `Verity.reset(target)`, `Verity.destroy(target)`, `Verity.getResponse(target)`.
 
-Render options: `sitekey` (required), `action`, `theme` (`auto|light|dark`), `size` (`compact|normal|expanded`), `colors`, `radius`, `font`, `logo`, `background`, `branding`, `locale` (`auto|en|hi|es|fr|de|pt`), `apiBase`, `preferredType`, `reducedMotion`, `preview` (render the verified state with no network requests, for previews), `callback(token)`, `expired()`, `error(err)`.
+Render options: `sitekey` (required), `action`, `theme` (`auto|light|dark`), `size` (`compact|normal|expanded`), `verificationMode` (`checkbox` = "I'm not a bot" checkbox then modal popup for every challenge; `inline` = auto-start and render challenges inside the widget), `colors`, `radius`, `font`, `logo`, `background`, `branding`, `locale` (`auto|en|hi|es|fr|de|pt`), `apiBase`, `preferredType`, `reducedMotion`, `preview` (render the verified state with no network requests, for previews), `callback(token)`, `expired()`, `error(err)`.
 
-Options override values from `GET /sites/{sitekey}/config`. Styling uses CSS custom properties (`--v-primary`, `--v-background`, `--v-text`, `--v-border`, `--v-radius`, `--v-font`, ...) that can also be set on the container element. The widget isolates its DOM and styles in a Shadow DOM and never creates global variables other than `window.Verity`.
+With the default `checkbox` flow the widget fetches the site config on mount but sends **no** `/challenges` request until the visitor clicks **I'm not a bot** (or the host calls `widget.execute()`). Passive approval then completes inline without a popup; every real challenge opens in a popup dialog (`role="dialog"`, `aria-modal="true"`); Close/Escape returns to the idle checkbox, and `reset()` clears the token and shows the checkbox again. In `inline` mode verification starts automatically and `reset()` starts a fresh challenge.
+
+Options override values from `GET /sites/{sitekey}/config`. `verificationMode` overrides `widget.verification_mode`. Styling uses CSS custom properties (`--v-primary`, `--v-background`, `--v-text`, `--v-border`, `--v-radius`, `--v-font`, ...) that can also be set on the container element. The widget isolates its DOM and styles in a Shadow DOM and never creates global variables other than `window.Verity`.
 
 ## Go SDK
 

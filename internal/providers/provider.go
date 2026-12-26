@@ -77,11 +77,13 @@ type AssetInfo struct {
 // AssetSource is implemented by the engine on top of the asset store.
 type AssetSource interface {
 	// Pick returns up to limit random assets available to siteID. When
-	// categories is non-empty only those categories are considered. Assets
+	// categories is non-empty only those categories are considered; when packs
+	// is non-empty only assets belonging to those packs are considered. Assets
 	// uploaded by siteID are preferred when enough of them exist.
-	Pick(ctx context.Context, siteID string, categories []string, limit int) ([]AssetInfo, error)
-	// Categories returns the categories that have at least one asset for siteID.
-	Categories(ctx context.Context, siteID string) ([]string, error)
+	Pick(ctx context.Context, siteID string, categories, packs []string, limit int) ([]AssetInfo, error)
+	// Categories returns the categories that have at least one asset for
+	// siteID, restricted to packs when non-empty.
+	Categories(ctx context.Context, siteID string, packs []string) ([]string, error)
 }
 
 // Registry is a concurrency-safe set of providers keyed by Type().

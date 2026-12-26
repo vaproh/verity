@@ -272,12 +272,12 @@ func TestPickAssetsAndCategories(t *testing.T) {
 	mustNoErr(t, s.CreateAsset(ctx, uploadAsset("u3", "site_a", "sp", "animals", "A3", "sha_u3", base)), "u3")
 
 	// limit <= 0 returns nil.
-	got, err := s.PickAssets(ctx, "site_a", nil, 0)
+	got, err := s.PickAssets(ctx, "site_a", nil, nil, 0)
 	mustNoErr(t, err, "PickAssets limit 0")
 	if got != nil {
 		t.Fatalf("PickAssets limit 0 returned %v", got)
 	}
-	got, err = s.PickAssets(ctx, "site_a", nil, -1)
+	got, err = s.PickAssets(ctx, "site_a", nil, nil, -1)
 	mustNoErr(t, err, "PickAssets limit -1")
 	if got != nil {
 		t.Fatalf("PickAssets limit -1 returned %v", got)
@@ -285,7 +285,7 @@ func TestPickAssetsAndCategories(t *testing.T) {
 
 	// Site uploads preferred when >= limit.
 	for i := 0; i < 10; i++ {
-		got, err = s.PickAssets(ctx, "site_a", []string{"animals"}, 2)
+		got, err = s.PickAssets(ctx, "site_a", []string{"animals"}, nil, 2)
 		mustNoErr(t, err, "PickAssets prefer")
 		if len(got) != 2 {
 			t.Fatalf("len=%d, want 2", len(got))
@@ -298,7 +298,7 @@ func TestPickAssetsAndCategories(t *testing.T) {
 	}
 
 	// Fewer uploads than limit → fallback to builtins (order puts uploads first).
-	got, err = s.PickAssets(ctx, "site_a", []string{"animals"}, 10)
+	got, err = s.PickAssets(ctx, "site_a", []string{"animals"}, nil, 10)
 	mustNoErr(t, err, "PickAssets fallback")
 	if len(got) != 5 {
 		t.Fatalf("len=%d, want 5", len(got))
@@ -319,7 +319,7 @@ func TestPickAssetsAndCategories(t *testing.T) {
 	}
 
 	// site_b has no uploads → only builtins.
-	got, err = s.PickAssets(ctx, "site_b", []string{"animals"}, 10)
+	got, err = s.PickAssets(ctx, "site_b", []string{"animals"}, nil, 10)
 	mustNoErr(t, err, "PickAssets site_b")
 	if len(got) != 2 {
 		t.Fatalf("site_b animals len=%d, want 2", len(got))
@@ -330,39 +330,96 @@ func TestPickAssetsAndCategories(t *testing.T) {
 		}
 	}
 	// Multiple categories and no category filter.
-	got, _ = s.PickAssets(ctx, "site_b", []string{"food", "animals"}, 10)
+	got, _ = s.PickAssets(ctx, "site_b", []string{"food", "animals"}, nil, 10)
 	if len(got) != 3 {
 		t.Fatalf("multi-category len=%d, want 3", len(got))
 	}
-	got, _ = s.PickAssets(ctx, "site_b", nil, 100)
+	got, _ = s.PickAssets(ctx, "site_b", nil, nil, 100)
 	if len(got) != 4 {
 		t.Fatalf("no category filter len=%d, want 4", len(got))
 	}
 	// Unknown category.
-	got, _ = s.PickAssets(ctx, "site_b", []string{"vehicles"}, 5)
+	got, _ = s.PickAssets(ctx, "site_b", []string{"vehicles"}, nil, 5)
 	if len(got) != 0 {
 		t.Fatalf("unknown category len=%d, want 0", len(got))
 	}
 
 	// Categories sorted distinct, non-empty, available to the site.
-	cats, err := s.AssetCategories(ctx, "site_a")
+	cats, err := s.AssetCategories(ctx, "site_a", nil)
 	mustNoErr(t, err, "AssetCategories site_a")
 	if !reflect.DeepEqual(cats, []string{"animals", "food"}) {
 		t.Fatalf("categories site_a = %v", cats)
 	}
-	cats, err = s.AssetCategories(ctx, "site_b")
+	cats, err = s.AssetCategories(ctx, "site_b", nil)
 	mustNoErr(t, err, "AssetCategories site_b")
 	if !reflect.DeepEqual(cats, []string{"animals", "food"}) {
 		t.Fatalf("categories site_b = %v", cats)
 	}
 	// A site upload with a new category adds it only for that site.
 	mustNoErr(t, s.CreateAsset(ctx, uploadAsset("u4", "site_a", "sp", "vehicles", "Car", "sha_u4", base)), "u4")
-	cats, _ = s.AssetCategories(ctx, "site_a")
+	cats, _ = s.AssetCategories(ctx, "site_a", nil)
 	if !reflect.DeepEqual(cats, []string{"animals", "food", "vehicles"}) {
 		t.Fatalf("categories site_a after upload = %v", cats)
 	}
-	cats, _ = s.AssetCategories(ctx, "site_b")
+	cats, _ = s.AssetCategories(ctx, "site_b", nil)
 	if !reflect.DeepEqual(cats, []string{"animals", "food"}) {
 		t.Fatalf("categories site_b after upload = %v", cats)
+	}
+
+	// Asset pack filter: builtins are pack p1, site_a uploads are pack sp.
+	got, err = s.PickAssets(ctx, "site_a", []string{"animals"}, []string{"sp"}, 10)
+	mustNoErr(t, err, "PickAssets pack sp")
+	if len(got) != 3 {
+		t.Fatalf("pack sp animals len=%d, want 3", len(got))
+	}
+	for _, a := range got {
+		if a.Pack != "sp" || a.SiteID == nil {
+			t.Fatalf("expected site_a pack sp upload, got %+v", a)
+		}
+	}
+	got, err = s.PickAssets(ctx, "site_b", []string{"animals"}, []string{"p1"}, 10)
+	mustNoErr(t, err, "PickAssets pack p1")
+	if len(got) != 2 {
+		t.Fatalf("pack p1 animals len=%d, want 2", len(got))
+	}
+	for _, a := range got {
+		if a.Pack != "p1" || !a.Builtin {
+			t.Fatalf("expected builtin pack p1, got %+v", a)
+		}
+	}
+	got, err = s.PickAssets(ctx, "site_a", nil, []string{"sp"}, 10)
+	mustNoErr(t, err, "PickAssets pack sp all categories")
+	if len(got) != 4 {
+		t.Fatalf("pack sp all categories len=%d, want 4", len(got))
+	}
+	got, _ = s.PickAssets(ctx, "site_a", nil, []string{"unknown"}, 10)
+	if len(got) != 0 {
+		t.Fatalf("unknown pack returned %d assets", len(got))
+	}
+
+	// Categories restricted to packs.
+	cats, err = s.AssetCategories(ctx, "site_a", []string{"p1"})
+	mustNoErr(t, err, "AssetCategories pack p1")
+	if !reflect.DeepEqual(cats, []string{"animals", "food"}) {
+		t.Fatalf("categories pack p1 = %v", cats)
+	}
+	cats, _ = s.AssetCategories(ctx, "site_a", []string{"sp"})
+	if !reflect.DeepEqual(cats, []string{"animals", "vehicles"}) {
+		t.Fatalf("categories pack sp = %v", cats)
+	}
+	cats, _ = s.AssetCategories(ctx, "site_b", []string{"sp"})
+	if len(cats) != 0 {
+		t.Fatalf("site_b has no pack sp assets, got %v", cats)
+	}
+
+	// Available packs, sorted.
+	packs, err := s.AssetPacks(ctx, "site_a")
+	mustNoErr(t, err, "AssetPacks site_a")
+	if !reflect.DeepEqual(packs, []string{"p1", "sp"}) {
+		t.Fatalf("packs site_a = %v", packs)
+	}
+	packs, _ = s.AssetPacks(ctx, "site_b")
+	if !reflect.DeepEqual(packs, []string{"p1"}) {
+		t.Fatalf("packs site_b = %v", packs)
 	}
 }

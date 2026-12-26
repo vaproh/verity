@@ -12,7 +12,7 @@ One small Go binary. Five challenge types. An explainable risk engine. Zero exte
   <a href="https://github.com/vaproh/verity/releases/latest"><img src="https://img.shields.io/github/v/release/vaproh/verity?color=4f46e5" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4f46e5.svg" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white" alt="Go 1.26+">
-  <img src="https://img.shields.io/badge/widget-20%20KB%20gzip-15803d" alt="Widget 20 KB gzipped">
+  <img src="https://img.shields.io/badge/widget-22%20KB%20gzip-15803d" alt="Widget 22 KB gzipped">
   <img src="https://img.shields.io/badge/runtime%20deps-0-15803d" alt="No runtime dependencies">
   <a href="https://vaproh.github.io/verity/"><img src="https://img.shields.io/badge/docs-vaproh.github.io%2Fverity-4f46e5" alt="Documentation"></a>
 </p>
@@ -56,7 +56,7 @@ No Redis. No Postgres. No third-party verification APIs. No telemetry phoning ho
 - **Adaptive, not annoying.** A deterministic risk score chooses between passive approval, a silent proof-of-work, an interactive challenge, a stronger challenge, or a block. Real browsers usually see nothing at all; `curl` and headless browsers get challenged.
 - **Explainable by design.** Every decision lists its signals — name, category, value, confidence, availability, disposition, points and a plain-English explanation. No opaque "risk: 0.73".
 - **Five challenge providers.** Proof of work (Web Worker), arithmetic, image selection (3 modes), text recognition and an accessibility audio challenge. All answers stay server-side.
-- **Beautiful, accessible widget.** 20 KB gzipped, Shadow DOM isolated, light/dark/auto themes, size variants, CSS custom properties, six languages, keyboard-first, reduced-motion aware, audio alternative. Passes axe with zero violations.
+- **Beautiful, accessible widget.** 22 KB gzipped, Shadow DOM isolated, light/dark/auto themes, size variants, CSS custom properties, six languages, keyboard-first, reduced-motion aware, audio alternative. Passes axe with zero violations.
 - **Privacy-first.** No canvas/audio/font fingerprinting, no cross-site device IDs, no cookies on the public API. IPs and user agents are stored only as keyed hashes (IPv6 grouped by /64). No external requests at runtime.
 - **Serious about tokens.** 256-bit opaque tokens, stored only as SHA-256 hashes, site/action/session/hostname-bound, single-use, atomically consumed in SQLite. A replay test with 40 concurrent requests yields exactly one winner.
 - **Self-hosting is the happy path.** Docker image, Compose examples (plain + Caddy), systemd unit, standalone cross-platform binaries, YAML + environment overrides, and production safety checks that refuse to start with weak defaults.
@@ -138,6 +138,7 @@ Release archives include `verity`, `verity.yaml.example`, README and LICENSE for
       action: "signup",
       theme: "auto",              // "auto" | "light" | "dark"
       size: "normal",             // "compact" | "normal" | "expanded"
+      verificationMode: "checkbox", // "checkbox" (I'm not a bot → popup) | "inline" (auto-start)
       callback(token) {
         document.querySelector("#verity-token").value = token;
       },
@@ -145,8 +146,8 @@ Release archives include `verity`, `verity.yaml.example`, README and LICENSE for
       error(err) { console.warn("verity:", err.code, err.message); },
     });
 
-    // widget.reset()       – clear the token and start a new challenge
-    // widget.execute()     – start a challenge if none is active
+    // widget.reset()       – clear the token; checkbox mode returns to the checkbox, inline mode starts a new challenge
+    // widget.execute()     – start verification if none is active (same as clicking the checkbox in checkbox mode)
     // widget.getResponse() – current token or null
     // widget.destroy()     – remove listeners, timers and workers
   });
@@ -161,6 +162,7 @@ Release archives include `verity`, `verity.yaml.example`, README and LICENSE for
 | `action` | `"default"` | Bound into the token; your backend checks it. `[A-Za-z0-9_.:-]{1,64}` |
 | `theme` | `"auto"` | `auto` follows `prefers-color-scheme`, including live changes. |
 | `size` | `"normal"` | `compact` pill, `normal` card (360 px), `expanded` card (420 px). |
+| `verificationMode` | `"checkbox"` | `checkbox` (default, also `widget.verification_mode` in site config): visitor clicks **I'm not a bot**, then every challenge (image, text, arithmetic, audio, proof of work) opens in a modal popup. `inline`: starts automatically and renders the challenge inside the widget. |
 | `colors` | site defaults | Partial map of `primary`, `background`, `text`, `border`, `muted`, `success`, `error`. |
 | `radius` | `12` | Number (px) or CSS length. |
 | `font` | system UI | CSS font stack. |
@@ -338,7 +340,7 @@ The wrappers expose `reset()`, `execute()` and `getResponse()` via refs/exports 
 |---|---|---|
 | **Proof of work** (`pow`) | Nothing — solved silently in a Web Worker | Hashcash-style SHA-256 leading-zero-bits PoW bound to `verity-pow-v1:challenge:session:expires_at:nonce`. Difficulty 10–24 bits (default 18), +4 when strong, 120 s expiry, nonce capped to uint32. No main-thread blocking; falls back to a different challenge when Workers are unavailable. |
 | **Arithmetic** (`arithmetic`) | Types the answer to an addition, subtraction or multiplication | Easy/medium/hard operand ranges, random operation, keyboard input with numeric keyboard on mobile, 3 attempts. Answers are never in the public payload. |
-| **Image selection** (`image`) | Three modes: **select all matching objects**, **find the odd one out**, **match identical pairs** | Server-side randomization and answer sets; tile labels never reveal categories (`alt=""`, accessible name "Option N"). Uses built-in packs plus per-site uploads. Tiles are real `<button>`s with `aria-pressed` and a visible selection badge. |
+| **Image selection** (`image`) | Three modes: **select all matching objects**, **find the odd one out**, **match identical pairs** | Server-side randomization and answer sets; tile labels never reveal categories (`alt=""`, accessible name "Option N"). Uses built-in packs plus per-site uploads, optionally restricted to specific asset packs with `challenge.image.packs` (for example only `photos-cc0` or `kenney-cc0`). Tiles are real `<button>`s with `aria-pressed` and a visible selection badge. |
 | **Text recognition** (`text`) | Reads 4–8 unambiguous characters from a server-rendered PNG | Rendered with embedded Go fonts (sans, bold, mono, mono-bold), soft tinted backgrounds, mild per-character rotation, thin lines and dots. Case-insensitive, 4 fonts × 3 backgrounds, 3 attempts. |
 | **Audio** (`audio`) | Listens and types the digits | Bundled eSpeak NG voice samples for English, Hindi, Spanish, French, German and Portuguese; concatenated at runtime with gain variation and low-level noise into a 16 kHz WAV data URL. No external TTS API. Offered as an accessibility alternative on image and text challenges. |
 
@@ -396,8 +398,8 @@ Admin accounts are protected by default: passwords must be **12–200 characters
 | **Overview** | 24-hour metrics, activity chart, challenge mix, recent risk decisions, quick start. |
 | **Sites** | Create, inspect and delete sites. The secret key is revealed **once** at creation. |
 | **API keys** | Public key, key history, rotation (old keys revoked immediately) and copy-ready snippets for HTML, React, Vue, Svelte, Go and cURL. |
-| **Challenges** | Passive approval, **always require a challenge per site** (any interactive, or a fixed image/text/arithmetic/audio/proof-of-work challenge), interactive/strong orders, every provider's settings, origins and hostnames. |
-| **Appearance** | Live preview using the real widget; theme, size, palette, radius, font, logo, background, branding and locale; embed snippet. |
+| **Challenges** | Passive approval, **always require a challenge per site** (any interactive, or a fixed image/text/arithmetic/audio/proof-of-work challenge), **image asset-pack selection** (restrict tiles to chosen packs), interactive/strong orders, every provider's settings, origins and hostnames. |
+| **Appearance** | Live preview using the real widget; theme, size, **verification flow** (checkbox + popup or inline), palette, radius, font, logo, background, branding and locale; embed snippet. |
 | **Browser intelligence** | Risk band meter with editable thresholds, collector toggles, weight overrides, decision feed with expandable signal explanations. |
 | **Assets** | Built-in packs gallery, uploads (single image, ZIP collection, or multi-category pack with `pack.json`), quota meter, search, delete. |
 | **Analytics** | Requests, issued/verified/failed, success rate, blocked & rate-limited, challenge-type distribution, verify latency, completion p50/p95, top actions. |
@@ -450,13 +452,13 @@ Measured on the development host — an Intel Xeon E3-1240 V2 (8 threads, 2012-e
 |---|---|---|
 | Binary size (linux/amd64, stripped) | < 15 MB | **16.90 MB** / 16.11 MiB (pure-Go SQLite + embedded packs/fonts) — ~13 % over target |
 | Idle resident memory | < 30 MB | **22.2 MB** (55.8 MB after a 50-worker load test) |
-| Widget JS (gzip) | < 35 KB | **20.2 KiB** (71.3 KB raw, 20,690 bytes gzipped) |
+| Widget JS (gzip) | < 35 KB | **21.7 KiB** (75.9 KB raw, 22,256 bytes gzipped) |
 | Configuration API (sequential) | p95 < 20 ms | **0.33 ms/op** in-process benchmark (incl. loopback HTTP) |
 | Token verification `siteverify` (sequential) | p95 < 10 ms | **0.92 ms/op** |
 | Challenge creation (sequential) | p95 < 30 ms | **1.9–2.3 ms/op** (passive and bot paths) |
 | Full passive flow under load | — | **817 completed flows/s** (1,634 HTTP req/s) at 50 concurrent workers; p50 30 ms / p95 74 ms for challenge creation, p50 17 ms / p95 61 ms for `siteverify`; 0 errors in a 15 s run |
 
-What makes it fast: a single process, no ORM, no Redis, embedded assets, an in-memory limiter, one-transaction passive flow, batched audit writes (off the request path), bounded SQLite connections, and a 20 KB widget. The host is older than most laptops; on current hardware expect proportionally more throughput. The load-test figures use lifted per-IP limits with `X-Forwarded-For` rotation to simulate many independent visitors — they describe throughput, not a guarantee for your VPS.
+What makes it fast: a single process, no ORM, no Redis, embedded assets, an in-memory limiter, one-transaction passive flow, batched audit writes (off the request path), bounded SQLite connections, and a 22 KB widget. The host is older than most laptops; on current hardware expect proportionally more throughput. The load-test figures use lifted per-IP limits with `X-Forwarded-For` rotation to simulate many independent visitors — they describe throughput, not a guarantee for your VPS.
 
 ## Documentation
 
@@ -519,7 +521,7 @@ deployments/            Compose + Caddy, systemd unit
 docs/                   architecture, API, security, performance, integrations, development
 ```
 
-Tests: Go race tests across providers, risk, engine, SQLite, API, assets and SDK; concurrency tests proving single-use tokens and single-winner verification; fuzz targets for config merge, provider answers and ZIP imports; 38 widget unit tests + a 32-test widget Playwright suite (flows, keyboard-only, dark mode, 280 px layout, axe); dashboard unit + Playwright suites; and a full-stack Playwright suite that drives the real binary end to end — cross-origin widget embed, real built-in images, audio alternative, origin allowlisting, then the real dashboard (login, site creation with secret reveal, key rotation, network-free appearance preview, challenge save, upload, analytics, password error handling). CI runs everything on Linux with the race detector.
+Tests: Go race tests across providers, risk, engine, SQLite, API, assets and SDK; concurrency tests proving single-use tokens and single-winner verification; fuzz targets for config merge, provider answers and ZIP imports; 42 widget unit tests + a 35-test widget Playwright suite (flows, keyboard-only, dark mode, 280 px layout, axe); dashboard unit + Playwright suites; and a full-stack Playwright suite that drives the real binary end to end — cross-origin widget embed, real built-in images, audio alternative, origin allowlisting, then the real dashboard (login, site creation with secret reveal, key rotation, network-free appearance preview, challenge save, upload, analytics, password error handling). CI runs everything on Linux with the race detector.
 
 ## Deployment
 

@@ -64,6 +64,7 @@ export const COLOR_LABELS: Record<ColorKey, string> = {
 export interface WidgetConfig {
   theme: string;
   size: string;
+  verification_mode: string;
   branding: boolean;
   locale: string;
   colors: ColorConfig;
@@ -83,6 +84,7 @@ export interface ArithmeticConfig {
 export interface ImageConfig {
   mode: string;
   categories: string[];
+  packs: string[];
   grid_size: number;
   max_attempts: number;
 }
@@ -208,6 +210,7 @@ export function defaultWidgetConfig(): WidgetConfig {
   return {
     theme: "auto",
     size: "normal",
+    verification_mode: "checkbox",
     branding: true,
     locale: "auto",
     colors: {
@@ -235,7 +238,7 @@ export function defaultChallengeConfig(): ChallengeConfig {
     audio_alternative: true,
     pow: { difficulty: 18 },
     arithmetic: { operations: ["add", "sub", "mul"], difficulty: "easy" },
-    image: { mode: "mixed", categories: [...IMAGE_CATEGORIES], grid_size: 9, max_attempts: 3 },
+    image: { mode: "mixed", categories: [...IMAGE_CATEGORIES], packs: [], grid_size: 9, max_attempts: 3 },
     text: { length: 5, font: "sans", background: "light", max_attempts: 3 },
     audio: { language: "en", length: 5, max_attempts: 3 },
   };
@@ -266,6 +269,7 @@ export function normalizeWidgetConfig(raw: unknown): WidgetConfig {
   const out: WidgetConfig = {
     theme: pickStr(o, "theme", d.theme),
     size: pickStr(o, "size", d.size),
+    verification_mode: pickStr(o, "verification_mode", d.verification_mode),
     branding: pickBool(o, "branding", d.branding),
     locale: pickStr(o, "locale", d.locale),
     colors: { ...d.colors },
@@ -300,6 +304,7 @@ export function normalizeChallengeConfig(raw: unknown): ChallengeConfig {
     image: {
       mode: pickStr(image, "mode", d.image.mode),
       categories: pickStrArr(image, "categories", d.image.categories),
+      packs: pickStrArr(image, "packs", d.image.packs),
       grid_size: pickNum(image, "grid_size", d.image.grid_size),
       max_attempts: pickNum(image, "max_attempts", d.image.max_attempts),
     },
@@ -390,6 +395,8 @@ export interface KeyItem {
 export interface SiteDetail extends SiteItem {
   keys: KeyItem[];
   config: SiteConfig;
+  /** Asset pack names available to this site (built-in packs plus its uploads). */
+  packs: string[];
 }
 
 export interface KeyPair {
@@ -486,9 +493,11 @@ export function normalizeSiteDetail(raw: unknown): SiteDetail {
   const keys = normalizeKeys(outer.keys ? outer : base.keys ? base : { keys: [] });
   const item = normalizeSiteItem(merged, keys);
   const cfgRaw = outer.config ?? base.config ?? outer.site_config ?? null;
+  const rawPacks = Array.isArray(outer.packs) ? outer.packs : Array.isArray(base.packs) ? base.packs : [];
   return {
     ...item,
     keys,
+    packs: rawPacks.filter((p): p is string => typeof p === "string" && p.length > 0),
     config: normalizeConfig(cfgRaw && Object.keys(asObj(cfgRaw)).length > 0 ? cfgRaw : defaultSiteConfig()),
   };
 }

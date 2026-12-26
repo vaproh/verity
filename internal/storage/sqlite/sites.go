@@ -100,7 +100,9 @@ func (s *Store) GetSiteWithConfig(ctx context.Context, id string) (*domain.Site,
 	site.Internal = internal != 0
 	site.CreatedAt = fromMs(created)
 	site.UpdatedAt = fromMs(updated)
-	var cfg domain.SiteConfig
+	// Decode over defaults so configs stored by older versions pick up newly
+	// added fields (for example widget.verification_mode or image.packs).
+	cfg := domain.DefaultSiteConfig()
 	if err := json.Unmarshal([]byte(cfgJSON), &cfg); err != nil {
 		return nil, nil, fmt.Errorf("sqlite: decode config for site %q: %w", id, err)
 	}
@@ -320,7 +322,7 @@ func (s *Store) FindSiteByPublicKey(ctx context.Context, publicKey string) (*dom
 	site.Internal = internal != 0
 	site.CreatedAt = fromMs(created)
 	site.UpdatedAt = fromMs(updated)
-	var cfg domain.SiteConfig
+	cfg := domain.DefaultSiteConfig()
 	if err := json.Unmarshal([]byte(cfgJSON), &cfg); err != nil {
 		return nil, nil, fmt.Errorf("sqlite: decode config for site %q: %w", site.ID, err)
 	}

@@ -307,6 +307,19 @@ export function mount(ctx: PageCtx): void {
         renderPreview();
       },
     });
+    const verificationSeg = segmented<string>({
+      options: [
+        { value: "checkbox", label: "Checkbox + popup" },
+        { value: "inline", label: "Inline" },
+      ],
+      value: w.verification_mode === "inline" ? "inline" : "checkbox",
+      ariaLabel: "Verification flow",
+      onChange: (v) => {
+        state.verification_mode = v;
+        updateBar();
+        renderPreview();
+      },
+    });
     const localeSel = h("select", { class: "input select", id: uid("locale"), on: { change: () => { state.locale = localeSel.value; updateBar(); renderPreview(); } } });
     for (const l of LOCALES) localeSel.append(h("option", { text: l.label, attrs: { value: l.value } }));
     localeSel.value = w.locale;
@@ -334,6 +347,11 @@ export function mount(ctx: PageCtx): void {
           field({ label: "Size", control: h("div", { class: "seg-flex" }, sizeSeg.el) }),
           field({ label: "Language", control: localeSel, hint: "Challenge prompts and widget labels." }),
         ),
+        field({
+          label: "Verification flow",
+          control: h("div", { class: "seg-flex" }, verificationSeg.el),
+          hint: "Checkbox + popup shows an “I’m not a bot” box; clicking it starts verification and opens every challenge in a popup. Inline starts immediately and renders the challenge inside the widget.",
+        }),
         h("hr", { class: "divider" }),
         brandingToggle.el,
       ),

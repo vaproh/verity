@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Verity — a self-hosted CAPTCHA that usually shows real people nothing at all</title>
-<meta name="description" content="Verity is a self-hosted, adaptive CAPTCHA platform in one 16.9 MB Go binary: an explainable risk engine, five challenge providers, a 20 KiB Shadow DOM widget, an admin dashboard and SQLite. No external services.">
+<meta name="description" content="Verity is a self-hosted, adaptive CAPTCHA platform in one 16.9 MB Go binary: an explainable risk engine, five challenge providers, a 22 KiB Shadow DOM widget, an admin dashboard and SQLite. No external services.">
 <meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101114" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
@@ -104,7 +104,7 @@
           <div class="spec-row"><dt>Binary</dt><dd>16.90 <small>MB</small></dd></div>
           <div class="spec-row"><dt>Idle memory</dt><dd>22.2 <small>MB RSS</small></dd></div>
           <div class="spec-row"><dt>Passive flow</dt><dd>817 <small>flows/s</small></dd></div>
-          <div class="spec-row"><dt>Widget JS</dt><dd>20.2 <small>KiB gzip</small></dd></div>
+          <div class="spec-row"><dt>Widget JS</dt><dd>21.7 <small>KiB gzip</small></dd></div>
           <div class="spec-row"><dt>Challenge providers</dt><dd>5</dd></div>
           <div class="spec-row"><dt>Runtime dependencies</dt><dd>0</dd></div>
         </dl>
@@ -300,7 +300,7 @@
       <ol class="claims">
         <li class="claim">
           <div class="claim-title"><span class="claim-no mono">A</span><h3>Adaptive, not annoying.</h3></div>
-          <p>A fresh desktop Chrome request scores 8 out of 100 and gets a token with no interaction. A script calling the same endpoint with <code>python-requests</code> scores 52 and gets a challenge. Thresholds, collector switches and per-signal weights are editable for every site.</p>
+          <p>A fresh desktop Chrome request scores 8 out of 100 and gets a token with no interaction. A script calling the same endpoint with <code>python-requests</code> scores 52 and gets a challenge. Thresholds, collector switches and per-signal weights are editable for every site — and when you want zero passive approvals you can pin an always-on challenge (for example, always an image) per site. By default the widget opens with an “I’m not a bot” checkbox: clicking it starts verification and every challenge appears in a popup — switchable to an inline flow per site.</p>
           <div class="claim-evidence mono"><span>in practice</span><strong>8 → token, no UI</strong></div>
         </li>
         <li class="claim">
@@ -551,15 +551,16 @@
           <ul class="gallery-note-list">
             <li><strong>Sites</strong><span>Create and inspect sites; secret keys are shown once at creation or rotation.</span></li>
             <li><strong>API keys</strong><span>Public key history, immediate rotation and copy-ready snippets for six targets.</span></li>
-            <li><strong>Challenges</strong><span>Passive approval, interactive and strong orders, provider options, origins and hostnames.</span></li>
-            <li><strong>Security</strong><span>Posture summary, password change and a filterable audit log.</span></li>
+            <li><strong>Challenges</strong><span>Passive approval, an optional always-require-a-challenge override (any interactive, or a fixed image/text/arithmetic/audio/PoW challenge), per-site image asset-pack selection, interactive and strong orders, provider options, origins and hostnames.</span></li>
+            <li><strong>Appearance</strong><span>Live preview, theme and size, plus a verification-flow choice: checkbox + popup or inline.</span></li>
+            <li><strong>Security</strong><span>Sign-in challenge, password policy, lockout, posture summary, password change and a filterable audit log.</span></li>
           </ul>
         </div>
         <figure class="shot shot-wide">
           <button type="button" class="shot-btn" data-full="assets/img/widget-states.webp" data-caption="Widget states — passive approval, a matching-pairs image challenge and an arithmetic challenge in dark mode." aria-label="Enlarge screenshot: Widget states">
             <img src="assets/img/widget-states.webp" alt="Three Verity widget states side by side: passive approval with a green check and 'Verified', a matching-pairs image challenge with six tiles, and a dark-mode arithmetic challenge asking 'What is 15 − 7?'." width="1200" height="417" loading="lazy" decoding="async">
           </button>
-          <figcaption><span class="fig-no mono">Fig. 6</span><h3>Widget states</h3><p>Passive approval (no interaction), a matching-pairs image challenge and an arithmetic challenge in dark mode. The widget is 20 KiB gzipped, Shadow DOM isolated and keyboard-first.</p></figcaption>
+          <figcaption><span class="fig-no mono">Fig. 6</span><h3>Widget states</h3><p>Passive approval (no interaction), a matching-pairs image challenge and an arithmetic challenge in dark mode. The widget is 22 KiB gzipped, Shadow DOM isolated and keyboard-first.</p></figcaption>
         </figure>
       </div>
     </div>
@@ -588,7 +589,7 @@
         <ol class="steps">
           <li class="step">
             <span class="step-no mono">01</span>
-            <div><h3>Embed the widget</h3><p>One script tag, one container and a public key (<code>pub_…</code>). Styles live in a Shadow DOM, the bundle is 20 KiB gzipped, and the only global is <code>window.Verity</code>.</p></div>
+            <div><h3>Embed the widget</h3><p>One script tag, one container and a public key (<code>pub_…</code>). An “I’m not a bot” checkbox starts verification and opens image, text, arithmetic, audio and proof-of-work challenges in a popup. Styles live in a Shadow DOM, the bundle is 22 KiB gzipped, and the only global is <code>window.Verity</code>.</p></div>
           </li>
           <li class="step">
             <span class="step-no mono">02</span>
@@ -733,9 +734,9 @@ app = VerityWSGIMiddleware(
           <p>1,634 HTTP requests per second end to end (create + redeem), zero errors, zero unexpected challenges.</p>
         </div>
         <div class="stat">
-          <span class="stat-num">20.2 <small>KiB</small></span>
+          <span class="stat-num">21.7 <small>KiB</small></span>
           <span class="stat-label mono">widget JS, gzipped</span>
-          <p>71.3 KB raw — six locales, embedded CSS and the proof-of-work worker. The build fails above 35 KB gzipped.</p>
+          <p>75.9 KB raw — six locales, embedded CSS, popup flow and the proof-of-work worker. The build fails above 35 KB gzipped.</p>
         </div>
       </div>
 
@@ -857,12 +858,12 @@ app = VerityWSGIMiddleware(
         <article class="sec-item">
           <p class="mono sec-key">admin</p>
           <h3>Small surface, locked down</h3>
-          <p>PBKDF2-SHA256 password hashes (600,000 iterations), HMAC-signed cookies, in-memory sessions, per-session CSRF tokens, same-origin checks on mutations, a strict CSP on the dashboard and login rate limiting.</p>
+          <p>PBKDF2-SHA256 password hashes (600,000 iterations), password policy, 10-failure lockout, 30-minute idle sessions, per-session CSRF tokens, same-origin checks, a strict CSP, an optional Verity challenge on sign-in and an optional canonical admin host. The public health probe exposes nothing but <code>{"status":"ok"}</code>.</p>
         </article>
         <article class="sec-item">
           <p class="mono sec-key">origins</p>
           <h3>Allowlists, not open doors</h3>
-          <p>Per-site origin allowlists and hostnames are checked when a challenge is created. The public API sets no cookies and never grants credentialed CORS.</p>
+          <p>Per-site origin allowlists and hostnames are checked when a challenge is created. The public API sets no cookies and never grants credentialed CORS; <code>/api/v1/siteverify</code> is server-to-server and has no CORS at all.</p>
         </article>
         <article class="sec-item">
           <p class="mono sec-key">uploads</p>

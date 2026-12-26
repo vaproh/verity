@@ -62,6 +62,13 @@ async function siteverify(request: APIRequestContext, secret: string, token: str
   return res.json();
 }
 
+/** Click the "I'm not a bot" checkbox shown by the widget's default checkbox + popup flow. */
+async function clickStart(page: Page): Promise<void> {
+  const start = page.locator("[data-act=start]");
+  await expect(start).toBeVisible({ timeout: 20_000 });
+  await start.click();
+}
+
 async function waitForToken(page: Page, count = 1): Promise<string> {
   await page.waitForFunction((n) => window.__verity && window.__verity.tokens.length >= n, count, { timeout: 20_000 });
   return page.evaluate(() => window.__verity.tokens[window.__verity.tokens.length - 1]);
@@ -105,6 +112,7 @@ test.describe("embedded widget against the real Verity server", () => {
     const context = await browser.newContext({ userAgent: DESKTOP_CHROME_UA, viewport: { width: 1100, height: 780 } });
     const page = await context.newPage();
     await page.goto(`${CUSTOMER}/embed.html?sitekey=${site.publicKey}&api=${encodeURIComponent(API)}&action=signup`);
+    await clickStart(page);
     const token = await waitForToken(page);
 
     // The widget shows its verified state and reports the token to the caller.
@@ -138,8 +146,10 @@ test.describe("embedded widget against the real Verity server", () => {
     const context = await browser.newContext({ userAgent: DESKTOP_CHROME_UA });
     const page = await context.newPage();
     await page.goto(`${CUSTOMER}/embed.html?sitekey=${site.publicKey}&api=${encodeURIComponent(API)}`);
+    await clickStart(page);
     const first = await waitForToken(page, 1);
     await page.evaluate(() => window.__verity.widget!.reset());
+    await clickStart(page);
     const second = await waitForToken(page, 2);
     expect(second).not.toBe(first);
     expect(await page.evaluate(() => window.__verity.widget!.getResponse())).toBe(second);
@@ -158,7 +168,9 @@ test.describe("embedded widget against the real Verity server", () => {
       },
     });
     await page.goto(`${CUSTOMER}/embed.html?sitekey=${site.publicKey}&api=${encodeURIComponent(API)}&action=checkout`);
-    const prompt = page.locator(".v-prompt");
+    await clickStart(page);
+    await expect(page.locator(".v-dialog")).toBeVisible();
+    const prompt = page.locator(".v-dialog .v-prompt");
     await expect(prompt).toContainText("What is", { timeout: 20_000 });
     const text = (await prompt.textContent()) || "";
     const m = text.match(/(-?\d+)\s*([+\-−])\s*(-?\d+)/);
@@ -197,6 +209,8 @@ test.describe("embedded widget against the real Verity server", () => {
       },
     });
     await page.goto(`${CUSTOMER}/embed.html?sitekey=${site.publicKey}&api=${encodeURIComponent(API)}`);
+    await clickStart(page);
+    await expect(page.locator(".v-dialog")).toBeVisible();
     const tiles = page.locator(".v-tile");
     await expect(tiles).toHaveCount(6, { timeout: 20_000 });
     // Real asset URLs point at the Verity origin and the images really load.
@@ -222,12 +236,13 @@ test.describe("embedded widget against the real Verity server", () => {
 
     // Accessibility alternative: switch to an audio challenge served by the backend.
     await page.evaluate(() => window.__verity.widget!.reset());
-    const audioSwitch = page.locator("[data-act=audio]");
+    await clickStart(page);
+    const audioSwitch = page.locator(".v-dialog [data-act=audio]");
     await expect(audioSwitch).toBeVisible({ timeout: 20_000 });
     await audioSwitch.click();
-    const play = page.locator("[data-act=audio-play]");
+    const play = page.locator(".v-dialog [data-act=audio-play]");
     await expect(play).toBeVisible({ timeout: 20_000 });
-    const audioSrc = await page.locator("audio").getAttribute("src");
+    const audioSrc = await page.locator(".v-dialog audio").getAttribute("src");
     expect(audioSrc?.startsWith("data:audio/wav;base64,")).toBe(true);
   });
 
@@ -235,6 +250,7 @@ test.describe("embedded widget against the real Verity server", () => {
     const site = await createSite(admin, "e2e-origins", { origins: [CUSTOMER] });
     // localhost:8099 is allowed; 127.0.0.1:8099 is a different origin and is not.
     await page.goto(`http://127.0.0.1:8099/embed.html?sitekey=${site.publicKey}&api=${encodeURIComponent(API)}`);
+    await clickStart(page);
     await page.waitForFunction(() => window.__verity && window.__verity.errors.length > 0, null, { timeout: 20_000 });
     const state = await page.evaluate(() => ({ tokens: window.__verity.tokens.length, errors: window.__verity.errors }));
     expect(state.tokens).toBe(0);

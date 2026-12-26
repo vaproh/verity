@@ -65,6 +65,8 @@ test("challenges: edits policy, providers and origins, then persists via PATCH c
   await image.getByRole("radiogroup", { name: "Image grid size" }).getByText("6 tiles").click();
   await image.getByLabel("Max attempts (1–10)").fill("5");
   await image.locator(".chip", { hasText: "Food" }).click();
+  // Restrict image challenges to a specific asset pack.
+  await image.locator(".field", { hasText: "Asset packs" }).locator(".chip", { hasText: "builtin/fauna" }).click();
 
   const text = provider(page, "Text recognition");
   await text.getByLabel("Text length value").fill("7");
@@ -97,6 +99,7 @@ test("challenges: edits policy, providers and origins, then persists via PATCH c
   expect(ch.image.grid_size).toBe(6);
   expect(ch.image.max_attempts).toBe(5);
   expect(ch.image.categories).toEqual(["animals", "vehicles", "nature", "objects", "architecture", "household"]);
+  expect(ch.image.packs).toEqual(["builtin/fauna"]);
   expect(ch.text).toEqual({ length: 7, font: "mono", background: "dark", max_attempts: 4 });
   expect(ch.audio).toEqual({ language: "es", length: 6, max_attempts: 2 });
   expect((await responsePromise).status()).toBe(200);
@@ -118,6 +121,7 @@ test("challenges: edits policy, providers and origins, then persists via PATCH c
   await expect(provider(page, "Image").getByRole("radio", { name: "6 tiles" })).toBeChecked();
   await expect(provider(page, "Image").getByLabel("Max attempts (1–10)")).toHaveValue("5");
   await expect(provider(page, "Image").locator(".chip", { hasText: "Food" }).locator("input")).not.toBeChecked();
+  await expect(provider(page, "Image").locator(".field", { hasText: "Asset packs" }).locator(".chip", { hasText: "builtin/fauna" }).locator("input")).toBeChecked();
   await expect(provider(page, "Text recognition").getByLabel("Font")).toHaveValue("mono");
   await expect(provider(page, "Text recognition").getByRole("radio", { name: "Dark" })).toBeChecked();
   await expect(provider(page, "Audio").getByLabel("Language")).toHaveValue("es");
@@ -236,6 +240,7 @@ test("appearance: live preview follows unsaved edits and saves the widget config
 
   // Remaining controls.
   await page.getByRole("radiogroup", { name: "Widget size" }).getByText("Expanded", { exact: true }).click();
+  await page.getByRole("radiogroup", { name: "Verification flow" }).getByText("Inline", { exact: true }).click();
   await expect(mount).toHaveAttribute("data-render-size", "expanded");
   await page.getByLabel("Corner radius in pixels").fill("20");
   await expect(mount).toHaveAttribute("data-render-radius", "20");
@@ -252,6 +257,7 @@ test("appearance: live preview follows unsaved edits and saves the widget config
   expect(payload.config.widget).toEqual({
     theme: "auto",
     size: "expanded",
+    verification_mode: "inline",
     branding: false,
     locale: "fr",
     colors: { primary: "#112233", background: "#ffffff", text: "#14201b", border: "#dce7e1", muted: "#5d7168", success: "#15803d", error: "#dc2626" },
@@ -271,6 +277,7 @@ test("appearance: live preview follows unsaved edits and saves the widget config
   await expect(page.locator("[data-preview-mount]")).toHaveAttribute("data-render-radius", "20");
   await expect(page.locator('[data-color-text="primary"]')).toHaveValue("#112233");
   await expect(page.getByRole("radio", { name: "Expanded" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Inline" })).toBeChecked();
   await expect(page.getByLabel("Corner radius in pixels")).toHaveValue("20");
   await expect(page.getByLabel("Language")).toHaveValue("fr");
   await expect(page.getByLabel("Font family")).toHaveValue('"IBM Plex Sans", sans-serif');

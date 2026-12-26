@@ -32,7 +32,7 @@ home. No Node.js in production.
 - **Five challenge providers.** Proof of work (Web Worker), arithmetic, image
   selection (3 modes), text recognition and an accessibility audio challenge.
   All answers stay server-side.
-- **Accessible widget.** 20 KB gzipped, Shadow DOM isolated, light/dark/auto
+- **Accessible widget.** 22 KB gzipped, Shadow DOM isolated, light/dark/auto
   themes, size variants, CSS custom properties, six languages, keyboard-first,
   reduced-motion aware and audio-capable. Passes axe with zero violations.
 - **Privacy-first.** No canvas/audio/font fingerprinting, no cross-site device
@@ -49,13 +49,13 @@ home. No Node.js in production.
 
 | Area | What you get |
 |---|---|
-| Challenge providers | Proof of work, arithmetic, image selection (`select_category`, `odd_one_out`, `pairs`), text recognition and an audio alternative. Answers never appear in public payloads. |
+| Challenge providers | Proof of work, arithmetic, image selection (`select_category`, `odd_one_out`, `pairs`), text recognition and an audio alternative. A per-site **always require a challenge** override can force any interactive challenge (or a fixed image/text/arithmetic/audio/PoW challenge) even when the risk band would allow passive approval, and `image.packs` can restrict image challenges to specific asset packs (built-in or uploaded packs such as `photos-cc0`). Answers never appear in public payloads. |
 | Risk engine | Server-observed collectors (user agent, headers, session, behavior, optional static network feeds) plus an unverified browser report; per-signal weights and thresholds; full decision breakdown in the dashboard. |
-| Widget | Shadow DOM isolated, 20 KB gzipped, themes and sizes, CSS custom properties, logo/background/branding, six locales, keyboard access and reduced motion. |
-| Admin dashboard | Overview, sites, API keys and rotation, challenge configuration, appearance editor with live preview, browser intelligence, asset manager, analytics, sign-in protection, security posture and audit log. Light/dark themes with four accent schemes. |
+| Widget | Shadow DOM isolated, 22 KB gzipped, themes and sizes, CSS custom properties, logo/background/branding, six locales, keyboard access and reduced motion. Default **checkbox mode**: an "I'm not a bot" box starts verification and opens every challenge in a popup; `widget.verification_mode: "inline"` (or `verificationMode` render option) keeps the auto-start inline panel. Customizable in Appearance. |
+| Admin dashboard | Overview, sites, API keys and rotation, challenge configuration (including the always-require-a-challenge override and image asset-pack selection), appearance editor with live preview, browser intelligence, asset manager, analytics, sign-in protection, security posture and audit log. Light/dark themes with four accent schemes. |
 | Images and assets | 154 original MIT illustrations in seven categories, per-site uploads (JPEG/PNG/WebP), validated ZIP pack imports with `pack.json` manifests, plus optional CC0 photo and Kenney sprite packs. |
 | Integrations | Plain HTML, React, Vue 3 and Svelte wrappers; Go, Python and Rust server SDKs with framework middleware; REST `siteverify` for any language. |
-| Security | PBKDF2-SHA256 admin passwords, HMAC-signed cookies, per-session CSRF tokens, strict CSP on the dashboard, rate limits, trusted-proxy handling and content-validated uploads. |
+| Security | PBKDF2-SHA256 admin passwords with a 12–200 character policy, lockout, 30-minute idle sessions, optional Verity sign-in challenge, canonical admin host, HMAC-signed cookies, per-session CSRF tokens, strict CSP, minimal `/health`, no CORS on `siteverify`, `security.txt`, rate limits, trusted-proxy handling and content-validated uploads. |
 | Operations | Docker/Compose/Caddy, systemd, cross-platform binaries, SQLite WAL with embedded migrations, backup command and responsive default limits. |
 
 ![Verity widget states: passive success, arithmetic challenge, image challenge](assets/widget-states.png)

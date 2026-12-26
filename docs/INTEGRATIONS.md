@@ -20,6 +20,10 @@ formats) lives in [API.md](API.md); this document does not repeat it.
 
 ## How verification works
 
+> **Verification flow:** by default the widget shows an "I'm not a bot" checkbox; no challenge request is made until the visitor clicks it, and every challenge then opens in a popup (passive approval completes directly). Set `widget.verification_mode: "inline"` in the site config, or pass `verificationMode: "inline"` to `Verity.render()`, to auto-start and render challenges inside the widget instead. Framework wrappers forward the option unchanged.
+>
+> **Site-level override:** a site can set `challenge.force_challenge` so every non-blocked visitor must complete a challenge (for example always an image challenge) even when the risk score would allow passive approval. The widget needs no change — it simply receives `status: "challenge"` instead of a passive token and renders the challenge.
+
 1. Your page renders the widget (`widget.js` + `Verity.render(...)`) with a
    public site key (`pub_...`) and an `action` such as `"signup"`.
 2. The browser solves a challenge (or is passively approved) and your

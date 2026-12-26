@@ -967,8 +967,8 @@ func absInt(v int) int {
 }
 
 // Pick implements providers.AssetSource.
-func (e *Engine) Pick(ctx context.Context, siteID string, categories []string, limit int) ([]providers.AssetInfo, error) {
-	assets, err := e.store.PickAssets(ctx, siteID, categories, limit)
+func (e *Engine) Pick(ctx context.Context, siteID string, categories, packs []string, limit int) ([]providers.AssetInfo, error) {
+	assets, err := e.store.PickAssets(ctx, siteID, categories, packs, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -983,8 +983,8 @@ func (e *Engine) Pick(ctx context.Context, siteID string, categories []string, l
 }
 
 // Categories implements providers.AssetSource.
-func (e *Engine) Categories(ctx context.Context, siteID string) ([]string, error) {
-	return e.store.AssetCategories(ctx, siteID)
+func (e *Engine) Categories(ctx context.Context, siteID string, packs []string) ([]string, error) {
+	return e.store.AssetCategories(ctx, siteID, packs)
 }
 
 func (e *Engine) assetURL(id string) string {

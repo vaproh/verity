@@ -129,6 +129,9 @@ function widgetConfig(sitekey) {
   const widget = {
     theme: "auto",
     size: "normal",
+    // The legacy widget e2e scenarios exercise inline mode; checkbox mode is
+    // covered explicitly by passing verificationMode: "checkbox" in tests.
+    verification_mode: "inline",
     branding: true,
     locale: "auto",
     colors: {

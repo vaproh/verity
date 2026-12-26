@@ -251,3 +251,51 @@ func TestForceChallengeValidation(t *testing.T) {
 		t.Fatalf("audio force without audio alternative must fail, got %v", err)
 	}
 }
+
+func TestImagePackValidation(t *testing.T) {
+	cfg := DefaultSiteConfig()
+	cfg.Challenge.Image.Packs = []string{"animals", "photos-cc0", "My_Pack-2"}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("valid image packs rejected: %v", err)
+	}
+	for _, bad := range [][]string{
+		{""},
+		{"animals", "animals"},
+		{"bad/slash"},
+		{"has space"},
+		{strings.Repeat("a", 41)},
+		{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"},
+	} {
+		cfg.Challenge.Image.Packs = bad
+		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "challenge.image.packs") {
+			t.Fatalf("packs %v: expected challenge.image.packs validation error, got %v", bad, err)
+		}
+	}
+}
+
+func TestWidgetVerificationModeValidation(t *testing.T) {
+	cfg := DefaultSiteConfig()
+	if cfg.Widget.VerificationMode != "checkbox" {
+		t.Fatalf("default verification mode = %q, want checkbox", cfg.Widget.VerificationMode)
+	}
+	for _, v := range []string{"checkbox", "inline"} {
+		cfg.Widget.VerificationMode = v
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("verification_mode %q rejected: %v", v, err)
+		}
+	}
+	for _, v := range []string{"", "popup", "modal"} {
+		cfg.Widget.VerificationMode = v
+		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "widget.verification_mode") {
+			t.Fatalf("verification_mode %q: expected validation error, got %v", v, err)
+		}
+	}
+	// Merge patch accepts the customization and defaults it for older configs.
+	merged, err := MergeConfig(DefaultSiteConfig(), []byte(`{"widget":{"verification_mode":"inline"}}`))
+	if err != nil || merged.Widget.VerificationMode != "inline" {
+		t.Fatalf("merge patch inline: %+v, %v", merged.Widget, err)
+	}
+	if _, err := MergeConfig(DefaultSiteConfig(), []byte(`{"widget":{"verification_mode":"bogus"}}`)); err == nil {
+		t.Fatal("expected bogus verification_mode merge patch to fail")
+	}
+}

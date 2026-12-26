@@ -213,8 +213,10 @@ test("security: enables the Verity sign-in challenge and login requires a fresh 
   const submit = page.getByRole("button", { name: "Sign in" });
   await expect(submit).toBeDisabled();
   await expect(page.getByText("Complete the verification to continue")).toBeVisible();
-
-  // The mock widget completes with a mock token; submit becomes enabled.
+  // The widget starts with its "I'm not a bot" checkbox; clicking it completes the mock verification.
+  const start = page.locator("#login-verity-widget [data-act=start]");
+  await expect(start).toBeVisible({ timeout: 15_000 });
+  await start.click();
   await expect(submit).toBeEnabled({ timeout: 15_000 });
   const widgetTheme = () =>
     page.locator("#login-verity-widget").evaluate((host) => host.shadowRoot?.querySelector(".v-root")?.getAttribute("data-theme") ?? "");
@@ -224,15 +226,20 @@ test("security: enables the Verity sign-in challenge and login requires a fresh 
   await page.locator(".login__theme").getByRole("group", { name: "Theme mode" }).getByRole("button", { name: "Dark" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect.poll(widgetTheme).toBe("dark");
+  // Re-rendering the widget for the new theme returns to the unchecked checkbox.
+  await expect(submit).toBeDisabled();
+  await expect(start).toBeVisible({ timeout: 15_000 });
+  await start.click();
   await expect(submit).toBeEnabled({ timeout: 15_000 });
 
-  // Wrong password consumes the token and resets the widget for a fresh challenge.
+  // Wrong password consumes the token and resets the widget back to its unchecked checkbox.
   await page.getByLabel("Username").fill("admin");
   await page.getByLabel("Password", { exact: true }).fill("not-the-password");
-  const resetChallenge = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/api/v1/challenges"));
   await submit.click();
   await expect(page.getByRole("alert")).toContainText("Incorrect username or password.");
-  await resetChallenge;
+  await expect(submit).toBeDisabled();
+  await expect(start).toHaveAttribute("aria-checked", "false");
+  await start.click();
   await expect(submit).toBeEnabled({ timeout: 15_000 });
 
   await page.getByLabel("Password", { exact: true }).fill("verity-admin-123");

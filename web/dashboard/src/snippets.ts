@@ -201,6 +201,7 @@ export interface WidgetRenderOptions {
   apiBase: string;
   /** Renders the verified state only: the preview never fetches or creates challenges. */
   preview: boolean;
+  verificationMode?: "checkbox" | "inline";
 }
 
 /**
@@ -221,6 +222,7 @@ export function buildPreviewOptions(args: {
     action: args.action ?? "preview",
     theme,
     size: widget.size,
+    verificationMode: widget.verification_mode === "inline" ? "inline" : "checkbox",
     colors: { ...widget.colors },
     radius: widget.radius,
     branding: widget.branding,

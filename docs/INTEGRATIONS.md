@@ -867,3 +867,60 @@ visible UI, keyboard order or screen readers. Any access to `/c/{token}`
 records an `integrity.canary_hit` audit event, feeds the site's abuse counter
 and can escalate the traffic mode. Never rely on markers alone: dedicated
 agents can ignore them; they are a cost/detection layer.
+
+### Python
+
+Python mirrors the same behaviour with `verity.integrity`:
+
+```python
+from verity.integrity import (
+    IntegrityMarker,
+    IntegrityOptions,
+    inject_integrity_markers,
+    IntegrityWSGIMiddleware,
+    IntegrityFlaskMiddleware,
+    IntegrityDjangoMiddleware,
+    IntegrityASGIMiddleware,
+)
+
+markers = [IntegrityMarker(url="https://captcha.example/c/vc_...", token="vc_...")]
+opts = IntegrityOptions(include_directive=False)  # max_body_bytes=2 MiB, field_name_prefix="x-svc-"
+
+html = inject_integrity_markers("<form></form>", markers, opts)
+app = IntegrityWSGIMiddleware(app, markers, opts)
+app.add_middleware(IntegrityASGIMiddleware, markers=markers, options=opts)
+```
+
+Flask: `IntegrityFlaskMiddleware(markers, opts).init_app(app)` (after-request
+Response rewrite). Django: add `verity.integrity.IntegrityDjangoMiddleware` to
+`MIDDLEWARE` and configure `VERITY_INTEGRITY_MARKERS` (list of
+`IntegrityMarker`/dicts) plus optional `VERITY_INTEGRITY_OPTIONS` or
+`VERITY_INTEGRITY_MAX_BODY_BYTES` / `VERITY_INTEGRITY_INCLUDE_DIRECTIVE` /
+`VERITY_INTEGRITY_FIELD_NAME_PREFIX`. Only `text/html` bodies up to the cap are
+rewritten; rewritten responses get `Cache-Control: no-store` and a
+recalculated `Content-Length`; larger and non-HTML bodies pass through.
+
+### Rust
+
+Rust exposes a pure helper plus optional axum/actix-web middleware:
+
+```rust
+use verity::{inject_integrity_markers, IntegrityMarker, IntegrityOptions};
+
+let markers = [IntegrityMarker {
+    url: "https://captcha.example/c/vc_...".into(),
+    token: "vc_...".into(),
+    label: String::new(),
+}];
+let opts = IntegrityOptions::default(); // 2 MiB cap, x-svc- prefix, no directive
+let rewritten = inject_integrity_markers(b"<form></form>", &markers, &opts);
+
+// feature = "axum":
+// .layer(verity::axum::IntegrityLayer::with_options(markers.clone(), opts.clone()))
+// feature = "actix-web":
+// .wrap(verity::actix::Integrity::with_options(markers, opts))
+```
+
+Same content-type/cap/header rules as Go; axum streams oversized bodies
+through, while actix-web leaves unknown-length/streaming HTML untouched. Full
+API details are in each SDK's README.

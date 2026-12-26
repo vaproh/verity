@@ -204,6 +204,53 @@ Limited tokens are rejected by default. Default JSON error helper:
 `verity::actix::error_response(&Error)`. Form bodies are restored to the
 request payload for downstream handlers.
 
+## Integrity markers
+
+Mirrors the Go SDK's `IntegrityMiddleware`: injects randomized hidden fields
+before every `</form>`, decoy links before the last `</body>`, and an optional
+harmless hidden agent directive. Only `text/html` responses up to
+`max_body_bytes` (default 2 MiB) are rewritten; other content types and larger
+responses pass through untouched. Rewritten responses get
+`Cache-Control: no-store` and a recalculated `Content-Length`.
+
+```rust
+use verity::{
+    inject_integrity_markers, IntegrityMarker, IntegrityOptions,
+    axum::IntegrityLayer,
+};
+
+let markers = [IntegrityMarker {
+    url: "https://captcha.example/c/vc_...".into(),
+    token: "vc_...".into(),
+    label: String::new(),
+}];
+let opts = IntegrityOptions {
+    max_body_bytes: 2 * 1024 * 1024,
+    include_directive: false,
+    field_name_prefix: "x-svc-".into(),
+};
+
+// Pure helper:
+let rewritten = inject_integrity_markers(b"<form></form>", &markers, &opts);
+
+// axum (feature "axum"):
+let app = axum::Router::new()
+    .route("/signup", axum::routing::get(handler))
+    .layer(IntegrityLayer::with_options(markers.clone(), opts.clone()));
+
+// actix-web (feature "actix-web"):
+let app = actix_web::App::new().wrap(verity::actix::Integrity::with_options(markers, opts));
+```
+
+`IntegrityLayer::new(markers)` / `Integrity::new(markers)` use default options;
+`.options(IntegrityOptions { .. })` overrides them after construction.
+Markers with blank URL and token are ignored; with no valid markers responses
+pass through untouched. Axum streams oversized bodies through after the cap
+(buffer prefix + remaining stream, no bytes lost). Actix-web leaves
+streaming/unknown-length HTML untouched, and only rewrites bodies whose size
+hint is known and within the cap (declared/known larger bodies pass through).
+Both preserve status and other headers on rewritten responses.
+
 ## Reverse proxies
 
 `remoteip` is advisory (the server never trusts it). Behind a reverse proxy,

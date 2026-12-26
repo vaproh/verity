@@ -14,7 +14,7 @@ path = "src/lib.rs"
 
 [features]
 default = []
-axum = ["dep:axum", "dep:tower", "dep:tokio"]
+axum = ["dep:axum", "dep:tower", "dep:tokio", "dep:futures-util"]
 actix-web = ["dep:actix-web", "dep:futures-util"]
 
 [dependencies]

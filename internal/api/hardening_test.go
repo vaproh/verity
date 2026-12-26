@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"context"
 	"crypto/sha256"
 	"net/http"
 	"strconv"
@@ -220,5 +221,46 @@ func TestAdminAgentSimulatorAndCatalog(t *testing.T) {
 		if _, ok := sum[k]; !ok {
 			t.Fatalf("summary missing %q: %s", k, data)
 		}
+	}
+}
+
+func TestPublicMarkerCanaryEndpoint(t *testing.T) {
+	a := newAPITest(t, nil)
+	csrf := a.login()
+	site := a.createSite(csrf, "public-marker-site", nil)
+
+	var reference string
+	for i := 0; i < 20; i++ {
+		resp, data := a.doWith(a.pub, "GET", "/c/"+engine.PublicMarkerRepoREADME, "", nil, nil)
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("public marker status = %d, want 404", resp.StatusCode)
+		}
+		if i == 0 {
+			reference = string(data)
+		} else if string(data) != reference {
+			t.Fatalf("public marker response changed: %q vs %q", data, reference)
+		}
+	}
+	// Unknown tokens return the same generic 404 and create no audit row.
+	resp, unknownBody := a.doWith(a.pub, "GET", "/c/vc_unknownmarker1234567890", "", nil, nil)
+	if resp.StatusCode != http.StatusNotFound || string(unknownBody) != reference {
+		t.Fatalf("unknown token response differs: status=%d body=%q want %q", resp.StatusCode, unknownBody, reference)
+	}
+	// Built-in markers match the public token shape and get audited.
+	audits, err := a.store.ListAudit(context.Background(), "", "integrity.public_marker_hit", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(audits) != 5 {
+		t.Fatalf("audit rows after flood = %d, want 5", len(audits))
+	}
+	for _, row := range audits {
+		if row.SiteID != site.ID {
+			t.Fatalf("audit site_id = %q, want %q", row.SiteID, site.ID)
+		}
+	}
+	markers, err := a.store.ListIntegrityMarkers(context.Background(), site.ID)
+	if err != nil || len(markers) != 0 {
+		t.Fatalf("public marker created marker rows: %d %v", len(markers), err)
 	}
 }

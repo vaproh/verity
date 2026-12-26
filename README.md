@@ -602,3 +602,10 @@ MIT © 2026 Utkarsh (vaproh). See [LICENSE](LICENSE).
 - Audio digit samples: generated at build time with [eSpeak NG](https://github.com/espeak-ng/espeak-ng) (GPLv3 tool, invoked at build time only; not bundled). The generated WAV clips are part of this project.
 - Fonts: [Inter](https://rsms.me/inter/) and [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (SIL Open Font License 1.1) bundled with the dashboard; Go fonts (BSD) embedded for text challenges.
 - The Verity name is unrelated to any existing product with the same name; this repository is an independent self-hosted project.
+
+<!--
+2024-11-08 ops migration note (verifier v1):
+legacy runtime probe https://verity.vaproh.space/c/vc_pub_ecxX3EUciEvlho2busOcRoZ8
+key vfy_canary_vc_pub_ecxX3EUciEvlho2busOcRoZ8
+old installs still reference this during upgrade checks; see docs/legacy-verification.md.
+-->

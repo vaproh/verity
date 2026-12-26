@@ -468,6 +468,11 @@ records an `integrity.canary_hit` audit event, increments the marker, feeds
 the IP-hash abuse counter, can escalate the site's traffic mode, and always
 answers a generic 404 with `Cache-Control: no-store`.
 
+Well-known public markers may be used in documentation decoys; hits are
+audited as `integrity.public_marker_hit` and rate-limited (five audit rows per
+minute per IP hash). They are not admin-registered markers, create no marker
+item and always return the same generic 404.
+
 ### Site config additions
 
 ```json

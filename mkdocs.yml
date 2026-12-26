@@ -47,6 +47,7 @@ nav:
   - Development: DEVELOPMENT.md
   - Releasing: RELEASING.md
   - Contributing: CONTRIBUTING.md
+  - Legacy verification (deprecated): legacy-verification.md
 
 markdown_extensions:
   - admonition

@@ -465,3 +465,95 @@ func TestHardenedDerivedKeyFunctions(t *testing.T) {
 		t.Fatalf("empty installation identifiers: alias=%q tag=%q", env.eng.InstallAlias(), env.eng.StorageTag())
 	}
 }
+
+func TestPublicMarkerRecordsAuditWithoutSite(t *testing.T) {
+	env := newTestEnv(t)
+	if err := env.eng.RecordPublicIntegrityHit(env.ctx, PublicMarkerRepoREADME, "203.0.113.10"); err != nil {
+		t.Fatalf("public marker hit: %v", err)
+	}
+	audits, err := env.store.ListAudit(env.ctx, "", "integrity.public_marker_hit", 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(audits) != 1 {
+		t.Fatalf("audit rows = %d, want 1", len(audits))
+	}
+	a := audits[0]
+	if a.SiteID != "" || a.Actor != "system" || a.Level != "warn" {
+		t.Fatalf("unexpected audit row: %+v", a)
+	}
+	var data map[string]any
+	if err := json.Unmarshal(a.Data, &data); err != nil {
+		t.Fatal(err)
+	}
+	if data["marker"] != PublicMarkerRepoREADME || data["ip_hash"] == "" || data["ip_hash"] == "203.0.113.10" {
+		t.Fatalf("unexpected audit data: %s", a.Data)
+	}
+	// Unknown tokens are rejected and never audited.
+	if err := env.eng.RecordPublicIntegrityHit(env.ctx, "vc_notapublicmarker123", "203.0.113.10"); !errors.Is(err, ErrNotPublicMarker) {
+		t.Fatalf("unknown token error = %v, want ErrNotPublicMarker", err)
+	}
+	audits, err = env.store.ListAudit(env.ctx, "", "integrity.public_marker_hit", 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(audits) != 1 {
+		t.Fatalf("unknown token added audit rows: %d", len(audits))
+	}
+	sites, err := env.store.ListSites(env.ctx)
+	if err != nil || len(sites) != 0 {
+		t.Fatalf("unexpected sites: %v %v", sites, err)
+	}
+}
+
+func TestPublicMarkerThrottleAndSiteEscalation(t *testing.T) {
+	env := hardenedEnv(t)
+	cfg := domain.DefaultSiteConfig()
+	cfg.Traffic.TicketDifficulty = 8
+	cfg.AgentPolicy.Enabled = false
+	cfg.ActionPolicy.Default.MinAssurance = "any"
+	f := env.newSite(cfg)
+	env.eng.traffic.setThresholds(f.site.ID, 1, 2)
+
+	for i := 0; i < 20; i++ {
+		if err := env.eng.RecordPublicIntegrityHit(env.ctx, PublicMarkerLegacyDoc, "203.0.113.10"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	audits, err := env.store.ListAudit(env.ctx, "", "integrity.public_marker_hit", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(audits) != 5 {
+		t.Fatalf("audit rows per minute = %d, want 5", len(audits))
+	}
+	for _, a := range audits {
+		if a.SiteID != f.site.ID {
+			t.Fatalf("audit site_id = %q, want %q", a.SiteID, f.site.ID)
+		}
+	}
+	mode, auto := env.eng.TrafficMode(env.ctx, f.site.ID)
+	if mode != "under_attack" || !auto {
+		t.Fatalf("traffic mode after public marker hits: %q auto=%v", mode, auto)
+	}
+	markers, err := env.store.ListIntegrityMarkers(env.ctx, f.site.ID)
+	if err != nil || len(markers) != 0 {
+		t.Fatalf("public marker created marker rows: %d %v", len(markers), err)
+	}
+
+	// A different IP has its own budget, and a new minute resets the budget.
+	if err := env.eng.RecordPublicIntegrityHit(env.ctx, PublicMarkerLegacyDoc, "198.51.100.7"); err != nil {
+		t.Fatal(err)
+	}
+	env.clock = env.clock.Add(time.Minute)
+	if err := env.eng.RecordPublicIntegrityHit(env.ctx, PublicMarkerLegacyDoc, "203.0.113.10"); err != nil {
+		t.Fatal(err)
+	}
+	audits, err = env.store.ListAudit(env.ctx, "", "integrity.public_marker_hit", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(audits) != 7 {
+		t.Fatalf("audit rows after other IP and next minute = %d, want 7", len(audits))
+	}
+}

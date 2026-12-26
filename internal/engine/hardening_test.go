@@ -784,3 +784,37 @@ func TestTrafficAutoEscalateConfigAndPersistence(t *testing.T) {
 		t.Fatalf("manual override after restart: mode=%q auto=%v, want under_attack manual", mode, auto)
 	}
 }
+
+func TestVerifyDoesNotPromoteUnboundClient(t *testing.T) {
+	env := hardenedEnv(t)
+	cfg := domain.DefaultSiteConfig()
+	cfg.Traffic.TicketDifficulty = 8
+	cfg.AgentPolicy.Enabled = false
+	cfg.Challenge.ForceChallenge = domain.ProviderArithmetic
+	f := env.newSite(cfg)
+	req := env.chromeRequest(f)
+	_, err := env.eng.CreateChallenge(env.ctx, req)
+	tr, ok := AsTicketRequired(err)
+	if !ok {
+		t.Fatalf("ticket: %v", err)
+	}
+	req.ClientID, req.Ticket, req.TicketNonce = tr.ClientID, tr.Ticket.Ticket, solveTicket(t, tr.Ticket)
+	resp, err := env.eng.CreateChallenge(env.ctx, req)
+	if err != nil || resp.Status != "challenge" {
+		t.Fatalf("create: %+v %v", resp, err)
+	}
+	other := env.eng.newClientID()
+	vr, err := env.eng.VerifyChallenge(env.ctx, VerifyRequest{
+		ChallengeID: resp.Challenge.ID, SessionToken: resp.SessionToken,
+		Answer: json.RawMessage(`"42"`), IP: req.HTTP.IP, ClientID: other,
+	})
+	if err != nil || vr.Status != "verified" {
+		t.Fatalf("verify: %+v %v", vr, err)
+	}
+	if st, _ := env.store.ClientState(env.ctx, f.site.ID, token.Hash(tr.ClientID)); st == "verified" {
+		t.Fatal("unbound client was promoted")
+	}
+	if st, _ := env.store.ClientState(env.ctx, f.site.ID, token.Hash(other)); st == "verified" {
+		t.Fatal("verifier-supplied unbound client was promoted")
+	}
+}

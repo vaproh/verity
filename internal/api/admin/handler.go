@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vaproh/verity/internal/api/middleware"
 	"github.com/vaproh/verity/internal/assets"
@@ -29,15 +30,22 @@ import (
 const (
 	adminCookieName = "verity_admin"
 	adminSessionTTL = 12 * time.Hour
-	metaAdminHash   = "admin_password_hash"
-	maxLoginBody    = 4 << 10
+	// adminSessionIdleTTL ends a session after this much inactivity.
+	adminSessionIdleTTL = 30 * time.Minute
+	// adminLoginMaxFailures consecutive password failures for one client IP
+	// lock sign-in for adminLoginLockout.
+	adminLoginMaxFailures = 10
+	adminLoginLockout     = 15 * time.Minute
+	metaAdminHash         = "admin_password_hash"
+	maxLoginBody          = 4 << 10
 )
 
 type adminSession struct {
-	ID        string
-	Username  string
-	CSRF      string
-	ExpiresAt time.Time
+	ID         string
+	Username   string
+	CSRF       string
+	ExpiresAt  time.Time
+	LastSeenAt time.Time
 }
 
 // Handler serves /api/v1/admin/*.
@@ -50,14 +58,15 @@ type Handler struct {
 	Log     *slog.Logger
 	Version string
 
-	limiter      *ratelimit.Limiter
-	configHash   string // hash of the password from configuration (hashed at startup if plaintext)
-	passwordSrc  string // informational: "config" or "database"
-	sessionKey   []byte
-	mu           sync.Mutex
-	sessions     map[string]*adminSession
-	now          func() time.Time
-	cookieSecure bool
+	limiter       *ratelimit.Limiter
+	configHash    string // hash of the password from configuration (hashed at startup if plaintext)
+	passwordSrc   string // informational: "config" or "database"
+	sessionKey    []byte
+	mu            sync.Mutex
+	sessions      map[string]*adminSession
+	loginFailures map[string]*loginFailure
+	now           func() time.Time
+	cookieSecure  bool
 }
 
 // NewHandler builds the admin handler and hashes any plaintext configured password.
@@ -68,7 +77,8 @@ func NewHandler(ctx context.Context, cfg *config.Config, store storage.Store, as
 	h := &Handler{
 		Cfg: cfg, Store: store, Assets: assetSvc, Engine: eng, IP: ip, Log: logger, Version: version,
 		limiter: ratelimit.NewLimiter(), sessions: make(map[string]*adminSession),
-		now: time.Now, cookieSecure: cfg.IsHTTPS(),
+		loginFailures: make(map[string]*loginFailure),
+		now:           time.Now, cookieSecure: cfg.IsHTTPS(),
 	}
 	if cfg.Admin.PasswordHash != "" {
 		h.configHash = cfg.Admin.PasswordHash
@@ -138,10 +148,12 @@ func (h *Handler) parseSessionCookie(r *http.Request) *adminSession {
 	if s == nil {
 		return nil
 	}
-	if !s.ExpiresAt.After(now) {
+	if !s.ExpiresAt.After(now) || !s.LastSeenAt.Add(adminSessionIdleTTL).After(now) {
 		delete(h.sessions, sid)
 		return nil
 	}
+	// Sliding idle timeout: authenticated requests keep the session alive.
+	s.LastSeenAt = now
 	cp := *s
 	return &cp
 }
@@ -231,8 +243,9 @@ func itoa(n int) string {
 // --- auth endpoints ---
 
 type loginRequest struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
+	Username    string `json:"username"`
+	Password    string `json:"password"`
+	VerityToken string `json:"verity_token,omitempty"`
 }
 
 // Login handles POST /api/v1/admin/login.
@@ -249,6 +262,12 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, http.StatusForbidden, "origin_not_allowed", "cross-origin admin requests are not allowed")
 		return
 	}
+	if locked, retry := h.loginLocked(ipHash, now); locked {
+		h.auditLoginLocked(r.Context(), ipHash, now, retry)
+		setRetryAfter(w, retry)
+		middleware.WriteError(w, http.StatusTooManyRequests, "rate_limited", "too many failed sign-in attempts, try again later")
+		return
+	}
 	var req loginRequest
 	if err := middleware.DecodeJSON(r, maxLoginBody, &req); err != nil {
 		if errors.Is(err, middleware.ErrBodyTooLarge) {
@@ -256,6 +275,39 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		middleware.WriteError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	// When enabled, a valid Verity verification token is required before the
+	// password is checked. The token is consumed atomically even if the
+	// password is wrong, so every attempt needs a fresh challenge.
+	if required, err := h.loginChallengeRequired(r.Context()); err != nil {
+		h.Log.Error("admin login challenge lookup failed", "error", err)
+		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	} else if required {
+		if strings.TrimSpace(req.VerityToken) == "" {
+			middleware.WriteError(w, http.StatusForbidden, "challenge_required", "complete the Verity verification to sign in")
+			return
+		}
+		if h.Engine == nil {
+			middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+			return
+		}
+		if err := h.Engine.VerifyAdminLoginToken(r.Context(), req.VerityToken, ipHash); err != nil {
+			if errors.Is(err, engine.ErrInvalidAdminChallenge) || errors.Is(err, engine.ErrAdminChallengeRequired) {
+				middleware.WriteError(w, http.StatusForbidden, "invalid_challenge", "Verity verification failed or expired; complete it again")
+				return
+			}
+			h.Log.Error("admin login challenge verify failed", "error", err)
+			middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+			return
+		}
+	}
+	// Reject absurdly long passwords before spending PBKDF2 work.
+	if utf8.RuneCountInString(req.Password) > token.MaxPasswordLength {
+		h.audit(r.Context(), "", "admin.login_failed", "warn", "failed administrator login", map[string]any{"ip_hash": ipHash})
+		h.recordLoginFailure(r.Context(), ipHash, now)
+		middleware.WriteError(w, http.StatusUnauthorized, "invalid_credentials", "invalid username or password")
 		return
 	}
 	hash, err := h.effectivePasswordHash(r.Context())
@@ -270,9 +322,11 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	userOK := subtle.ConstantTimeCompare([]byte(req.Username), []byte(h.Cfg.Admin.Username)) == 1
 	if !passOK || !userOK {
 		h.audit(r.Context(), "", "admin.login_failed", "warn", "failed administrator login", map[string]any{"ip_hash": ipHash})
+		h.recordLoginFailure(r.Context(), ipHash, now)
 		middleware.WriteError(w, http.StatusUnauthorized, "invalid_credentials", "invalid username or password")
 		return
 	}
+	h.clearLoginFailures(ipHash)
 	sid, err := randomToken(24)
 	if err != nil {
 		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
@@ -285,11 +339,11 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 	h.mu.Lock()
 	for id, s := range h.sessions {
-		if !s.ExpiresAt.After(now) {
+		if !s.ExpiresAt.After(now) || !s.LastSeenAt.Add(adminSessionIdleTTL).After(now) {
 			delete(h.sessions, id)
 		}
 	}
-	h.sessions[sid] = &adminSession{ID: sid, Username: h.Cfg.Admin.Username, CSRF: csrf, ExpiresAt: now.Add(adminSessionTTL)}
+	h.sessions[sid] = &adminSession{ID: sid, Username: h.Cfg.Admin.Username, CSRF: csrf, ExpiresAt: now.Add(adminSessionTTL), LastSeenAt: now}
 	h.mu.Unlock()
 	h.setAdminCookie(w, sid)
 	h.audit(r.Context(), "", "admin.login", "info", "administrator signed in", nil)
@@ -321,6 +375,10 @@ func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request, s *admi
 		NewPassword     string `json:"new_password"`
 	}
 	if err := middleware.DecodeJSON(r, maxLoginBody, &req); err != nil {
+		if errors.Is(err, middleware.ErrBodyTooLarge) {
+			middleware.WriteError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "request body too large")
+			return
+		}
 		middleware.WriteError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
 		return
 	}
@@ -333,12 +391,12 @@ func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request, s *admi
 		middleware.WriteError(w, http.StatusUnauthorized, "invalid_credentials", "current password is incorrect")
 		return
 	}
-	if len(req.NewPassword) < 10 || len(req.NewPassword) > 200 {
-		middleware.WriteError(w, http.StatusUnprocessableEntity, "validation_failed", "new password must be between 10 and 200 characters")
-		return
-	}
 	if req.NewPassword == req.CurrentPassword {
 		middleware.WriteError(w, http.StatusUnprocessableEntity, "validation_failed", "new password must differ from the current password")
+		return
+	}
+	if err := token.ValidatePassword(req.NewPassword, s.Username); err != nil {
+		middleware.WriteError(w, http.StatusUnprocessableEntity, "validation_failed", "new "+err.Error())
 		return
 	}
 	newHash, err := token.HashPassword(req.NewPassword)

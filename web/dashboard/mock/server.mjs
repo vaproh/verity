@@ -347,6 +347,9 @@ function validateConfig(c) {
 const state = {
   admin: { username: ADMIN_USERNAME, password: ADMIN_PASSWORD },
   sessions: new Map(),
+  loginChallengeEnabled: false,
+  internalSite: null,
+  internalKey: null,
   sites: [],
   keys: [],
   assets: [],
@@ -791,6 +794,9 @@ function seed() {
 function resetState(empty = false) {
   state.admin = { username: ADMIN_USERNAME, password: ADMIN_PASSWORD };
   state.sessions.clear();
+  state.loginChallengeEnabled = false;
+  state.internalSite = null;
+  state.internalKey = null;
   state.sites = [];
   state.keys = [];
   state.assets = [];
@@ -804,6 +810,57 @@ function resetState(empty = false) {
     state.keys = [];
     state.decisions.clear();
   }
+}
+
+// ---------------------------------------------------------------------------
+// Admin password policy + login challenge (mirrors internal/token)
+// ---------------------------------------------------------------------------
+
+const COMMON_PASSWORDS = new Set([
+  "change_this", "changeme", "change-me", "changethis", "change-this", "password", "password123", "password1234",
+  "admin", "admin123", "admin1234", "administrator", "verity", "verity123", "secret", "letmein",
+  "qwerty", "qwerty123", "123456", "12345678", "123456789", "1234567890", "111111", "abc123",
+  "your-password", "replace-me", "welcome", "welcome123", "iloveyou", "default", "root", "test", "pass",
+]);
+const COMMON_FRAGMENTS = [
+  "changeme", "changethis", "changeit", "usealong", "longrandom", "replacewith", "replaceme", "yourpassword",
+  "yourown", "placeholder", "examplepassword", "adminpassword", "admin123", "veritypassword", "password123",
+  "letmein", "qwerty",
+];
+
+function validateAdminPassword(password, username) {
+  const chars = Array.from(password).length;
+  if (chars < 12 || chars > 200) return "password must be 12–200 characters";
+  let classes = 0;
+  if (/\p{Ll}/u.test(password)) classes += 1;
+  if (/\p{Lu}/u.test(password)) classes += 1;
+  if (/\p{Nd}/u.test(password)) classes += 1;
+  if (/[^\p{Ll}\p{Lu}\p{Nd}]/u.test(password)) classes += 1;
+  if (classes < 2) return "password must mix at least two of: lower case, upper case, digits, symbols";
+  const uname = String(username || "").trim();
+  if (Array.from(uname).length >= 3 && password.toLowerCase().includes(uname.toLowerCase())) return "password must not contain the username";
+  const lowered = password.trim().toLowerCase();
+  if (COMMON_PASSWORDS.has(lowered)) return "password is too common or a placeholder";
+  const normalized = lowered.replace(/[^a-z0-9]/g, "");
+  if (COMMON_FRAGMENTS.some((frag) => normalized.includes(frag))) return "password is too common or a placeholder";
+  return null;
+}
+
+function ensureInternalSite() {
+  if (!state.internalSite) {
+    state.internalSite = { id: "site_internal_admin_login", name: "Admin sign-in verification", created_at: nowIso(), updated_at: nowIso(), config: defaultConfig() };
+  }
+  if (!state.internalKey) {
+    state.internalKey = {
+      id: "key_internal_admin_login",
+      site_id: state.internalSite.id,
+      public_key: "pub_admin_login_challenge",
+      secret_key: `vsk_mock_internal_${randHex(12)}`,
+      created_at: nowIso(),
+      revoked_at: null,
+    };
+  }
+  return state.internalSite;
 }
 
 // ---------------------------------------------------------------------------
@@ -865,11 +922,23 @@ async function handleAdmin(req, res, url) {
   const route = seg.join("/");
 
   // ---- Auth endpoints ----
+  if (method === "GET" && route === "login/config") {
+    return json(res, 200, {
+      challenge_required: state.loginChallengeEnabled,
+      sitekey: state.loginChallengeEnabled && state.internalKey ? state.internalKey.public_key : "",
+    });
+  }
+
   if (method === "POST" && route === "login") {
     const { body } = await readJson(req);
     const username = body && typeof body.username === "string" ? body.username.trim() : "";
     const password = body && typeof body.password === "string" ? body.password : "";
     if (!username || !password) return apiError(res, 400, "invalid_request", "username and password are required");
+    if (state.loginChallengeEnabled) {
+      const verityToken = body && typeof body.verity_token === "string" ? body.verity_token.trim() : "";
+      if (!verityToken) return apiError(res, 403, "challenge_required", "complete the Verity verification to sign in");
+      if (!verityToken.startsWith("vfy_") || verityToken.length < 5) return apiError(res, 403, "invalid_challenge", "Verity verification failed or expired; complete it again");
+    }
     if (username !== state.admin.username || password !== state.admin.password) {
       audit("auth.login_failed", "warn", "Failed administrator sign-in", { actor: "anonymous", data: { ip_hash: randHex(5), reason: "invalid credentials" } });
       return apiError(res, 401, "invalid_credentials", "invalid username or password");
@@ -905,8 +974,9 @@ async function handleAdmin(req, res, url) {
     const cur = body && typeof body.current_password === "string" ? body.current_password : "";
     const next = body && typeof body.new_password === "string" ? body.new_password : "";
     if (cur !== state.admin.password) return apiError(res, 401, "invalid_credentials", "current password is incorrect");
-    if (next.length < 10) return apiError(res, 422, "validation_failed", "new password must be between 10 and 200 characters");
     if (next === cur) return apiError(res, 422, "validation_failed", "new password must differ from the current password");
+    const pwErr = validateAdminPassword(next, state.admin.username);
+    if (pwErr) return apiError(res, 422, "validation_failed", `new ${pwErr}`);
     state.admin.password = next;
     audit("auth.password_changed", "info", "Administrator password changed", { actor: sess.username });
     return json(res, 200, { ok: true });
@@ -1166,6 +1236,19 @@ async function handleAdmin(req, res, url) {
   }
 
   // ---- Security ----
+  if (route === "security/login-challenge" && method === "POST") {
+    const { body } = await readJson(req);
+    if (!body || typeof body.enabled !== "boolean") return apiError(res, 422, "validation_failed", "field 'enabled' is required");
+    const enabled = body.enabled;
+    if (enabled) ensureInternalSite();
+    state.loginChallengeEnabled = enabled;
+    audit("admin.login_challenge_updated", "warn", "Admin sign-in challenge updated", { actor: sess.username, data: { enabled } });
+    return json(res, 200, {
+      login_challenge_enabled: enabled,
+      sitekey: enabled && state.internalKey ? state.internalKey.public_key : "",
+    });
+  }
+
   if (route === "security" && method === "GET") {
     return json(res, 200, {
       posture: {
@@ -1191,6 +1274,7 @@ async function handleAdmin(req, res, url) {
         audit_retention_days: 30,
         version: "1.0.0",
         network_feeds: 0,
+        login_challenge_enabled: state.loginChallengeEnabled,
       },
       audit: state.audit.slice(0, 80),
     });
@@ -1205,7 +1289,9 @@ async function handleAdmin(req, res, url) {
 
 function findSiteByPublicKey(pub) {
   const k = state.keys.find((k) => k.public_key === pub && !k.revoked_at);
-  return k ? findSite(k.site_id) : null;
+  if (k) return findSite(k.site_id);
+  if (state.internalKey && state.internalKey.public_key === pub && !state.internalKey.revoked_at) return state.internalSite;
+  return null;
 }
 
 async function handlePublic(req, res, url) {
@@ -1354,7 +1440,12 @@ const WIDGET_STUB = `
     if (options.branding !== false) foot.appendChild(el("span", "", "Protected by Verity"));
     root.appendChild(foot);
     host.appendChild(root);
-    var handle = { root: root, reset: function () {}, destroy: function () { if (root.parentNode) root.parentNode.removeChild(root); instances.delete(host); }, getResponse: function () { return ""; }, execute: function () {} };
+    function emitMockToken() {
+      if (options.preview === true) return;
+      if (typeof options.callback === "function") options.callback("vfy_mock_stub_" + Math.random().toString(36).slice(2, 10));
+    }
+    var handle = { root: root, reset: function () { setTimeout(emitMockToken, 30); }, destroy: function () { if (root.parentNode) root.parentNode.removeChild(root); instances.delete(host); }, getResponse: function () { return ""; }, execute: function () {} };
+    setTimeout(emitMockToken, 30);
     instances.set(host, handle);
     return handle;
   }

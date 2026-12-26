@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { loginUI, resetMock } from "./helpers";
+import { enableLoginChallenge, loginUI, resetMock } from "./helpers";
 
 // Reduced motion makes enter animations (which fade dialogs/pages from opacity 0)
 // instant, so colour-contrast scans always see the final rendered styles.
@@ -76,4 +76,21 @@ test("the expanded risk decision and mobile drawer state pass axe scans", async 
   await expect(page.getByRole("button", { name: "Open navigation" })).toHaveAttribute("aria-expanded", "true");
   await page.waitForTimeout(300);
   await expectAccessible(page, "mobile drawer open");
+});
+
+test("login screen with the Verity challenge passes axe scans in light and dark", async ({ page }) => {
+  await page.goto("/admin/#/login");
+  await expect(page.getByRole("heading", { name: "Sign in to the console" })).toBeVisible();
+  await enableLoginChallenge(page);
+  await page.reload();
+  await expect(page.locator(".login__verify")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeEnabled({ timeout: 15_000 });
+  await page.waitForTimeout(450);
+  await expectAccessible(page, "login with challenge light");
+
+  await page.locator(".login__theme").getByRole("group", { name: "Theme mode" }).getByRole("button", { name: "Dark" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeEnabled({ timeout: 15_000 });
+  await page.waitForTimeout(450);
+  await expectAccessible(page, "login with challenge dark");
 });

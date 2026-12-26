@@ -3,7 +3,7 @@
 
 import { api, errorMessage } from "../api";
 import { RATE_LIMIT_LABELS, type SecurityInfo, type SecurityPosture } from "../data";
-import { fmtDate, fmtNumber, fmtRelative, fmtTtl, humanize, shortId, type Tone } from "../format";
+import { fmtDate, fmtNumber, fmtRelative, fmtTtl, humanize, shortId, validateAdminPassword, type Tone } from "../format";
 import { icon } from "../icons";
 import { store } from "../store";
 import type { PageCtx } from "../types";
@@ -23,6 +23,7 @@ import {
   setBusy,
   setFieldError,
   toast,
+  toggle,
 } from "../ui";
 
 type AuditFilter = "all" | "warn" | "error";
@@ -36,13 +37,14 @@ const CHECKLIST: string[] = [
   "Keep /data on a persistent volume with restrictive permissions, and back up the database and uploads.",
   "Keep audit retention long enough to investigate abuse, and review warnings and errors regularly.",
   "Watch rate_limited, risk_blocked and token_reuse events for early signs of abuse.",
+  "Consider requiring the Verity sign-in challenge under Sign-in protection so bots must pass a challenge before admin passwords are checked.",
 ];
 
 function dash(v: string | null | undefined): string {
   return v && v.trim() ? v : "—";
 }
 
-function postureTiles(p: SecurityPosture): { label: string; value: Node | string; sub?: string }[] {
+function postureTiles(p: SecurityPosture): { key?: string; label: string; value: Node | string; sub?: string }[] {
   const env = p.environment || "";
   const envTone: Tone = env.toLowerCase() === "production" ? "accent" : env ? "warn" : "neutral";
   const tlsLabel = p.tls_mode === "behind_proxy" ? "Behind reverse proxy" : p.tls_mode === "direct" ? "Direct TLS" : p.tls_mode === "off" ? "Off" : dash(p.tls_mode);
@@ -55,6 +57,7 @@ function postureTiles(p: SecurityPosture): { label: string; value: Node | string
     { label: "Cookie security", value: cookieSecure, sub: p.cookie_samesite ? `SameSite=${p.cookie_samesite}` : "SameSite=—" },
     { label: "Admin username", value: h("code", { text: dash(p.admin_username) }) },
     { label: "Password source", value: p.admin_password_source ? humanize(p.admin_password_source) : "—" },
+    { key: "login_challenge", label: "Sign-in challenge", value: p.login_challenge_enabled ? pill("Enabled", "accent", true) : pill("Disabled", "neutral", true), sub: p.login_challenge_enabled ? "Verity verification required" : "Password only" },
     { label: "Trusted proxies", value: p.trusted_proxies === null ? "—" : fmtNumber(p.trusted_proxies), sub: "trusted reverse-proxy hops" },
     { label: "Token TTL", value: p.token_ttl_seconds === null ? "—" : fmtTtl(p.token_ttl_seconds), sub: p.token_ttl_seconds === null ? undefined : `${fmtNumber(p.token_ttl_seconds)} seconds` },
     { label: "Session TTL", value: p.session_ttl_seconds === null ? "—" : fmtTtl(p.session_ttl_seconds), sub: p.session_ttl_seconds === null ? undefined : `${fmtNumber(p.session_ttl_seconds)} seconds` },
@@ -63,7 +66,7 @@ function postureTiles(p: SecurityPosture): { label: string; value: Node | string
     { label: "Version", value: h("code", { text: p.version ? `v${p.version}` : "—" }) },
     { label: "Rate limits", value: p.rate_limits.length > 0 ? `${fmtNumber(p.rate_limits.length)} rules` : "—", sub: "Fixed one-minute windows" },
     { label: "Console", value: "Verity admin" },
-  ].map((t) => ({ label: t.label, value: t.value as Node | string, sub: (t as { sub?: string }).sub }));
+  ].map((t) => ({ key: (t as { key?: string }).key, label: t.label, value: t.value as Node | string, sub: (t as { sub?: string }).sub }));
 }
 
 export function mount(ctx: PageCtx): void {
@@ -83,13 +86,13 @@ export function mount(ctx: PageCtx): void {
   );
 
   // ---- Change password -------------------------------------------------------
-  const buildPasswordCard = (): HTMLElement => {
+  const buildPasswordCard = (username: string): HTMLElement => {
     const alertSlot = h("div");
     const current = input({ type: "password", autocomplete: "current-password", attrs: { spellcheck: "false" } });
     const next = input({ type: "password", autocomplete: "new-password", attrs: { spellcheck: "false" } });
     const confirm = input({ type: "password", autocomplete: "new-password", attrs: { spellcheck: "false" } });
     const currentField = field({ label: "Current password", control: current });
-    const nextField = field({ label: "New password", control: next, hint: "At least 10 characters. A passphrase is easier to remember and harder to guess." });
+    const nextField = field({ label: "New password", control: next, hint: "12–200 characters, at least two of: upper case, lower case, digits, symbols; must not contain your username." });
     const confirmField = field({ label: "Confirm new password", control: confirm });
     const submit = btn("Update password", { variant: "primary", icon: "lock", type: "submit" });
     const form = h("form", { class: "password-form", attrs: { novalidate: "true" } }, alertSlot, currentField, nextField, confirmField, h("div", { class: "row" }, submit));
@@ -107,20 +110,25 @@ export function mount(ctx: PageCtx): void {
       const cur = current.value;
       const np = next.value;
       let bad = false;
+      let firstBad: HTMLInputElement | null = null;
       if (!cur) {
         setFieldError(currentField, "Enter your current password.");
         bad = true;
+        firstBad = current;
       }
-      if (np.length < 10) {
-        setFieldError(nextField, "Use at least 10 characters.");
+      const passwordError = validateAdminPassword(np, username);
+      if (passwordError) {
+        setFieldError(nextField, passwordError);
         bad = true;
+        if (!firstBad) firstBad = next;
       }
       if (confirm.value !== np || !confirm.value) {
         setFieldError(confirmField, "The new passwords don’t match.");
         bad = true;
+        if (!firstBad) firstBad = confirm;
       }
       if (bad) {
-        (current.value ? (np.length < 10 ? next : confirm) : current).focus();
+        firstBad?.focus();
         return;
       }
       setBusy(submit, true);
@@ -147,6 +155,57 @@ export function mount(ctx: PageCtx): void {
       icon: "lock",
       sub: "The administrator password protects this console. It is stored as a PBKDF2 hash, never in plain text.",
       body: form,
+    });
+  };
+
+  // ---- Sign-in protection ----------------------------------------------------
+  const buildProtectionCard = (posture: SecurityPosture, onState: (enabled: boolean) => void): HTMLElement => {
+    let current = posture.login_challenge_enabled;
+    let busy = false;
+    const alertSlot = h("div");
+    const status = h("p", { class: "field__hint", attrs: { "aria-live": "polite" } });
+    const syncStatus = (): void => {
+      status.textContent = current ? "Enabled — the next sign-in requires a Verity verification. Sign out to test it." : "Disabled — sign-in uses the password only.";
+    };
+    const tg = toggle({
+      checked: current,
+      label: "Require a Verity challenge on admin sign-in",
+      description: "Real browsers usually pass automatically while bots must solve a challenge. Applies to the next sign-in — sign out to test it.",
+      id: "login-challenge-toggle",
+      onChange: (checked) => {
+        if (busy) {
+          tg.set(current);
+          return;
+        }
+        busy = true;
+        alertSlot.replaceChildren();
+        tg.control.disabled = true;
+        void (async () => {
+          try {
+            const res = await api.setLoginChallenge(checked);
+            current = res.login_challenge_enabled;
+            tg.set(current);
+            syncStatus();
+            onState(current);
+            toast(current ? "Sign-in challenge enabled. Sign out to test it." : "Sign-in challenge disabled.", "success");
+          } catch (err) {
+            tg.set(current);
+            const msg = errorMessage(err);
+            replace(alertSlot, callout("danger", "Couldn’t update sign-in protection", msg));
+            toast(msg, "error");
+          } finally {
+            busy = false;
+            tg.control.disabled = false;
+          }
+        })();
+      },
+    });
+    syncStatus();
+    return card({
+      title: "Sign-in protection",
+      icon: "shield",
+      sub: "Require a real Verity verification before the administrator password is checked.",
+      body: h("div", { class: "signin-protection" }, alertSlot, tg.el, status),
     });
   };
 
@@ -281,6 +340,10 @@ export function mount(ctx: PageCtx): void {
   const render = (info: SecurityInfo): void => {
     lastInfo = info;
     const tiles = postureTiles(info.posture);
+    const syncChallengeTile = (enabled: boolean): void => {
+      const valueEl = bodyHost.querySelector<HTMLElement>('[data-posture-key="login_challenge"] .posture-tile__value');
+      if (valueEl) replace(valueEl, enabled ? pill("Enabled", "accent", true) : pill("Disabled", "neutral", true));
+    };
 
     const postureCard = card({
       title: "Security posture",
@@ -292,7 +355,7 @@ export function mount(ctx: PageCtx): void {
         tiles.map((t) =>
           h(
             "div",
-            { class: "posture-tile" },
+            { class: "posture-tile", dataset: t.key ? { postureKey: t.key } : undefined },
             h("div", { class: "overline", text: t.label }),
             h("div", { class: "posture-tile__value" }, typeof t.value === "string" ? t.value : t.value),
             t.sub ? h("div", { class: "posture-tile__sub", text: t.sub }) : null,
@@ -363,9 +426,18 @@ export function mount(ctx: PageCtx): void {
       );
     };
 
+    const protectionCard = buildProtectionCard(info.posture, (enabled) => {
+      if (lastInfo) lastInfo.posture.login_challenge_enabled = enabled;
+      syncChallengeTile(enabled);
+    });
     replace(
       bodyHost,
-      h("div", { class: "security-grid" }, h("div", { class: "security-col" }, buildPasswordCard(), postureCard), h("div", { class: "security-col" }, limitsCard, hardeningCard)),
+      h(
+        "div",
+        { class: "security-grid" },
+        h("div", { class: "security-col" }, buildPasswordCard(info.posture.admin_username || store.me?.username || "admin"), protectionCard, postureCard),
+        h("div", { class: "security-col" }, limitsCard, hardeningCard),
+      ),
       auditHost,
     );
     renderAudit();

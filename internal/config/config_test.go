@@ -235,3 +235,35 @@ func TestValidateRejectsOutOfRangeLimitsAndZipCaps(t *testing.T) {
 		}
 	}
 }
+
+func TestProductionEnforcesSharedPasswordPolicy(t *testing.T) {
+	prodEnv(t)
+	t.Setenv("VERITY_BASE_URL", "https://captcha.example.com")
+	cases := []struct {
+		pw   string
+		want string
+	}{
+		{"aaaaaaaaaaaaaaaa", "two of"},
+		{"my-admin-long-pass-1", "username"},
+		{"password1234", "too common"},
+		{strings.Repeat("a1", 101), "12–200"},
+	}
+	for _, tc := range cases {
+		t.Setenv("VERITY_ADMIN_PASSWORD", tc.pw)
+		_, err := Load("")
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("password %q: expected error containing %q, got %v", tc.pw, tc.want, err)
+		}
+	}
+	// A 200-rune password with two classes is accepted; 201 is rejected.
+	t.Setenv("VERITY_ADMIN_PASSWORD", strings.Repeat("a1", 100))
+	if _, err := Load(""); err != nil {
+		t.Fatalf("200-rune password should be accepted: %v", err)
+	}
+	// Development stays relaxed.
+	t.Setenv("VERITY_ENV", "development")
+	t.Setenv("VERITY_ADMIN_PASSWORD", "admin")
+	if _, err := Load(""); err != nil {
+		t.Fatalf("development short password should be accepted: %v", err)
+	}
+}

@@ -294,8 +294,8 @@ test("security: wrong current password shows an inline error and keeps the admin
   const form = page.locator(".password-form");
   const inputs = form.locator('input[type="password"]');
   await inputs.nth(0).fill("definitely-the-wrong-password");
-  await inputs.nth(1).fill("a-brand-new-password-123");
-  await inputs.nth(2).fill("a-brand-new-password-123");
+  await inputs.nth(1).fill("a-brand-new-pass-123");
+  await inputs.nth(2).fill("a-brand-new-pass-123");
   await form.getByRole("button", { name: "Update password" }).click();
 
   await expect(form.locator(".callout--danger")).toContainText("Couldn’t update the password");

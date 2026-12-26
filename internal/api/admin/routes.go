@@ -10,6 +10,7 @@ import (
 // and CSRF checks are applied by authed for every route except login.
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/admin/login", h.Login)
+	mux.HandleFunc("GET /api/v1/admin/login/config", h.LoginConfig)
 
 	mux.HandleFunc("POST /api/v1/admin/logout", h.authed(h.Logout))
 	mux.HandleFunc("GET /api/v1/admin/me", h.authed(h.Me))
@@ -26,6 +27,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/analytics", h.authed(h.Analytics))
 	mux.HandleFunc("GET /api/v1/admin/risk/decisions", h.authed(h.RiskDecisions))
 	mux.HandleFunc("GET /api/v1/admin/security", h.authed(h.Security))
+	mux.HandleFunc("POST /api/v1/admin/security/login-challenge", h.authed(h.SetLoginChallenge))
 
 	mux.HandleFunc("GET /api/v1/admin/assets", h.authed(h.ListAssets))
 	mux.HandleFunc("POST /api/v1/admin/assets", h.authed(h.UploadAsset))

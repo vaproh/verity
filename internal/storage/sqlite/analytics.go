@@ -101,6 +101,10 @@ func (s *Store) Analytics(ctx context.Context, siteID string, fromMs, toMs int64
 	if siteID != "" {
 		siteCond = " AND site_id = ?"
 		siteArgs = []any{siteID}
+	} else {
+		// Internal sites (admin sign-in verification) never contribute to
+		// customer-facing analytics totals.
+		siteCond = " AND site_id NOT IN (SELECT id FROM sites WHERE internal = 1)"
 	}
 
 	// Requests (challenges created in window).

@@ -16,7 +16,7 @@ Open a private security advisory on GitHub (`Security → Report a vulnerability
 | Client-forged approval | Risk is computed from server-observed data (user agent, headers, session, behavior, optional network feeds). The browser telemetry object is an unverified claim that can only add friction when missing or implausible; it never overrides server-observed risk and cannot move a request whose server-observed score is 20 or more into the passive band. |
 | Secret leakage | Secret keys are stored as SHA-256 hashes and only returned once (creation/rotation). Admin endpoints never return hashes, secrets or challenge answers. |
 | Admin CSRF | SameSite=Strict cookie plus per-session CSRF token required on every mutating request. |
-| Admin brute force | Login rate limit per IP, constant-time compare of password verifier, generic error messages. |
+| Admin brute force | Per-minute login rate limit plus IP-hash lockout (10 consecutive failures → 15 minute lockout with `Retry-After`), constant-time compare of password verifier, generic error messages, throttled `auth.login_locked` audit. |
 | XSS in dashboard/widget | Shadow DOM for the widget; dashboard escapes all data (no `innerHTML` with server data); strict CSP on dashboard responses; only raster images accepted as uploads. |
 | Malicious uploads | Content-based MIME detection, full decode, no SVG/executables, size and dimension limits, ZIP bombs bounded by entry count and decompressed byte caps, traversal/symlink/encryption rejection. |
 | Spoofed client IP | `X-Forwarded-For` is only honoured when the direct peer is inside `trusted_proxies`; right-most untrusted address is used. |
@@ -28,12 +28,19 @@ Open a private security advisory on GitHub (`Security → Report a vulnerability
 
 When `env: production` (the default), Verity refuses to start if:
 
-- the admin password is missing, shorter than 10 characters, or an obvious placeholder (anything matching `change-me`, `change-this`, `use-a-long-random`, `replace-me`, `your-password`, `example-password`, `password123` and similar, ignoring case and punctuation);
+- the admin password (plaintext or `VERITY_ADMIN_PASSWORD`) is missing, outside 12–200 characters, mixes fewer than two of lower case / upper case / digits / symbols, contains the admin username (case-insensitive, username at least 3 characters), or is a common/placeholder password (anything matching `change-me`, `change-this`, `use-a-long-random`, `replace-me`, `your-password`, `example-password`, `password123`, `admin123`, `qwerty`, `letmein` and similar, ignoring case and punctuation). A pre-computed `admin.password_hash` is accepted as-is;
 - `base_url` is not `https://` or contains credentials;
 - `trusted_proxies` contains an invalid CIDR;
 - limits, timeouts, ZIP caps or retention intervals are outside their allowed ranges (so a zero value cannot silently disable protection).
 
 Development mode (`env: development`) prints a warning and allows plain HTTP on localhost. Never expose a development instance to the internet.
+
+## Admin account protection
+
+- **Password policy:** 12–200 characters (runes), at least two of four character classes (lower case, upper case, digits, symbols/other), must not contain the admin username (case-insensitive, when the username is ≥3 characters), and must not be a common/placeholder password. Enforced for production config plaintext passwords/env overrides and for `POST /api/v1/admin/password`; the dashboard Security form mirrors the same checks and shows server errors. Login request bodies are capped (`4 KiB`) and passwords over 200 characters are rejected as `401 invalid_credentials` before PBKDF2 runs.
+- **Lockout:** after 10 consecutive failed password attempts from the same trusted-proxy-aware client IP hash, sign-in for that IP is locked for 15 minutes. While locked, login returns `429 rate_limited` with `Retry-After`; the lock event is audited as `auth.login_locked` at most once per minute per IP so repeated attempts cannot flood the audit log. A successful sign-in resets the failure counter. The per-minute login rate limiter stays in place. State is in memory (bounded, pruned) and resets on restart.
+- **Idle sessions:** admin sessions have a 12 hour absolute lifetime and a sliding 30 minute inactivity timeout. Every authenticated request refreshes the idle deadline; expired or idle sessions return `401 unauthorized` and are removed.
+- **Optional Verity challenge on admin sign-in:** opt-in (disabled by default), toggled from Security → Sign-in protection. When enabled, the login form renders the real Verity widget for a hidden internal site and requires a valid `admin_login` verification token **before** the password is checked. The token is bound server-side to the internal site and action, stored hashed, single-use and consumed atomically; missing/invalid/expired/replayed/wrong-site/wrong-action tokens return `403 challenge_required` / `403 invalid_challenge` and never issue a cookie. A wrong password after a valid token still consumes that token (the next attempt needs a fresh challenge). The hidden internal site uses the same defaults as a normal site (passive approval enabled, empty origins so the same-origin dashboard works) and is excluded from site listings, analytics totals, audit views and normal admin site routes (`404`); only its public key is exposed via `GET /api/v1/admin/login/config` for the widget. Real browsers typically pass passively while bots must solve a challenge. The setting applies to the next sign-in.
 
 ## Tokens and cryptography
 
@@ -73,6 +80,7 @@ All randomness comes from `crypto/rand`. Verification tokens live 120 seconds by
 9. Rotate site keys from the dashboard if a secret key leaks. Old keys are revoked immediately.
 10. Send `trusted_proxies` only the reverse proxy addresses; otherwise clients can spoof their IP for rate limiting and risk analysis.
 11. Keep the admin password in `VERITY_ADMIN_PASSWORD` or `VERITY_ADMIN_PASSWORD_HASH`, or change it from the dashboard (stored as a PBKDF2 hash in the database).
+12. Consider enabling **Security → Sign-in protection** so admin sign-in also requires a Verity verification challenge; sign out to test the next sign-in. Watch `auth.login_locked` and `admin.login_challenge_updated` in the audit log.
 
 ## Out of scope for V1
 

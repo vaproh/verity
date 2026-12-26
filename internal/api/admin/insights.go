@@ -42,12 +42,17 @@ func (h *Handler) Analytics(w http.ResponseWriter, r *http.Request, _ *adminSess
 	}
 	ctx := r.Context()
 	if siteID != "" {
-		if _, err := h.Store.GetSite(ctx, siteID); err != nil {
+		site, err := h.Store.GetSite(ctx, siteID)
+		if err != nil {
 			if errors.Is(err, storage.ErrNotFound) {
 				middleware.WriteError(w, http.StatusNotFound, "not_found", "site not found")
 				return
 			}
 			middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+			return
+		}
+		if site.Internal {
+			middleware.WriteError(w, http.StatusNotFound, "not_found", "site not found")
 			return
 		}
 	}
@@ -88,6 +93,21 @@ func (h *Handler) RiskDecisions(w http.ResponseWriter, r *http.Request, _ *admin
 	if limit > 200 {
 		limit = 200
 	}
+	if siteID != "" {
+		site, err := h.Store.GetSite(r.Context(), siteID)
+		if err != nil {
+			if errors.Is(err, storage.ErrNotFound) {
+				middleware.WriteError(w, http.StatusNotFound, "not_found", "site not found")
+				return
+			}
+			middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+			return
+		}
+		if site.Internal {
+			middleware.WriteError(w, http.StatusNotFound, "not_found", "site not found")
+			return
+		}
+	}
 	list, err := h.Store.RiskDecisions(r.Context(), siteID, limit)
 	if err != nil {
 		h.Log.Error("risk decisions failed", "error", err)
@@ -110,21 +130,22 @@ type postureRateLimits struct {
 }
 
 type securityPosture struct {
-	Environment         string            `json:"environment"`
-	BaseURL             string            `json:"base_url"`
-	TLSMode             string            `json:"tls_mode"`
-	HTTPS               bool              `json:"https"`
-	AdminUsername       string            `json:"admin_username"`
-	AdminPasswordSource string            `json:"admin_password_source"`
-	TokenTTLSeconds     int               `json:"token_ttl_seconds"`
-	SessionTTLSeconds   int               `json:"session_ttl_seconds"`
-	TrustedProxies      int               `json:"trusted_proxies"`
-	CookieSecure        bool              `json:"cookie_secure"`
-	CookieSameSite      string            `json:"cookie_samesite"`
-	RateLimits          postureRateLimits `json:"rate_limits"`
-	AuditRetentionDays  int               `json:"audit_retention_days"`
-	Version             string            `json:"version"`
-	NetworkFeeds        int               `json:"network_feeds"`
+	Environment           string            `json:"environment"`
+	BaseURL               string            `json:"base_url"`
+	TLSMode               string            `json:"tls_mode"`
+	HTTPS                 bool              `json:"https"`
+	AdminUsername         string            `json:"admin_username"`
+	AdminPasswordSource   string            `json:"admin_password_source"`
+	TokenTTLSeconds       int               `json:"token_ttl_seconds"`
+	SessionTTLSeconds     int               `json:"session_ttl_seconds"`
+	TrustedProxies        int               `json:"trusted_proxies"`
+	CookieSecure          bool              `json:"cookie_secure"`
+	CookieSameSite        string            `json:"cookie_samesite"`
+	RateLimits            postureRateLimits `json:"rate_limits"`
+	AuditRetentionDays    int               `json:"audit_retention_days"`
+	Version               string            `json:"version"`
+	NetworkFeeds          int               `json:"network_feeds"`
+	LoginChallengeEnabled bool              `json:"login_challenge_enabled"`
 }
 
 // Security handles GET /api/v1/admin/security.
@@ -144,6 +165,12 @@ func (h *Handler) Security(w http.ResponseWriter, r *http.Request, _ *adminSessi
 	if audit == nil {
 		audit = []domain.AuditLog{}
 	}
+	loginChallenge, err := h.loginChallengeFlag(ctx)
+	if err != nil {
+		h.Log.Error("login challenge flag lookup failed", "error", err)
+		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
 	posture := securityPosture{
 		Environment: h.Cfg.Env, BaseURL: h.Cfg.BaseURL, TLSMode: h.Cfg.TLS.Mode, HTTPS: h.Cfg.IsHTTPS(),
 		AdminUsername: h.Cfg.Admin.Username, AdminPasswordSource: src,
@@ -158,6 +185,7 @@ func (h *Handler) Security(w http.ResponseWriter, r *http.Request, _ *adminSessi
 			AdminLoginPerMinute:       h.Cfg.Limits.AdminLoginPerMinute,
 		},
 		AuditRetentionDays: h.Cfg.Retention.AuditDays, Version: h.Version, NetworkFeeds: len(h.Cfg.Risk.Network.Feeds),
+		LoginChallengeEnabled: loginChallenge,
 	}
 	middleware.WriteJSON(w, http.StatusOK, map[string]any{"posture": posture, "audit": audit})
 }

@@ -548,3 +548,29 @@ test("data: analytics, decisions, assets, uploads and security normalizers toler
   assert.equal(d.RATE_LIMIT_LABELS.admin_login_per_minute.unit, "per IP");
   assert.equal(d.normalizeSecurity({}).posture.environment, "");
 });
+
+test("format: admin password policy mirrors the server rules", () => {
+  const f = m.format;
+  for (const pw of ["correct-horse-battery-staple", "Tq9vK2mX8pLr4Zc7", "a-brand-new-password", "new-verity-pass-1"]) {
+    assert.equal(f.validateAdminPassword(pw, "admin"), null, pw);
+  }
+  assert.match(f.validateAdminPassword("short", "admin"), /12–200/);
+  assert.match(f.validateAdminPassword("a".repeat(201), "admin"), /12–200/);
+  assert.match(f.validateAdminPassword("aaaaaaaaaaaa", "admin"), /two of/);
+  assert.match(f.validateAdminPassword("my-ADMIN-secret-1", "admin"), /username/);
+  assert.equal(f.validateAdminPassword("my-admin-secret-1", "ad"), null);
+  assert.match(f.validateAdminPassword("password1234", "root"), /less common/);
+  assert.match(f.validateAdminPassword("change-me-please", "root"), /less common/);
+  assert.equal(f.isCommonPassword("YourPassword123!"), true);
+  assert.equal(f.isCommonPassword("correct-horse-battery-staple"), false);
+  assert.equal(f.PASSWORD_MIN_LENGTH, 12);
+  assert.equal(f.PASSWORD_MAX_LENGTH, 200);
+});
+
+test("data: login config and sign-in challenge posture normalizers", () => {
+  const d = m.data;
+  assert.deepEqual(d.normalizeLoginConfig({ challenge_required: true, sitekey: "pub_x", extra: "ignored" }), { challenge_required: true, sitekey: "pub_x" });
+  assert.deepEqual(d.normalizeLoginConfig({}), { challenge_required: false, sitekey: "" });
+  assert.equal(d.normalizeSecurity({ posture: { login_challenge_enabled: true } }).posture.login_challenge_enabled, true);
+  assert.equal(d.normalizeSecurity({}).posture.login_challenge_enabled, false);
+});

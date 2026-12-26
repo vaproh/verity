@@ -130,14 +130,22 @@ A calm, editorial security instrument rather than a template dashboard:
 | `#/appearance` | Theme, size, locale, branding, 7-color palette (swatches + validated hex, presets Indigo/Emerald/Rose/Mono), radius 0–24, font, logo, background. Live preview renders the real `/widget.js` with unsaved options in preview mode (`Verity.render(mount, {theme, size, colors, radius, font, logo, background, branding, locale, apiBase, preview: true})`), which shows the verified card **without any network request** (no config fetch, challenge creation or verify), canvas switch (Paper/Ink/Checker; `auto` resolves against the canvas), friendly placeholder if the widget is missing or renders nothing. Save bar: Restore defaults, Reset to saved, Save. |
 | `#/intelligence` | Live 0–100 band meter with 5 bands driven by four threshold inputs (strictly ascending validation), six collector cards with toggles and the real signal names, dispositions legend, collapsible "Advanced: signal weights" table (0–10, duplicate/empty validation), save bar, and recent decisions table (limit 25) with inline expansion showing every signal (category, disposition, value, confidence, signed points, "unavailable — contributes 0", explanation). |
 | `#/assets` | Built-in library + per-site uploads. Stats (built-ins, site uploads, quota), scope segmented, category filter chips (7 + Custom), debounced search, pack select, responsive card grid with lazy images and error fallback, Load more pagination (60/page), upload dialog (single file via FormData; drag & drop; 413/415/422 friendly errors; result summary), delete uploads with confirmation. Built-ins are read-only. |
-| `#/security` | Change password form (inline + server errors), 15 posture tiles, rate limit table, hardening checklist, audit log with All/Warn/Error filters, expandable pretty-printed JSON `data` in `<pre>` and refresh. |
-| `#/login` | Dark brand panel (dot grid, headline, three feature lines, risk-meter specimen) + sign-in form. Remembers the intended route, shows inline errors and 429 messages, and stores the CSRF token only in memory. |
+| `#/security` | Change password form (policy hint + mirrored inline validation + server errors), **Sign-in protection** card (opt-in "Require a Verity challenge on admin sign-in" toggle with toast/error state), 16 posture tiles (including the sign-in challenge state), rate limit table, hardening checklist, audit log with All/Warn/Error filters, expandable pretty-printed JSON `data` in `<pre>` and refresh. |
+| `#/login` | Boots by fetching `GET /api/v1/admin/login/config` (retryable error screen if unreachable). Dark brand panel (dot grid, headline, three feature lines, risk-meter specimen) + sign-in form. When the challenge is required, a labelled "Verity verification" block sits above the password field, loads `/widget.js` once (idempotent, retry on failure), renders `Verity.render(..., {sitekey, action: "admin_login", theme: light/dark})`, disables Sign in until a token arrives ("Complete the verification to continue"), re-renders on dashboard theme changes, and resets the widget after `invalid_credentials` / `challenge_required` / `invalid_challenge` so every attempt uses a fresh token. Remembers the intended route, shows inline errors and 429 messages, and stores the CSRF token only in memory. |
 
 ## Auth & API behaviour
 
 - Boot calls `GET /api/v1/admin/me`; `200` enters the app, `401` shows login, other
   failures show a retryable error screen. After login the app re-reads `/me` (for
   environment/version) and loads sites.
+- The login screen always fetches `GET /api/v1/admin/login/config` first; a network
+  failure shows a retryable error instead of the form. When `challenge_required` is
+  true the page loads `/widget.js` same-origin, renders the widget with `action:
+  "admin_login"` and the resolved dashboard light/dark theme, and sends `verity_token`
+  with the credentials. A `401` resets the widget and clears the token (the server
+  consumed it); `403 challenge_required` / `invalid_challenge` show the message and reset.
+  Sessions also end after 30 minutes idle (server-enforced) in addition to the 12 hour
+  absolute lifetime; any 401 still returns to login with the intended route.
 - Every request uses `credentials: "same-origin"`; every mutating request sends
   `X-CSRF-Token` from memory. CSRF tokens are never written to `localStorage` or
   `sessionStorage`.
@@ -164,11 +172,21 @@ Plain Node `http`, no dependencies, in-memory state, resets on restart:
 - Analytics fixtures are deterministic per site/range/time bucket (24 hourly or 7/30
   daily buckets) with internally consistent totals; Harbor Docs has an audio type with
   `null` completion percentiles to exercise "—"; new sites return zero analytics.
-- Real endpoints: `/login`, `/logout`, `/me`, `/password` (validates current password
-  and ≥10 chars), `/sites` CRUD, `/sites/{id}` GET/PATCH (JSON merge patch, null reverts
+- Real endpoints: `GET /login/config` (returns `{challenge_required, sitekey}`, never
+  revealing anything else), `POST /login` (when the challenge is enabled requires a
+  `verity_token` starting `vfy_`; missing → `403 challenge_required`, other → `403
+  invalid_challenge`), `/logout`, `/me`, `/password` (validates current password and
+  mirrors the server password policy: 12–200 chars, two character classes, no username,
+  not common), `/sites` CRUD, `/sites/{id}` GET/PATCH (JSON merge patch, null reverts
   to default, unknown keys rejected, server-side validation), `/sites/{id}/keys`,
   `/sites/{id}/keys/rotate`, `/analytics`, `/risk/decisions`, `/assets` GET/POST/DELETE,
-  `/security`.
+  `/security` (posture includes `login_challenge_enabled`), and
+  `POST /security/login-challenge` (`{enabled}`; creates a hidden internal site/key on
+  first enable, audits the change, returns `{login_challenge_enabled, sitekey}`). The
+  mock keeps the internal site separate from `state.sites`, so it never appears in the
+  admin sites list or analytics; its public key serves `/api/v1/sites/{key}/config` and
+  `/api/v1/challenges` returns a mock `vfy_mock_...` token so the real widget completes
+  the challenge
 - Uploads: multipart parsing without libraries; content sniffing for PNG/JPEG/WebP;
   >20 MB → 413, unsupported content → 415, >5 MiB image → 413, missing site → 422,
   quota 500 → 422; duplicates → `{imported: 0, skipped: 1}`; ZIP → 200 with an explanatory
@@ -187,19 +205,23 @@ Plain Node `http`, no dependencies, in-memory state, resets on restart:
 ## Tests
 
 - **Unit** (`test/unit.test.mjs`): bundles the pure modules with esbuild and imports them
-  in Node. 18 tests covering number/percent/ms/byte/TTL/date/relative formatting, hex
+  in Node. 20 tests covering number/percent/ms/byte/TTL/date/relative formatting, hex
   colors, origins/hostnames parsing, threshold validation, identifier helpers, nice axis
   scales, time-series geometry invariants (bar bounds, stacks ≤ requests, hidden series,
   zero data), band segments, band/rank percentages, snippet generation, preview option
-  resolution (`auto` vs canvas), route parsing, config defaults and all response
-  normalizers (flat and wrapped shapes, missing fields).
+  resolution (`auto` vs canvas), route parsing, config defaults, admin password policy
+  validation and all response normalizers (flat and wrapped shapes, missing fields,
+  login config, `login_challenge_enabled`).
 - **E2E** (`test/e2e/*.spec.ts`): auth (wrong/correct password, intended route, logout,
   expired session, boot 401, mobile drawer), overview, sites, keys, challenges,
-  appearance, intelligence, assets, analytics, security, theme modes/schemes
-  (`theme.spec.ts`: dark mode persistence across reload, live System `prefers-color-scheme`,
-  accent token/persistence in light and dark) and axe scans in light and dark modes (login,
-  every page, dialogs, expanded decision, open mobile drawer, including a non-default
-  scheme). Each test resets the mock first.
+  appearance, intelligence, assets, analytics, security (posture with sign-in challenge
+  tile, password policy inline errors, audit filters, sign-in protection toggle →
+  sign-out → challenge login flow with wrong-password reset, widget light/dark re-render
+  and persisted toggle), theme modes/schemes (`theme.spec.ts`: dark mode persistence
+  across reload, live System `prefers-color-scheme`, accent token/persistence in light
+  and dark) and axe scans in light and dark modes (plain login, login with the Verity
+  challenge in both themes, every page, dialogs, expanded decision, open mobile drawer,
+  including a non-default scheme). Each test resets the mock first.
 
 ## Mock server vs. real backend
 

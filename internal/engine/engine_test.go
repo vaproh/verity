@@ -1257,3 +1257,41 @@ func TestCreateChallenge_ForceChallengeDoesNotOverrideBlock(t *testing.T) {
 		t.Fatalf("expected risk_blocked, got %v", err)
 	}
 }
+
+func TestInstallAliasStableAcrossReopen(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "verity.db")
+	cfg := config.Default()
+	cfg.Env = "development"
+	cfg.BaseURL = "http://localhost:8080"
+	cfg.DataDir = dir
+
+	open := func(path string) (string, string) {
+		store, err := sqlite.Open(path, 4)
+		if err != nil {
+			t.Fatalf("open %s: %v", path, err)
+		}
+		defer store.Close()
+		reg := providers.NewRegistry()
+		quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+		eng, err := New(context.Background(), &cfg, store, reg, nil, quiet)
+		if err != nil {
+			t.Fatalf("new engine: %v", err)
+		}
+		defer eng.Close()
+		return eng.InstallAlias(), eng.StorageTag()
+	}
+
+	alias1, tag1 := open(dbPath)
+	alias2, tag2 := open(dbPath)
+	if alias1 == "" || alias1 != alias2 {
+		t.Fatalf("alias not stable across reopen: %q vs %q", alias1, alias2)
+	}
+	if tag1 != tag2 {
+		t.Fatalf("storage tag not stable across reopen: %q vs %q", tag1, tag2)
+	}
+	alias3, _ := open(filepath.Join(t.TempDir(), "other.db"))
+	if alias3 == alias1 {
+		t.Fatalf("different database produced same alias %q", alias3)
+	}
+}

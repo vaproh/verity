@@ -337,3 +337,32 @@ test("fingerprint: throwing canvas/webgl does not break challenge creation", asy
     env.cleanup();
   }
 });
+
+test("ticket: client_id localStorage key uses server storage_tag when provided", async () => {
+  const tag = "k7m2p9q4";
+  let challengeCalls = 0;
+  const config = { ...siteConfig(), storage_tag: tag };
+  const env = setup({
+    handler: router({
+      config,
+      onChallenge: (call) => {
+        challengeCalls++;
+        if (challengeCalls === 1) return ticketRequired("tkt_tagged", 8, "vcid_tagged");
+        assert.equal(call.body.client_id, "vcid_tagged");
+        assert.equal(call.body.ticket, "tkt_tagged");
+        return jsonResponse(200, { status: "verified", token: "vfy_tagged", expires_at: nowSec() + 120, expires_in: 120 });
+      },
+      onVerify: () => jsonResponse(500, {}),
+    }),
+  });
+  try {
+    env.window.Verity.render("#captcha", { sitekey: "pub_test", apiBase: API });
+    const root = env.root();
+    await waitFor(() => root.dataset.state === "success", { message: "tagged storage success" });
+    assert.equal(challengeCalls, 2);
+    assert.equal(env.window.localStorage.getItem(tag + ".client.pub_test"), "vcid_tagged");
+    assert.equal(env.window.localStorage.getItem(CLIENT_KEY), null, "tagged storage must not touch the untagged key");
+  } finally {
+    env.cleanup();
+  }
+});

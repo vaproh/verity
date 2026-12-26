@@ -158,6 +158,10 @@ returns only status, and endpoints use neutral names (`challenges`,
 dedicated attacker who reads the source and probes behaviour is contained by
 economics and policy, not by hiding the code.
 
+### Per-install alias and derived keys
+
+The `/v/<alias>/...` route prefix and widget `storage_tag` are derived from the per-install `server_secret` stored in SQLite `meta` (not an external KMS). They are deterministic identifiers, not secrets: the alias appears in script URLs and public API paths, while the master secret stays only in the database on the server. Derivation uses versioned domain-separated labels (`ip-hash/v1`, `fingerprint/v1`, `client-id/v1`, `ticket/v1`, `remoteip-bind/v1`, `route-alias/v1`, `storage/v1`) and the raw secret still loads from `server_secret`. The alias is an obscurity and namespacing convenience for white-label embeds, never an access-control boundary; root routes remain available for compatibility, and all protection still comes from per-install keyed signatures, hashes, budgets, rate limits and tokens. Back up and protect the database file accordingly; anyone who obtains `server_secret` can reproduce the derived values and signatures.
+
 ### Honest limits
 
 - A real browser driven by a competent automation stack, or a human solving

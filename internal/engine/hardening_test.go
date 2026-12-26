@@ -307,3 +307,36 @@ func TestHostingRaisesChallengeAndWebdriverBlocks(t *testing.T) {
 		t.Fatalf("hosting+webdriver error = %v, want risk_blocked", err)
 	}
 }
+
+func TestHardenedDerivedKeyFunctions(t *testing.T) {
+	env := hardenedEnv(t)
+	if got := env.eng.HashIP("203.0.113.7"); got == "" || got != env.eng.HashIP("203.0.113.7") {
+		t.Fatalf("HashIP not deterministic/non-empty: %q", got)
+	}
+	if env.eng.HashIP("203.0.113.7") == env.eng.HashIP("203.0.113.8") {
+		t.Fatal("HashIP collided for distinct IPs")
+	}
+	fp := map[string]any{"webdriver": false, "platform": "linux"}
+	fh := env.eng.FingerprintHash(fp)
+	if len(fh) != 32 || fh != env.eng.FingerprintHash(fp) {
+		t.Fatalf("FingerprintHash = %q (len %d), want deterministic 32 chars", fh, len(fh))
+	}
+	if fh == env.eng.FingerprintHash(map[string]any{"webdriver": true, "platform": "linux"}) {
+		t.Fatal("FingerprintHash did not change with input")
+	}
+	cid := env.eng.newClientID()
+	if !env.eng.ValidClientID(cid) {
+		t.Fatalf("generated client id %q rejected in production", cid)
+	}
+	if env.eng.ValidClientID("vcid_forged.00000000000000000000000000000000") {
+		t.Fatal("forged client id accepted")
+	}
+	ti := env.eng.IssueTicket("site_a", cid, env.clock, 8)
+	nonce := solveTicket(t, ti)
+	if _, _, _, err := env.eng.VerifyTicketProof(ti.Ticket, nonce, "site_a", cid, env.clock.Add(time.Second)); err != nil {
+		t.Fatalf("signed ticket did not verify: %v", err)
+	}
+	if env.eng.InstallAlias() == "" || env.eng.StorageTag() == "" {
+		t.Fatalf("empty installation identifiers: alias=%q tag=%q", env.eng.InstallAlias(), env.eng.StorageTag())
+	}
+}

@@ -14,6 +14,10 @@ Timestamps on the wire are Unix seconds unless stated. IDs are opaque strings.
 
 ## Public endpoints
 
+### Per-install route prefix
+
+Every public route below is also available under `/v/<alias>/...` (for example `GET /v/<alias>/widget.js`, `GET /v/<alias>/api/v1/sites/{public_key}/config`, `POST /v/<alias>/api/v1/challenges`, `POST /v/<alias>/api/v1/siteverify`, `GET /v/<alias>/c/{token}`, `GET /v/<alias>/health`). `<alias>` is the installation's 12-character lowercase base32 route alias derived from its server secret; root paths stay unchanged for compatibility. Admin endpoints (`/admin/`, `/api/v1/admin/...`) are never exposed under the alias prefix. The widget derives `apiBase` as `<origin>/v/<alias>` when its script URL is `/v/<alias>/widget.js` and no explicit `apiBase` is passed.
+
 ### `GET /health` and `GET /api/v1/health`
 
 ```json
@@ -43,9 +47,12 @@ Returns what the widget needs to render. Never contains secrets, risk thresholds
     "audio_available": true,
     "audio_alternative": true,
     "pow_difficulty": 18
-  }
+  },
+  "storage_tag": "k7m2p9q4"
 }
 ```
+
+`storage_tag` is an 8-character per-installation namespace tag. The widget stores its client id under `<storage_tag>.client.<sitekey>` in `localStorage` (falling back to `verity.client.<sitekey>` when the field is absent).
 
 ### `POST /api/v1/challenges`
 
@@ -152,7 +159,7 @@ Serves a built-in or uploaded image (`image/png`, `image/jpeg` or `image/webp`) 
 
 ### `GET /widget.js`, `GET /api/v1/widget.js`, `GET /widget.css`, `GET /api/v1/widget.css`
 
-The embeddable widget runtime and its optional standalone stylesheet.
+The embeddable widget runtime and its optional standalone stylesheet. The same assets are served under `/v/<alias>/widget.js`, `/v/<alias>/api/v1/widget.js`, `/v/<alias>/widget.css` and `/v/<alias>/api/v1/widget.css`.
 
 ## Admin endpoints
 

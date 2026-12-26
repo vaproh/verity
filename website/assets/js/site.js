@@ -69,7 +69,9 @@
 
   /* --------------------------------------------------------- Decision bench
      Effective points are round(points × confidence × weight), weight 1.0.
-     The calibration cases reproduce internal/risk/engine/engine_test.go. */
+     The calibration cases reproduce internal/risk/engine/engine_test.go.
+     This models the risk band only; production v2 adds the agent-hardened
+     action policy on top (ticket + strong first visit, quota'd PoW after). */
   var SIGNALS = {
     uaAutomation: { name: "ua.automation", value: "headlesschrome", conf: 0.9, pts: 36, dispo: "suspicious", why: "User-Agent contains automation identifier headlesschrome" },
     uaHttpPython: { name: "ua.http_library", value: "python-requests", conf: 0.9, pts: 27, dispo: "suspicious", why: "User-Agent identifies an HTTP library or CLI client: python-requests" },
@@ -94,8 +96,8 @@
   var BANDS = [
     {
       key: "passive", name: "Passive", low: 0, high: 19, action: "allow", state: "passive",
-      desc: "Issue a verification token immediately. No interaction, no puzzle.",
-      note: "The visitor sees a verified widget and nothing else; the callback receives a vfy_… token at once."
+      desc: "Risk allows passive approval. Production hardening overrides it: a new client gets a ticket PoW + strong challenge, and a verified returning client gets a silent PoW within the cheap-token quota.",
+      note: "The risk band allows passive approval, but production keeps it off by default. A new client sees a ticket proof-of-work and then a strong visual challenge; a verified returning client gets a silent proof-of-work within 3 tokens/min and 10/hour, then steps up again."
     },
     {
       key: "monitor", name: "Monitor", low: 20, high: 39, action: "monitor", state: "monitor",

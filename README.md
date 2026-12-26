@@ -460,7 +460,7 @@ What makes it fast: a single process, no ORM, no Redis, embedded assets, an in-m
 
 ## Documentation
 
-Documentation site: **https://vaproh.github.io/verity/**
+Website: **https://vaproh.github.io/verity/** · Documentation: **https://vaproh.github.io/verity/docs/**
 
 | Document | Contents |
 |---|---|

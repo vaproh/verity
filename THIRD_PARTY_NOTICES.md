@@ -13,6 +13,7 @@ data and assets are included in this repository under their own licenses.
 
 - **Inter** (InterVariable) — SIL Open Font License 1.1 — `web/dashboard/src/fonts/OFL-Inter.txt`.
 - **JetBrains Mono** — SIL Open Font License 1.1 — `web/dashboard/src/fonts/OFL-JetBrainsMono.txt`.
+- **Libertinus Serif** — SIL Open Font License 1.1 — used by the showcase website (`website/assets/fonts/OFL-LibertinusSerif.txt`, `AUTHORS-LibertinusSerif.txt`).
 
 ## Go modules and other libraries
 

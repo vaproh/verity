@@ -52,7 +52,7 @@ Open `http://localhost:8080/admin/`, sign in, create a site and copy the embed s
 | `examples` | Go server, plain HTML, React, Vue and Svelte apps |
 | `deployments` | Docker Compose, Caddy, systemd examples |
 | `docs` | architecture, API, security, performance |
-| `scripts` | asset/audio generators, `gen-crawlers.mjs` (bot-token table from crawler-user-agents), benchmark/load tools, `checkpacks`, release binaries |
+| `scripts` | asset/audio generators, `gen-crawlers.mjs` / `make crawlers` (bot-token table from crawler-user-agents, pin in the script), benchmark/load tools, `checkpacks`, release binaries |
 
 ## What is committed
 

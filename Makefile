@@ -6,7 +6,7 @@ GOFILES := cmd internal sdk examples/go
 MKDOCS ?= mkdocs
 
 .DEFAULT_GOAL := help
-.PHONY: help setup build web build-web build-widget build-dashboard run test test-go test-web test-e2e test-e2e-widget test-e2e-dashboard test-e2e-stack lint fmt vet bench load docker docker-run assets audio clean check packs docs docs-serve
+.PHONY: help setup build web build-web build-widget build-dashboard run test test-go test-web test-e2e test-e2e-widget test-e2e-dashboard test-e2e-stack lint fmt vet bench load docker docker-run assets audio crawlers clean check packs docs docs-serve
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_:.-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -102,6 +102,9 @@ assets: ## Regenerate the built-in illustration packs (needs rsvg-convert)
 
 audio: ## Regenerate eSpeak NG digit samples (needs espeak-ng, ffmpeg)
 	bash scripts/gen-audio.sh
+
+crawlers: ## Regenerate the UA bot/crawler token table from crawler-user-agents (needs network)
+	node scripts/gen-crawlers.mjs
 
 docs: ## Build the documentation site into site/ (needs mkdocs installed)
 	$(MKDOCS) build --strict -d site

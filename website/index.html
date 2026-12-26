@@ -1,0 +1,1167 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verity — a self-hosted CAPTCHA that usually shows real people nothing at all</title>
+<meta name="description" content="Verity is a self-hosted, adaptive CAPTCHA platform in one 16.9 MB Go binary: an explainable risk engine, five challenge providers, a 20 KiB Shadow DOM widget, an admin dashboard and SQLite. No external services.">
+<meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101114" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Verity — a calmer, explainable, self-hosted CAPTCHA">
+<meta property="og:description" content="One 16.9 MB Go binary. Five challenge types. An explainable risk engine. Real browsers usually see nothing at all.">
+<meta property="og:url" content="https://vaproh.github.io/verity/">
+<meta property="og:image" content="https://vaproh.github.io/verity/assets/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
+<link rel="preload" href="assets/fonts/LibertinusSerif-Semibold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/css/site.css">
+<script>
+  (function () {
+    try {
+      var t = localStorage.getItem("verity-site-theme");
+      if (t !== "light" && t !== "dark") {
+        t = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      }
+      document.documentElement.dataset.theme = t;
+    } catch (e) {}
+  })();
+</script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-github" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></g></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2z"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6.7a2 2 0 0 0-2-2H6.7a2 2 0 0 0-2 2v6.8a2 2 0 0 0 2 2h1.8"/></g></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.6 4.6L19 7.5"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4.5 12h15M13 5.5l6.5 6.5-6.5 6.5"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4.2h-4.2"/></g></symbol>
+  <symbol id="i-audio" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3l4.5-3.8v12.6L7 14.5H4z"/><path d="M15.2 9a4.2 4.2 0 0 1 0 6M17.9 6.4a7.8 7.8 0 0 1 0 11.2"/></g></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.2v13.6a.6.6 0 0 0 .9.5l11-6.8a.6.6 0 0 0 0-1L8.9 4.7a.6.6 0 0 0-.9.5z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.6" fill="currentColor"/></symbol>
+  <symbol id="i-pack" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 3l8 4.2v9.6L12 21l-8-4.2V7.2z"/><path d="M4 7.2l8 4.3 8-4.3M12 11.5V21"/></g></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5"/></g></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7.5l4.5 4.5L5 16.5M12 16.5h7"/></g></symbol>
+</svg>
+
+<header class="site-header" id="top">
+  <div class="wrap header-inner">
+    <a class="brand" href="#top">
+      <img src="assets/img/logo.svg" alt="" width="32" height="32">
+      <span class="brand-word">Verity</span>
+      <span class="brand-tag mono" aria-hidden="true">v1</span>
+      <span class="sr-only">— back to top</span>
+    </a>
+    <nav class="site-nav" id="site-nav" aria-label="Primary">
+      <a href="#features">Features</a>
+      <a href="#how">How it works</a>
+      <a href="#packs">Packs</a>
+      <a href="docs/">Docs</a>
+      <a class="nav-gh" href="https://github.com/vaproh/verity"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>GitHub</a>
+      <a class="btn btn-primary btn-sm nav-cta" href="#deploy">Quick start</a>
+    </nav>
+    <div class="header-tools">
+      <button type="button" class="icon-btn theme-toggle" id="theme-toggle" aria-label="Switch to dark theme" title="Switch theme">
+        <svg class="icon icon-sun" aria-hidden="true"><use href="#i-sun"/></svg>
+        <svg class="icon icon-moon" aria-hidden="true"><use href="#i-moon"/></svg>
+      </button>
+      <a class="btn btn-primary btn-sm header-cta" href="#deploy">Quick start</a>
+      <button type="button" class="icon-btn menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="site-nav" aria-label="Open menu">
+        <svg class="icon icon-menu" aria-hidden="true"><use href="#i-menu"/></svg>
+        <svg class="icon icon-close" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+
+  <!-- ============================== HERO ============================== -->
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <p class="overline"><span class="ov-mark" aria-hidden="true"></span>Self-hosted adaptive CAPTCHA · one Go binary · MIT</p>
+        <h1 id="hero-title">A CAPTCHA that usually shows real people <em>nothing at all.</em></h1>
+        <p class="lede">Verity scores every request from 0 to 100 on signals it observes itself, then decides what to do: hand out a token immediately, run a silent proof-of-work, ask for a challenge, ask for a harder one, or block. Every decision lists its reasons.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary btn-lg" href="docs/">Read the docs <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+          <a class="btn btn-secondary btn-lg" href="https://github.com/vaproh/verity"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>View on GitHub</a>
+        </div>
+        <p class="hero-micro mono">16.9 MB binary · SQLite only · no third-party calls at runtime</p>
+      </div>
+      <aside class="spec-plate" aria-label="Verity at a glance">
+        <div class="spec-head">
+          <span class="mono">At a glance</span>
+          <span class="mono spec-tag">measured, not estimated</span>
+        </div>
+        <dl class="spec-list">
+          <div class="spec-row"><dt>Binary</dt><dd>16.90 <small>MB</small></dd></div>
+          <div class="spec-row"><dt>Idle memory</dt><dd>22.2 <small>MB RSS</small></dd></div>
+          <div class="spec-row"><dt>Passive flow</dt><dd>817 <small>flows/s</small></dd></div>
+          <div class="spec-row"><dt>Widget JS</dt><dd>20.0 <small>KiB gzip</small></dd></div>
+          <div class="spec-row"><dt>Challenge providers</dt><dd>5</dd></div>
+          <div class="spec-row"><dt>Runtime dependencies</dt><dd>0</dd></div>
+        </dl>
+        <p class="spec-foot">Host: Intel Xeon E3-1240 V2, 2012-era. Method and caveats in <a href="docs/PERFORMANCE/">the performance notes</a>.</p>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============================== DECISION BENCH ============================== -->
+  <section class="bench-section" id="decision" aria-labelledby="bench-title">
+    <div class="wrap">
+      <div class="bench">
+        <div class="bench-head">
+          <div class="bench-intro">
+            <p class="overline"><span class="ov-mark" aria-hidden="true"></span>The decision bench · default policy</p>
+            <h2 id="bench-title">The decision, <em>in the open.</em></h2>
+            <p>Compose a request from signals the server can see. The score follows the rule the engine runs:</p>
+            <p class="bench-formula mono">clamp(Σ round(points × confidence × weight), 0, 100)</p>
+          </div>
+          <div class="presets-wrap">
+            <p class="mono presets-label" id="presets-label">Start from a calibration case</p>
+            <div class="presets" id="presets" role="group" aria-labelledby="presets-label">
+              <button type="button" class="preset" data-preset="returning"><span>Returning visitor</span><b class="mono" data-preset-score></b></button>
+              <button type="button" class="preset" data-preset="clean"><span>Clean Chrome</span><b class="mono" data-preset-score></b></button>
+              <button type="button" class="preset" data-preset="noreport"><span>No browser report</span><b class="mono" data-preset-score></b></button>
+              <button type="button" class="preset" data-preset="headless"><span>Headless Chrome</span><b class="mono" data-preset-score></b></button>
+              <button type="button" class="preset" data-preset="python"><span>python-requests</span><b class="mono" data-preset-score></b></button>
+              <button type="button" class="preset" data-preset="empty"><span>Empty request</span><b class="mono" data-preset-score></b></button>
+              <button type="button" class="preset" data-preset="reuse"><span>Token reuse ×1</span><b class="mono" data-preset-score></b></button>
+              <button type="button" class="preset" data-preset="repeat"><span>Token reuse ×3+</span><b class="mono" data-preset-score></b></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="bench-grid">
+          <!-- Controls -->
+          <div class="bench-controls" role="group" aria-label="Compose a request">
+            <fieldset class="ctl">
+              <legend class="ctl-label mono">Client</legend>
+              <div class="opts">
+                <label class="opt">
+                  <input type="radio" name="client" value="chrome" checked>
+                  <span class="opt-dot" aria-hidden="true"></span>
+                  <span class="opt-name">Chrome</span>
+                  <span class="opt-note">real browser UA</span>
+                  <span class="opt-pts mono">0</span>
+                </label>
+                <label class="opt">
+                  <input type="radio" name="client" value="headless">
+                  <span class="opt-dot" aria-hidden="true"></span>
+                  <span class="opt-name">HeadlessChrome</span>
+                  <span class="opt-note">automation ID</span>
+                  <span class="opt-pts mono">+36</span>
+                </label>
+                <label class="opt">
+                  <input type="radio" name="client" value="python">
+                  <span class="opt-dot" aria-hidden="true"></span>
+                  <span class="opt-name">python-requests</span>
+                  <span class="opt-note">HTTP library</span>
+                  <span class="opt-pts mono">+32</span>
+                </label>
+                <label class="opt">
+                  <input type="radio" name="client" value="curl">
+                  <span class="opt-dot" aria-hidden="true"></span>
+                  <span class="opt-name">curl</span>
+                  <span class="opt-note">CLI client</span>
+                  <span class="opt-pts mono">+32</span>
+                </label>
+                <label class="opt">
+                  <input type="radio" name="client" value="none">
+                  <span class="opt-dot" aria-hidden="true"></span>
+                  <span class="opt-name">No User-Agent</span>
+                  <span class="opt-note">missing header</span>
+                  <span class="opt-pts mono">+68</span>
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset class="ctl">
+              <legend class="ctl-label mono">Browser telemetry</legend>
+              <label class="opt opt-toggle">
+                <input type="checkbox" class="switch" id="telemetry" name="telemetry" role="switch" checked>
+                <span class="opt-text">
+                  <span class="opt-name">Widget report present</span>
+                  <span class="opt-note" id="telemetry-note">JS, WebCrypto, Worker · 14 ms init</span>
+                </span>
+                <span class="opt-pts mono" id="telemetry-pts">0</span>
+              </label>
+            </fieldset>
+
+            <fieldset class="ctl">
+              <legend class="ctl-label mono">Session</legend>
+              <div class="seg">
+                <label><input type="radio" name="session" value="new" checked><span>New <b class="mono">+8</b></span></label>
+                <label><input type="radio" name="session" value="returning"><span>Returning <b class="mono">−6</b></span></label>
+                <label><input type="radio" name="session" value="none"><span>None <b class="mono">0</b></span></label>
+              </div>
+              <p class="ctl-hint">A returning visitor brings a valid token (0) and a verified history (−6).</p>
+            </fieldset>
+
+            <fieldset class="ctl">
+              <legend class="ctl-label mono">Behavior</legend>
+              <div class="seg">
+                <label><input type="radio" name="behavior" value="none" checked><span>None <b class="mono">0</b></span></label>
+                <label><input type="radio" name="behavior" value="reuse1"><span>×1 <b class="mono">+77</b></span></label>
+                <label><input type="radio" name="behavior" value="reuse3"><span>×3+ <b class="mono">+86</b></span></label>
+              </div>
+              <p class="ctl-hint">Token reuse attempts recorded in the last 10 minutes (<code>behavior.token_reuse</code>).</p>
+            </fieldset>
+          </div>
+
+          <!-- Stage: score, band rail, action -->
+          <div class="bench-stage">
+            <div class="stage-top">
+              <span class="ctl-label mono">Score &amp; band</span>
+              <span class="stage-flag mono" id="stage-flag">default thresholds</span>
+            </div>
+            <div class="score-row">
+              <span class="score" id="score">44</span>
+              <div class="score-meta">
+                <span class="band-pill" id="band-pill" data-band="challenge">Challenge</span>
+                <span class="band-range mono" id="band-range">band 40–69</span>
+              </div>
+            </div>
+            <div class="rail" aria-hidden="true">
+              <div class="rail-inner">
+                <div class="rail-segs">
+                  <span class="seg-p" style="--w:20"></span>
+                  <span class="seg-m" style="--w:20"></span>
+                  <span class="seg-c" style="--w:30"></span>
+                  <span class="seg-s" style="--w:20"></span>
+                  <span class="seg-b" style="--w:10"></span>
+                </div>
+                <div class="rail-needle" id="needle"><span class="rail-flag mono" id="rail-flag">44</span></div>
+                <div class="rail-ticks mono">
+                  <span style="--t:0">0</span><span style="--t:20">20</span><span style="--t:40">40</span><span style="--t:70">70</span><span style="--t:90">90</span><span style="--t:100">100</span>
+                </div>
+              </div>
+            </div>
+            <dl class="band-key" id="band-key" aria-label="Risk bands">
+              <div data-band="passive"><dt><i aria-hidden="true"></i>Passive</dt><dd class="mono">0–19</dd></div>
+              <div data-band="monitor"><dt><i aria-hidden="true"></i>Monitor</dt><dd class="mono">20–39</dd></div>
+              <div data-band="challenge"><dt><i aria-hidden="true"></i>Challenge</dt><dd class="mono">40–69</dd></div>
+              <div data-band="strong"><dt><i aria-hidden="true"></i>Strong</dt><dd class="mono">70–89</dd></div>
+              <div data-band="block"><dt><i aria-hidden="true"></i>Block</dt><dd class="mono">90–100</dd></div>
+            </dl>
+            <div class="action-box">
+              <div class="action-row"><span class="ctl-label mono">Action</span><code class="action-code" id="action-code">challenge</code></div>
+              <p class="action-desc" id="action-desc">Issue a random interactive challenge from the site’s interactive order.</p>
+              <p class="formula mono" id="formula">clamp(0 + 36 + 8, 0, 100) = 44</p>
+            </div>
+          </div>
+
+          <!-- Visitor view -->
+          <figure class="visitor" aria-labelledby="visitor-cap">
+            <figcaption class="visitor-head">
+              <span class="ctl-label mono" id="visitor-cap">What the visitor sees</span>
+              <span class="mono visitor-state" id="visitor-state">challenge</span>
+            </figcaption>
+            <div class="visitor-stage" id="visitor-stage" aria-hidden="true"></div>
+            <p class="visitor-note" id="visitor-note">An interactive challenge from the site’s interactive order: arithmetic, image selection or text. Here, arithmetic with three attempts.</p>
+          </figure>
+        </div>
+
+        <!-- Ledger -->
+        <div class="ledger">
+          <div class="ledger-head">
+            <h3 class="ctl-label mono" id="ledger-title">Why · signal ledger</h3>
+            <code class="ledger-summary" id="ledger-summary">score 44 (challenge): ua.automation +36, session.token +8</code>
+          </div>
+          <div class="ledger-cols mono" aria-hidden="true">
+            <span>Signal</span><span>What fired</span><span class="num">Conf.</span><span class="num">Points</span>
+          </div>
+          <ul class="signals" id="signals" aria-labelledby="ledger-title"></ul>
+          <p class="ledger-foot">Signals that scored 0 or were unavailable are omitted. <code>points</code> is the effective value: <code>round(points × confidence × weight)</code>. The calibration cases match <a href="https://github.com/vaproh/verity/blob/main/internal/risk/engine/engine_test.go">engine_test.go</a>; thresholds and weights are editable per site.</p>
+        </div>
+        <p class="sr-only" id="bench-live" aria-live="polite" aria-atomic="true"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== WHY ============================== -->
+  <section class="section" id="features" aria-labelledby="features-title">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <p class="overline"><span class="ov-mark" aria-hidden="true"></span>Why Verity</p>
+          <h2 id="features-title">Calm for people.<br><em>Costly for scripts.</em></h2>
+        </div>
+        <p class="lede">Most CAPTCHAs treat every visitor as a suspect. Verity measures the request first and only spends a visitor’s attention when the evidence calls for it — and it can show you the evidence.</p>
+      </div>
+
+      <ol class="claims">
+        <li class="claim">
+          <div class="claim-title"><span class="claim-no mono">A</span><h3>Adaptive, not annoying.</h3></div>
+          <p>A fresh desktop Chrome request scores 8 out of 100 and gets a token with no interaction. A script calling the same endpoint with <code>python-requests</code> scores 52 and gets a challenge. Thresholds, collector switches and per-signal weights are editable for every site.</p>
+          <div class="claim-evidence mono"><span>in practice</span><strong>8 → token, no UI</strong></div>
+        </li>
+        <li class="claim">
+          <div class="claim-title"><span class="claim-no mono">B</span><h3>Explainable, not a black box.</h3></div>
+          <p>Every decision is a deterministic sum of named signals, each carrying a value, confidence, disposition, weight and a plain-English reason. Browser intelligence shows the full breakdown for recent requests. No opaque “risk: 0.73”.</p>
+          <div class="claim-evidence mono"><span>the whole formula</span><strong>Σ round(points × confidence × weight)</strong></div>
+        </li>
+        <li class="claim">
+          <div class="claim-title"><span class="claim-no mono">C</span><h3>One binary, no entourage.</h3></div>
+          <p>Server, widget, dashboard, migrations, fonts, 154 illustrations, audio samples and tests compile into a 16.9 MB Go binary. SQLite in WAL mode is the only datastore. There is no Redis, no Postgres, no ORM and no Node.js in production.</p>
+          <div class="claim-evidence mono"><span>runtime dependencies</span><strong>0</strong></div>
+        </li>
+        <li class="claim">
+          <div class="claim-title"><span class="claim-no mono">D</span><h3>Private by default.</h3></div>
+          <p>No canvas, audio or font fingerprinting. No cross-site device IDs. No cookies on the public API and no external requests at runtime. IPs and user agents are stored only as keyed hashes, with IPv6 grouped by /64.</p>
+          <div class="claim-evidence mono"><span>public API cookies</span><strong>none</strong></div>
+        </li>
+      </ol>
+
+      <div class="notbox" role="note" aria-label="What Verity does not need">
+        <span class="mono notbox-label">Not in the box</span>
+        <ul class="notbox-list mono">
+          <li>Redis</li><li>Postgres</li><li>Node.js in production</li><li>Third-party verification API</li><li>Telemetry</li><li>ORM</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== PROVIDERS ============================== -->
+  <section class="section section-sunk" id="providers" aria-labelledby="providers-title">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <p class="overline"><span class="ov-mark" aria-hidden="true"></span>Challenge providers</p>
+          <h2 id="providers-title">Five ways to ask for proof.<br><em>Used sparingly.</em></h2>
+        </div>
+        <p class="lede">Verity reaches for a challenge only when the score calls for one. Every provider keeps its answers server-side and implements the same small contract — create, verify, expire — while the engine owns attempts, state and token issuance. Previews below are built from the project’s real assets.</p>
+      </div>
+
+      <div class="providers">
+        <!-- Proof of work -->
+        <article class="provider provider-pow">
+          <div class="pv pv-dots">
+            <div class="w w-slim">
+              <div class="w-head">
+                <div class="w-brand"><img src="assets/img/logo.svg" alt="" width="22" height="22"><span class="w-word">Verity</span></div>
+                <p class="w-title">Checking your browser</p>
+              </div>
+              <div class="w-body">
+                <div class="w-pow">
+                  <div class="w-center"><span class="w-spin" aria-hidden="true"></span><span>Verifying your browser…</span></div>
+                  <div class="w-bar" aria-hidden="true"><i></i></div>
+                  <div class="pow-readout mono"><span>difficulty <b>18 bits</b></span><span>nonce <b>0x0001a3f2</b></span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="provider-body">
+            <p class="provider-tag mono"><span class="tag-dot" aria-hidden="true"></span>provider · pow</p>
+            <h3>Proof of work</h3>
+            <p>A silent SHA-256 proof-of-work, solved in a Web Worker so the main thread never blocks. The visitor sees a spinner for a moment and does nothing. Difficulty runs from 10 to 24 leading-zero bits (default 18, +4 for strong); if Workers are unavailable, Verity falls back to another challenge.</p>
+            <ul class="spec-pills mono"><li>Web Worker</li><li>default 18 bits</li><li>+4 when strong</li><li>120 s expiry</li></ul>
+          </div>
+        </article>
+
+        <!-- Arithmetic -->
+        <article class="provider provider-arithmetic">
+          <div class="pv pv-dots">
+            <div class="w w-slim">
+              <div class="w-head">
+                <div class="w-brand"><img src="assets/img/logo.svg" alt="" width="22" height="22"><span class="w-word">Verity</span></div>
+                <p class="w-title">Solve the challenge</p>
+              </div>
+              <div class="w-body">
+                <div class="w-challenge">
+                  <p class="w-prompt">What is 15 − 7?</p>
+                  <div class="w-input">Your answer</div>
+                  <div class="w-btn w-primary">Verify</div>
+                  <div class="w-row">
+                    <span class="w-btn w-secondary"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Refresh</span>
+                    <span class="w-btn w-secondary"><svg class="icon" aria-hidden="true"><use href="#i-audio"/></svg>Audio</span>
+                  </div>
+                </div>
+              </div>
+              <div class="w-foot"><span>Protected by Verity</span><span class="w-timer">2:00</span></div>
+            </div>
+          </div>
+          <div class="provider-body">
+            <p class="provider-tag mono"><span class="tag-dot" aria-hidden="true"></span>provider · arithmetic</p>
+            <h3>Arithmetic</h3>
+            <p>Type the answer to an addition, subtraction or multiplication. Easy, medium and hard ranges change the operands; there are three attempts, a numeric keyboard on mobile and visible attempt feedback. The answer is never in the public payload.</p>
+            <ul class="spec-pills mono"><li>add · sub · mul</li><li>3 attempts</li><li>keyboard input</li></ul>
+          </div>
+        </article>
+
+        <!-- Image selection -->
+        <article class="provider provider-image">
+          <div class="pv pv-dots">
+            <div class="w w-slim w-grid-widget">
+              <div class="w-head">
+                <div class="w-brand"><img src="assets/img/logo.svg" alt="" width="22" height="22"><span class="w-word">Verity</span></div>
+                <p class="w-title">Solve the challenge</p>
+              </div>
+              <div class="w-body">
+                <div class="w-challenge">
+                  <p class="w-prompt">Select all images with animals</p>
+                  <div class="w-grid" style="--w-cols:3">
+                    <span class="w-tile is-on"><img src="assets/img/tiles/animals-bear.png" alt="" width="256" height="256" loading="lazy"><span class="w-tick"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span></span>
+                    <span class="w-tile"><img src="assets/img/tiles/food-burger.png" alt="" width="256" height="256" loading="lazy"></span>
+                    <span class="w-tile is-on"><img src="assets/img/tiles/animals-fox.png" alt="" width="256" height="256" loading="lazy"><span class="w-tick"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span></span>
+                    <span class="w-tile"><img src="assets/img/tiles/vehicles-rocket.png" alt="" width="256" height="256" loading="lazy"></span>
+                    <span class="w-tile is-on"><img src="assets/img/tiles/animals-panda.png" alt="" width="256" height="256" loading="lazy"><span class="w-tick"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span></span>
+                    <span class="w-tile is-on"><img src="assets/img/tiles/animals-owl.png" alt="" width="256" height="256" loading="lazy"><span class="w-tick"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span></span>
+                    <span class="w-tile"><img src="assets/img/tiles/vehicles-car.png" alt="" width="256" height="256" loading="lazy"></span>
+                    <span class="w-tile is-on"><img src="assets/img/tiles/animals-bee.png" alt="" width="256" height="256" loading="lazy"><span class="w-tick"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span></span>
+                    <span class="w-tile is-on"><img src="assets/img/tiles/animals-butterfly.png" alt="" width="256" height="256" loading="lazy"><span class="w-tick"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span></span>
+                  </div>
+                  <div class="w-btn w-primary">Verify</div>
+                  <div class="w-row">
+                    <span class="w-btn w-secondary"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Refresh</span>
+                    <span class="w-btn w-secondary"><svg class="icon" aria-hidden="true"><use href="#i-audio"/></svg>Audio</span>
+                  </div>
+                </div>
+              </div>
+              <div class="w-foot"><span>Protected by Verity</span><span class="w-timer">1:58</span></div>
+            </div>
+          </div>
+          <div class="provider-body">
+            <p class="provider-tag mono"><span class="tag-dot" aria-hidden="true"></span>provider · image</p>
+            <h3>Image selection</h3>
+            <p>Three modes over 154 built-in illustrations, your own uploads or an add-on pack: select every matching object, find the odd one out, or match the identical pair. Tiles are real buttons with a pressed state; labels never reveal the category.</p>
+            <ul class="spec-pills mono"><li>select_category</li><li>odd_one_out</li><li>pairs</li><li>9-tile default grid</li></ul>
+          </div>
+        </article>
+
+        <!-- Text recognition -->
+        <article class="provider provider-text">
+          <div class="pv pv-dots">
+            <div class="w w-slim">
+              <div class="w-head">
+                <div class="w-brand"><img src="assets/img/logo.svg" alt="" width="22" height="22"><span class="w-word">Verity</span></div>
+                <p class="w-title">Solve the challenge</p>
+              </div>
+              <div class="w-body">
+                <div class="w-challenge">
+                  <p class="w-prompt">Enter the characters shown</p>
+                  <img class="w-textimg" src="assets/img/provider-text.png" alt="Sample text challenge generated by Verity's text provider" width="272" height="84" loading="lazy">
+                  <div class="w-input">Text in the image</div>
+                  <div class="w-btn w-primary">Verify</div>
+                </div>
+              </div>
+              <div class="w-foot"><span>Protected by Verity</span><span class="w-timer">1:57</span></div>
+            </div>
+          </div>
+          <div class="provider-body">
+            <p class="provider-tag mono"><span class="tag-dot" aria-hidden="true"></span>provider · text</p>
+            <h3>Text recognition</h3>
+            <p>Read 4–8 unambiguous characters from a server-rendered PNG: embedded Go fonts in four cuts, soft tinted backgrounds, mild rotation, thin lines and dots. Case-insensitive, three attempts. It stops casual bots, not dedicated OCR — the default order treats it accordingly.</p>
+            <ul class="spec-pills mono"><li>4 fonts × 3 backgrounds</li><li>3 attempts</li><li>answer server-side</li></ul>
+          </div>
+        </article>
+
+        <!-- Audio -->
+        <article class="provider provider-audio">
+          <div class="pv pv-dots">
+            <div class="w w-slim">
+              <div class="w-head">
+                <div class="w-brand"><img src="assets/img/logo.svg" alt="" width="22" height="22"><span class="w-word">Verity</span></div>
+                <p class="w-title">Solve the challenge</p>
+              </div>
+              <div class="w-body">
+                <div class="w-challenge">
+                  <p class="w-prompt">Listen and enter the digits</p>
+                  <button type="button" class="audio-play" id="audio-play" aria-describedby="audio-status">
+                    <span class="audio-play-icon" aria-hidden="true">
+                      <svg class="icon icon-play"><use href="#i-play"/></svg>
+                      <svg class="icon icon-stop"><use href="#i-stop"/></svg>
+                    </span>
+                    <span class="audio-play-label" id="audio-play-label">Play audio</span>
+                    <span class="audio-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                  </button>
+                  <audio id="audio-demo" preload="none" src="assets/audio/audio-demo.mp3"></audio>
+                  <label class="sr-only" for="audio-answer">Digits you hear</label>
+                  <input class="w-input w-input-real" id="audio-answer" type="text" inputmode="numeric" autocomplete="off" placeholder="Digits you hear" aria-describedby="audio-status">
+                  <button type="button" class="w-btn w-primary w-btn-live" id="audio-check">Check</button>
+                  <p class="audio-status" id="audio-status" role="status" aria-live="polite">A real sample generated by the audio provider (English, 5 digits).</p>
+                </div>
+              </div>
+              <div class="w-foot"><span>Protected by Verity</span><span class="w-timer">1:56</span></div>
+            </div>
+          </div>
+          <div class="provider-body">
+            <p class="provider-tag mono"><span class="tag-dot" aria-hidden="true"></span>provider · audio</p>
+            <h3>Audio</h3>
+            <p>An accessibility alternative offered on image and text challenges: bundled eSpeak NG digit clips in six languages, stitched together at runtime with gain variation and low-level noise. No external TTS API. Try the sample — it is a real challenge from the provider, not a recording.</p>
+            <ul class="spec-pills mono"><li>en · hi · es · fr · de · pt</li><li>16 kHz WAV</li><li>accessibility alternative</li></ul>
+          </div>
+        </article>
+      </div>
+      <p class="providers-foot">Every answer stays server-side; only public payloads reach the browser. All providers implement one small interface and are documented in <a href="docs/ARCHITECTURE/">Architecture</a>.</p>
+    </div>
+  </section>
+
+  <!-- ============================== CONSOLE GALLERY ============================== -->
+  <section class="section" id="console" aria-labelledby="console-title">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <p class="overline"><span class="ov-mark" aria-hidden="true"></span>Inside the console</p>
+          <h2 id="console-title">A dashboard that reads like an instrument, <em>not a toy.</em></h2>
+        </div>
+        <p class="lede">Served at <code>/admin/</code> by the same binary. System, light or dark theme; ultramarine, emerald, rose or slate accents. No framework, no runtime dependencies and a strict CSP. Select any screen to enlarge it.</p>
+      </div>
+
+      <div class="gallery" id="gallery">
+        <figure class="shot">
+          <button type="button" class="shot-btn" data-full="assets/img/dashboard-overview.webp" data-caption="Overview — 24-hour requests, challenge mix, recent risk decisions and quick start." aria-label="Enlarge screenshot: Overview">
+            <img src="assets/img/dashboard-overview.webp" alt="Verity dashboard overview: 24-hour request metrics, activity chart, challenge mix, recent risk decisions with signal points, quick start snippet and audit trail." width="1200" height="1300" loading="lazy" decoding="async">
+          </button>
+          <figcaption><span class="fig-no mono">Fig. 1</span><h3>Overview</h3><p>24-hour requests, verified rate, challenge mix, recent risk decisions and the quick-start snippet.</p></figcaption>
+        </figure>
+        <figure class="shot">
+          <button type="button" class="shot-btn" data-full="assets/img/dashboard-intelligence.webp" data-caption="Browser intelligence — band thresholds, collector toggles, weight overrides and the signals behind each decision." aria-label="Enlarge screenshot: Browser intelligence">
+            <img src="assets/img/dashboard-intelligence.webp" alt="Browser intelligence page: risk band meter with editable thresholds, collector cards with toggles, list of signal names and disposition notes." width="1200" height="1300" loading="lazy" decoding="async">
+          </button>
+          <figcaption><span class="fig-no mono">Fig. 2</span><h3>Browser intelligence</h3><p>Editable band thresholds, collector switches, weight overrides and the signal breakdown behind every recent decision.</p></figcaption>
+        </figure>
+        <figure class="shot">
+          <button type="button" class="shot-btn" data-full="assets/img/dashboard-appearance.webp" data-caption="Appearance — live widget preview, palette tokens, surface details and the embed snippet." aria-label="Enlarge screenshot: Appearance">
+            <img src="assets/img/dashboard-appearance.webp" alt="Appearance editor with a live preview of the Verity widget on a dotted canvas, theme and size controls, palette presets and colour fields, radius slider and embed snippet." width="1200" height="1300" loading="lazy" decoding="async">
+          </button>
+          <figcaption><span class="fig-no mono">Fig. 3</span><h3>Appearance</h3><p>Live preview driven by the real widget: theme, size, palette, radius, logo, locale and the embed snippet.</p></figcaption>
+        </figure>
+        <figure class="shot">
+          <button type="button" class="shot-btn" data-full="assets/img/assets-packs.webp" data-caption="Assets — 154 built-in illustrations, per-site uploads, ZIP pack imports and the quota meter." aria-label="Enlarge screenshot: Assets">
+            <img src="assets/img/assets-packs.webp" alt="Assets page showing the built-in library count of 154 images, category filters, pack picker and a grid of animal illustration tiles such as bear, bee, butterfly, cat, dog and dolphin." width="1200" height="1300" loading="lazy" decoding="async">
+          </button>
+          <figcaption><span class="fig-no mono">Fig. 4</span><h3>Assets</h3><p>154 built-in illustrations, per-site uploads, ZIP pack imports, search and the per-site quota meter.</p></figcaption>
+        </figure>
+        <figure class="shot">
+          <button type="button" class="shot-btn" data-full="assets/img/dashboard-analytics.webp" data-caption="Analytics — verification outcomes, challenge-type distribution, latency and completion percentiles." aria-label="Enlarge screenshot: Analytics">
+            <img src="assets/img/dashboard-analytics.webp" alt="Analytics page with verification statistics, outcome charts, challenge-type distribution and latency metrics." width="1200" height="1300" loading="lazy" decoding="async">
+          </button>
+          <figcaption><span class="fig-no mono">Fig. 5</span><h3>Analytics</h3><p>Issued, verified and failed counts, challenge-type distribution, verify latency and completion p50/p95 — aggregated on demand, never on the verification hot path.</p></figcaption>
+        </figure>
+        <div class="gallery-note">
+          <p class="mono gallery-note-label">Also in the console</p>
+          <ul class="gallery-note-list">
+            <li><strong>Sites</strong><span>Create and inspect sites; secret keys are shown once at creation or rotation.</span></li>
+            <li><strong>API keys</strong><span>Public key history, immediate rotation and copy-ready snippets for six targets.</span></li>
+            <li><strong>Challenges</strong><span>Passive approval, interactive and strong orders, provider options, origins and hostnames.</span></li>
+            <li><strong>Security</strong><span>Posture summary, password change and a filterable audit log.</span></li>
+          </ul>
+        </div>
+        <figure class="shot shot-wide">
+          <button type="button" class="shot-btn" data-full="assets/img/widget-states.webp" data-caption="Widget states — passive approval, a matching-pairs image challenge and an arithmetic challenge in dark mode." aria-label="Enlarge screenshot: Widget states">
+            <img src="assets/img/widget-states.webp" alt="Three Verity widget states side by side: passive approval with a green check and 'Verified', a matching-pairs image challenge with six tiles, and a dark-mode arithmetic challenge asking 'What is 15 − 7?'." width="1200" height="417" loading="lazy" decoding="async">
+          </button>
+          <figcaption><span class="fig-no mono">Fig. 6</span><h3>Widget states</h3><p>Passive approval (no interaction), a matching-pairs image challenge and an arithmetic challenge in dark mode. The widget is 20 KiB gzipped, Shadow DOM isolated and keyboard-first.</p></figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== HOW IT WORKS ============================== -->
+  <section class="section" id="how" aria-labelledby="how-title">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <p class="overline"><span class="ov-mark" aria-hidden="true"></span>How it works</p>
+          <h2 id="how-title">Three steps from form to <em>verified request.</em></h2>
+        </div>
+        <p class="lede">The widget never decides anything. It renders what Verity returns and hands your page a short-lived token that only your server can redeem. The browser talks to the public API; your backend redeems with the secret key.</p>
+      </div>
+
+      <ol class="flow mono" aria-label="Request flow">
+        <li><span>Browser widget</span><small>POST /api/v1/challenges</small><svg class="icon flow-arrow" aria-hidden="true"><use href="#i-arrow"/></svg></li>
+        <li><span>Verity</span><small>score → band → action</small><svg class="icon flow-arrow" aria-hidden="true"><use href="#i-arrow"/></svg></li>
+        <li><span>Challenge or token</span><small>verified server-side</small><svg class="icon flow-arrow" aria-hidden="true"><use href="#i-arrow"/></svg></li>
+        <li><span>Your backend</span><small>POST /api/v1/siteverify</small><svg class="icon flow-arrow" aria-hidden="true"><use href="#i-arrow"/></svg></li>
+        <li class="flow-ok"><span>success: true</span><small>token consumed once</small></li>
+      </ol>
+
+      <div class="how-grid">
+        <ol class="steps">
+          <li class="step">
+            <span class="step-no mono">01</span>
+            <div><h3>Embed the widget</h3><p>One script tag, one container and a public key (<code>pub_…</code>). Styles live in a Shadow DOM, the bundle is 20 KiB gzipped, and the only global is <code>window.Verity</code>.</p></div>
+          </li>
+          <li class="step">
+            <span class="step-no mono">02</span>
+            <div><h3>Verity scores and challenges</h3><p><code>POST /api/v1/challenges</code> validates the site and origin, resolves the session, runs the risk collectors and either issues a token or returns a challenge. Answers are checked server-side, with expiry, attempts and conditional state transitions.</p></div>
+          </li>
+          <li class="step">
+            <span class="step-no mono">03</span>
+            <div><h3>Redeem with siteverify</h3><p>Your backend calls <code>POST /api/v1/siteverify</code> with the secret key (<code>vsk_…</code>) and the token. Only when <code>success</code> is true, <code>action</code> matches and <code>hostname</code> matches should you perform the protected action.</p></div>
+          </li>
+        </ol>
+
+        <div class="code-tabs tabs" data-tabs>
+          <div class="tablist" role="tablist" aria-label="Integration examples">
+            <button type="button" role="tab" id="tab-html" aria-controls="panel-html" aria-selected="true">HTML</button>
+            <button type="button" role="tab" id="tab-go" aria-controls="panel-go" aria-selected="false" tabindex="-1">Go</button>
+            <button type="button" role="tab" id="tab-python" aria-controls="panel-python" aria-selected="false" tabindex="-1">Python</button>
+            <button type="button" role="tab" id="tab-curl" aria-controls="panel-curl" aria-selected="false" tabindex="-1">cURL</button>
+          </div>
+
+          <div class="tabpanel" role="tabpanel" id="panel-html" aria-labelledby="tab-html" tabindex="0">
+            <div class="code" data-code>
+              <div class="code-bar"><span class="code-title mono">embed.html</span><button type="button" class="copy-btn" data-copy><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy</span></button></div>
+<pre tabindex="0" role="region" aria-label="HTML embed snippet"><code><span class="t">&lt;script</span> <span class="a">src</span>=<span class="s">"https://captcha.example.com/widget.js"</span> <span class="a">defer</span><span class="t">&gt;&lt;/script&gt;</span>
+
+<span class="t">&lt;form&gt;</span>
+  <span class="t">&lt;input</span> <span class="a">name</span>=<span class="s">"email"</span> <span class="a">type</span>=<span class="s">"email"</span> <span class="a">required</span><span class="t">&gt;</span>
+  <span class="t">&lt;input</span> <span class="a">type</span>=<span class="s">"hidden"</span> <span class="a">name</span>=<span class="s">"verity_token"</span> <span class="a">id</span>=<span class="s">"verity-token"</span><span class="t">&gt;</span>
+  <span class="t">&lt;div</span> <span class="a">id</span>=<span class="s">"captcha"</span><span class="t">&gt;&lt;/div&gt;</span>
+  <span class="t">&lt;button</span> <span class="a">type</span>=<span class="s">"submit"</span><span class="t">&gt;</span>Create account<span class="t">&lt;/button&gt;</span>
+<span class="t">&lt;/form&gt;</span>
+
+<span class="t">&lt;script&gt;</span>
+  window.addEventListener(<span class="s">"DOMContentLoaded"</span>, () =&gt; {
+    Verity.render(<span class="s">"#captcha"</span>, {
+      sitekey: <span class="s">"pub_your_public_key"</span>,
+      action: <span class="s">"signup"</span>,
+      theme: <span class="s">"auto"</span>,              <span class="c">// "auto" | "light" | "dark"</span>
+      callback(token) {
+        document.querySelector(<span class="s">"#verity-token"</span>).value = token;
+      },
+    });
+  });
+<span class="t">&lt;/script&gt;</span></code></pre>
+            </div>
+          </div>
+
+          <div class="tabpanel" role="tabpanel" id="panel-go" aria-labelledby="tab-go" tabindex="0" hidden>
+            <div class="code" data-code>
+              <div class="code-bar"><span class="code-title mono">main.go</span><button type="button" class="copy-btn" data-copy><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy</span></button></div>
+<pre tabindex="0" role="region" aria-label="Go middleware snippet"><code><span class="k">import</span> (
+    <span class="s">"net/http"</span>
+    <span class="s">"time"</span>
+    <span class="s">"github.com/vaproh/verity/sdk/go/verity"</span>
+)
+
+cfg := verity.Config{
+    SecretKey: <span class="s">"vsk_your_secret_key"</span>,
+    Action:    <span class="s">"signup"</span>,                 <span class="c">// enforce the action you expect</span>
+    ServerURL: <span class="s">"https://captcha.example.com"</span>,
+    Timeout:   <span class="n">5</span> * time.Second,
+}
+
+mux := http.NewServeMux()
+handler := http.HandlerFunc(<span class="k">func</span>(w http.ResponseWriter, r *http.Request) {
+    w.Write([]byte(<span class="s">"Verified"</span>))
+})
+mux.Handle(<span class="s">"/signup"</span>, verity.Middleware(cfg, handler))</code></pre>
+            </div>
+          </div>
+
+          <div class="tabpanel" role="tabpanel" id="panel-python" aria-labelledby="tab-python" tabindex="0" hidden>
+            <div class="code" data-code>
+              <div class="code-bar"><span class="code-title mono">app.py · WSGI</span><button type="button" class="copy-btn" data-copy><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy</span></button></div>
+<pre tabindex="0" role="region" aria-label="Python WSGI middleware snippet"><code><span class="k">import</span> os
+<span class="k">from</span> verity <span class="k">import</span> VerityWSGIMiddleware
+
+app = VerityWSGIMiddleware(
+    app,
+    os.environ[<span class="s">"VERITY_SECRET_KEY"</span>],          <span class="c"># vsk_...</span>
+    server_url=os.environ[<span class="s">"VERITY_SERVER_URL"</span>], <span class="c"># https://captcha.example.com</span>
+    action=<span class="s">"signup"</span>,
+)</code></pre>
+            </div>
+          </div>
+
+          <div class="tabpanel" role="tabpanel" id="panel-curl" aria-labelledby="tab-curl" tabindex="0" hidden>
+            <div class="code" data-code>
+              <div class="code-bar"><span class="code-title mono">siteverify.sh</span><button type="button" class="copy-btn" data-copy><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy</span></button></div>
+<pre tabindex="0" role="region" aria-label="cURL siteverify snippet"><code>curl -s https://captcha.example.com/api/v1/siteverify \
+  -H <span class="s">'Content-Type: application/json'</span> \
+  -d <span class="s">'{"secret":"vsk_your_secret_key",
+       "response":"vfy_token_from_your_form",
+       "remoteip":"203.0.113.10"}'</span>
+
+<span class="c"># {"success":true,"sitekey":"pub_...","action":"signup",</span>
+<span class="c">#  "hostname":"app.example.com","challenge_type":"image",</span>
+<span class="c">#  "challenge_ts":"2026-12-26T00:00:00Z","error-codes":[]}</span></code></pre>
+            </div>
+          </div>
+
+          <p class="tabs-note">Tokens are <code>vfy_</code> + 256 random bits, single-use and short-lived (120 s by default). Never put a secret key in browser code, and never treat a token as verified before your server has redeemed it. Failure codes include <code>timeout-or-duplicate</code>, <code>invalid-input-response</code> and <code>action_mismatch</code>.</p>
+        </div>
+      </div>
+
+      <div class="sdk-strip" aria-label="SDKs and framework wrappers">
+        <div class="sdk"><span class="sdk-mark mono">Go</span><div><strong>Go SDK</strong><small>client + net/http middleware</small></div></div>
+        <div class="sdk"><span class="sdk-mark mono">Py</span><div><strong>Python 3.9+</strong><small>WSGI · Flask · Django · ASGI</small></div></div>
+        <div class="sdk"><span class="sdk-mark mono">Rs</span><div><strong>Rust</strong><small>blocking client · axum · actix-web</small></div></div>
+        <div class="sdk"><span class="sdk-mark mono">Re</span><div><strong>React 18 / 19</strong><small>copy-paste wrapper</small></div></div>
+        <div class="sdk"><span class="sdk-mark mono">Vu</span><div><strong>Vue 3</strong><small>copy-paste wrapper</small></div></div>
+        <div class="sdk"><span class="sdk-mark mono">Sv</span><div><strong>Svelte</strong><small>copy-paste wrapper</small></div></div>
+      </div>
+      <p class="providers-foot">Server SDKs live in <code>sdk/</code>; React, Vue and Svelte wrappers are copy-paste files in <code>integrations/</code>. Every prop, event and error code is listed in the <a href="docs/INTEGRATIONS/">integration guide</a>.</p>
+    </div>
+  </section>
+
+  <!-- ============================== PERFORMANCE ============================== -->
+  <section class="section section-sunk perf" id="performance" aria-labelledby="perf-title">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <p class="overline"><span class="ov-mark" aria-hidden="true"></span>Performance</p>
+          <h2 id="perf-title">Small enough to <em>forget it’s there.</em></h2>
+        </div>
+        <p class="lede">One process, no ORM, no external cache, embedded assets and batched audit writes off the request path. Every number on this page was measured on the same 2012-era host; nothing is an estimate. Where a target was missed, it says so.</p>
+      </div>
+
+      <div class="stats">
+        <div class="stat">
+          <span class="stat-num">16.90 <small>MB</small></span>
+          <span class="stat-label mono">stripped linux/amd64 binary</span>
+          <p>Goal was 15 MB — about 13% over, because pure-Go SQLite, fonts, packs and audio are all inside.</p>
+        </div>
+        <div class="stat">
+          <span class="stat-num">22.2 <small>MB</small></span>
+          <span class="stat-label mono">idle resident memory</span>
+          <p>Target was under 30 MB. After a 15 s, 50-worker load test: 55.8 MB RSS.</p>
+        </div>
+        <div class="stat">
+          <span class="stat-num">817 <small>/s</small></span>
+          <span class="stat-label mono">completed passive flows</span>
+          <p>1,634 HTTP requests per second end to end (create + redeem), zero errors, zero unexpected challenges.</p>
+        </div>
+        <div class="stat">
+          <span class="stat-num">20.0 <small>KiB</small></span>
+          <span class="stat-label mono">widget JS, gzipped</span>
+          <p>70.5 KB raw — six locales, embedded CSS and the proof-of-work worker. The build fails above 35 KB gzipped.</p>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="perf-table">
+          <caption class="sr-only">Performance targets and measured results</caption>
+          <thead>
+            <tr><th scope="col">Path</th><th scope="col">Target</th><th scope="col">Measured</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Site config API <code>GET /api/v1/sites/{key}/config</code></th><td class="mono" data-label="Target">p95 &lt; 20 ms</td><td data-label="Measured"><strong>0.33 ms/op</strong> sequential, in-process</td></tr>
+            <tr><th scope="row">Token verification <code>POST /api/v1/siteverify</code></th><td class="mono" data-label="Target">p95 &lt; 10 ms</td><td data-label="Measured"><strong>0.92 ms/op</strong> sequential; 17 ms p50 / 61 ms p95 at 50 workers</td></tr>
+            <tr><th scope="row">Challenge creation <code>POST /api/v1/challenges</code></th><td class="mono" data-label="Target">p95 &lt; 30 ms</td><td data-label="Measured"><strong>1.9–2.3 ms/op</strong> sequential; 30 ms p50 / 74 ms p95 at 50 workers</td></tr>
+            <tr><th scope="row">Passive flow under load (create → redeem)</th><td class="mono" data-label="Target">—</td><td data-label="Measured"><strong>817 flows/s</strong> at 50 concurrent workers, 0 errors in 15 s</td></tr>
+            <tr><th scope="row">Dashboard JS + CSS, gzipped</th><td class="mono" data-label="Target">—</td><td data-label="Measured">54.9 KB + 15.0 KB; fonts 525 KB on disk</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="perf-foot">
+        <p><strong>Method.</strong> Intel Xeon E3-1240 V2 @ 3.40 GHz (4 cores / 8 threads, 2012-era), 16 GB RAM, Linux amd64, Go 1.27.4, one <code>verity</code> process in dev mode, SQLite on local NVMe, log level <code>warn</code>, loopback HTTP. Load test: 50 closed-loop workers for 15 s with lifted per-IP limits and rotated <code>X-Forwarded-For</code> to simulate independent visitors — it describes throughput, not a guarantee for your VPS. Beyond ~50 workers the single SQLite writer becomes the ceiling.</p>
+        <a class="link-arrow" href="docs/PERFORMANCE/">Raw benchmarks, bundle sizes and caveats <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== PACKS ============================== -->
+  <section class="section" id="packs" aria-labelledby="packs-title">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <p class="overline"><span class="ov-mark" aria-hidden="true"></span>Image packs</p>
+          <h2 id="packs-title">154 illustrations built in.<br><em>308 more when you want them.</em></h2>
+        </div>
+        <p class="lede">Every install ships with seven categories of original MIT illustrations embedded in the binary — 256×256 PNGs, about 710 KB in total. For photographs or a different look, two optional CC0 packs install in one upload.</p>
+      </div>
+
+      <div class="packs">
+        <article class="pack">
+          <div class="pack-art">
+            <img src="assets/img/pack-photos.webp" alt="CC0 Photos preview sheet: a grid of real photographs labelled by category — tabby cat, grey cat, tiger, red sedan, silver car, classic convertible, pizzas, sourdough bread, waterfalls, electric guitar, umbrellas, castles and beach chairs." width="1100" height="816" loading="lazy" decoding="async">
+          </div>
+          <div class="pack-body">
+            <div class="pack-head">
+              <div><p class="mono pack-kicker">Add-on pack · photos-cc0</p><h3>CC0 Photos</h3></div>
+              <span class="pack-badge mono">CC0 1.0</span>
+            </div>
+            <p>154 real photographs, 22 per category, from PxHere. Each tile was centre-cropped to a square and resized to 256×256 WebP: one clear subject, no identifiable people, no brand logos, no text-heavy images.</p>
+            <dl class="pack-facts mono">
+              <div><dt>Tiles</dt><dd>154 · 7 categories × 22</dd></div>
+              <div><dt>Format</dt><dd>256×256 WebP · ≈1.6 MiB (ZIP ≈3.2 MiB)</dd></div>
+              <div><dt>Licence</dt><dd>CC0 1.0 — no attribution required</dd></div>
+            </dl>
+            <div class="pack-links">
+              <a class="btn btn-primary" href="https://github.com/vaproh/verity/releases/latest"><svg class="icon" aria-hidden="true"><use href="#i-pack"/></svg>Download photos-cc0.zip</a>
+              <a class="link-arrow" href="https://github.com/vaproh/verity/tree/main/packs/photos-cc0">Source and credits <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+            </div>
+          </div>
+        </article>
+
+        <article class="pack">
+          <div class="pack-art pack-art-kenney">
+            <img src="assets/img/pack-kenney.webp" alt="Kenney CC0 Sprites preview sheet: seven columns of flat 2D object sprites such as a bear, firetruck, burger, sofa, gift, suburban house and tree, with four labelled rows of animals, vehicles, food, household items, objects, architecture and nature." width="1100" height="654" loading="lazy" decoding="async">
+          </div>
+          <div class="pack-body">
+            <div class="pack-head">
+              <div><p class="mono pack-kicker">Add-on pack · kenney-cc0</p><h3>Kenney CC0 Sprites</h3></div>
+              <span class="pack-badge mono">CC0 1.0</span>
+            </div>
+            <p>154 flat 2D object sprites built from 15 of Kenney’s CC0 packs. Animals come from Animal Pack Redux; the other subjects were rendered offline in Blender from Kenney’s kit models on transparent backgrounds and fitted to 256×256 PNGs.</p>
+            <dl class="pack-facts mono">
+              <div><dt>Tiles</dt><dd>154 · 7 categories × 22</dd></div>
+              <div><dt>Format</dt><dd>256×256 PNG RGBA · ≈4.6 MiB (ZIP ≈3.5 MiB)</dd></div>
+              <div><dt>Licence</dt><dd>CC0 1.0 — credit to Kenney appreciated</dd></div>
+            </dl>
+            <div class="pack-links">
+              <a class="btn btn-primary" href="https://github.com/vaproh/verity/releases/latest"><svg class="icon" aria-hidden="true"><use href="#i-pack"/></svg>Download kenney-cc0.zip</a>
+              <a class="link-arrow" href="https://github.com/vaproh/verity/tree/main/packs/kenney-cc0">Source and credits <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="install">
+        <div class="install-head">
+          <p class="mono install-label">Installing a pack</p>
+          <p class="mono install-builtin">Built in: 154 original illustrations · MIT · no upload needed</p>
+        </div>
+        <ol class="install-steps">
+          <li><span class="mono">1</span><div><strong>Get the archive</strong><p>Download <code>photos-cc0.zip</code> or <code>kenney-cc0.zip</code> from the latest GitHub release, or run <code>make packs</code> to build them into <code>packs/dist/</code>.</p></div></li>
+          <li><span class="mono">2</span><div><strong>Open Assets → Upload</strong><p>In the dashboard, pick the site that should own the pack. The site’s default quota of 500 assets must have room for 154 tiles.</p></div></li>
+          <li><span class="mono">3</span><div><strong>Choose the ZIP</strong><p>Verity reads <code>pack.json</code> (<code>verity-pack/1</code>) and imports every tile with its own category, label, licence and provenance in one request. Re-importing skips identical tiles.</p></div></li>
+        </ol>
+        <p class="install-foot">The pack manifest format and validation limits are in the <a href="docs/API/#pack-archives-packjson">API reference</a>.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== SECURITY ============================== -->
+  <section class="section band-ink" id="security" aria-labelledby="security-title">
+    <div class="wrap">
+      <div class="security-head">
+        <div>
+          <p class="overline overline-ink"><span class="ov-mark" aria-hidden="true"></span>Security</p>
+          <h2 id="security-title">Serious about tokens.<br><em>Strict about defaults.</em></h2>
+        </div>
+        <div>
+          <p class="lede lede-ink">A verification token is only worth something if it can be redeemed exactly once, and a self-hosted service is only private if nothing phones home. These are the guarantees the code is built and tested around; the full threat model lives in the docs.</p>
+          <a class="btn btn-ink-outline" href="docs/SECURITY/"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>Read the security model</a>
+        </div>
+      </div>
+
+      <div class="sec-grid">
+        <article class="sec-item">
+          <p class="mono sec-key">tokens</p>
+          <h3>Single-use, hashed, bound</h3>
+          <p><code>vfy_</code> + 256 random bits. Only the SHA-256 hash is stored; tokens are bound to site, session, action and hostname, live 120 s by default and are consumed with one conditional <code>UPDATE</code>. A replay test with 40 concurrent requests yields exactly one winner.</p>
+        </article>
+        <article class="sec-item">
+          <p class="mono sec-key">admin</p>
+          <h3>Small surface, locked down</h3>
+          <p>PBKDF2-SHA256 password hashes (600,000 iterations), HMAC-signed cookies, in-memory sessions, per-session CSRF tokens, same-origin checks on mutations, a strict CSP on the dashboard and login rate limiting.</p>
+        </article>
+        <article class="sec-item">
+          <p class="mono sec-key">origins</p>
+          <h3>Allowlists, not open doors</h3>
+          <p>Per-site origin allowlists and hostnames are checked when a challenge is created. The public API sets no cookies and never grants credentialed CORS.</p>
+        </article>
+        <article class="sec-item">
+          <p class="mono sec-key">uploads</p>
+          <h3>Nothing arrives trusted</h3>
+          <p>JPEG, PNG and WebP are validated by content sniffing and a full decode — no SVG, no executables. ZIP imports reject traversal, absolute paths, symlinks, encrypted entries, nested archives and decompression bombs. Fuzzed in CI.</p>
+        </article>
+        <article class="sec-item">
+          <p class="mono sec-key">proxies &amp; IPs</p>
+          <h3>Headers only from who you trust</h3>
+          <p><code>X-Forwarded-For</code> and <code>X-Forwarded-Proto</code> are honoured only from configured trusted proxies. IPs are stored as keyed HMAC hashes; IPv6 addresses are grouped by /64.</p>
+        </article>
+        <article class="sec-item">
+          <p class="mono sec-key">startup</p>
+          <h3>Refuses to run weak</h3>
+          <p>With <code>env: production</code>, Verity will not start with a short or placeholder admin password, a non-HTTPS <code>base_url</code>, credentials in URLs or out-of-range limits. Audit events are logged and pruned after 30 days by default.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== DEPLOY ============================== -->
+  <section class="section" id="deploy" aria-labelledby="deploy-title">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <p class="overline"><span class="ov-mark" aria-hidden="true"></span>Deploy</p>
+          <h2 id="deploy-title">One container, or one binary.<br><em>Your call.</em></h2>
+        </div>
+        <p class="lede">The container image is published to GHCR for linux/amd64 and linux/arm64. Release archives cover Linux and macOS (amd64 + arm64) and Windows (amd64), with checksums. State is a single <code>/data</code> volume: the SQLite database and uploaded assets.</p>
+      </div>
+
+      <div class="deploy-grid">
+        <div class="tabs deploy-tabs" data-tabs>
+          <div class="tablist" role="tablist" aria-label="Deployment options">
+            <button type="button" role="tab" id="tab-docker" aria-controls="panel-docker" aria-selected="true">Docker</button>
+            <button type="button" role="tab" id="tab-compose" aria-controls="panel-compose" aria-selected="false" tabindex="-1">Compose + Caddy</button>
+            <button type="button" role="tab" id="tab-systemd" aria-controls="panel-systemd" aria-selected="false" tabindex="-1">systemd</button>
+          </div>
+
+          <div class="tabpanel" role="tabpanel" id="panel-docker" aria-labelledby="tab-docker" tabindex="0">
+            <div class="code" data-code>
+              <div class="code-bar"><span class="code-title mono">docker · ghcr.io/vaproh/verity:latest</span><button type="button" class="copy-btn" data-copy><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy</span></button></div>
+<pre tabindex="0" role="region" aria-label="Docker run snippet"><code><span class="k">export</span> VERITY_ADMIN_PASSWORD=<span class="s">"$(openssl rand -base64 24)"</span>  <span class="c"># save this value</span>
+docker run -d --name verity --restart unless-stopped \
+  -p 8080:8080 \
+  -v verity-data:/data \
+  -e VERITY_ENV=production \
+  -e VERITY_BASE_URL=https://captcha.example.com \
+  -e VERITY_ADMIN_USERNAME=admin \
+  -e VERITY_ADMIN_PASSWORD \
+  ghcr.io/vaproh/verity:latest</code></pre>
+            </div>
+            <p class="tab-note">Production mode refuses to start unless the admin password is at least 10 characters and not an obvious placeholder, and <code>base_url</code> is <code>https://</code>. For local work set <code>VERITY_ENV=development</code>.</p>
+          </div>
+
+          <div class="tabpanel" role="tabpanel" id="panel-compose" aria-labelledby="tab-compose" tabindex="0" hidden>
+            <div class="code" data-code>
+              <div class="code-bar"><span class="code-title mono">compose + Caddy · automatic HTTPS on one VPS</span><button type="button" class="copy-btn" data-copy><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy</span></button></div>
+<pre tabindex="0" role="region" aria-label="Docker Compose with Caddy snippet"><code><span class="c"># .env: set VERITY_BASE_URL, VERITY_ADMIN_PASSWORD, CAPTCHA_DOMAIN
+# then, from the repository root:</span>
+docker compose --env-file .env -f deployments/docker-compose.caddy.yml up -d --build</code></pre>
+            </div>
+            <p class="tab-note">Point a DNS record at the host and fill <code>.env</code>. Verity is not published on the host at all: only Caddy listens on 80/443, and the Verity container runs read-only with all capabilities dropped. A plain <code>docker-compose.yml</code> is included for use behind your own proxy.</p>
+          </div>
+
+          <div class="tabpanel" role="tabpanel" id="panel-systemd" aria-labelledby="tab-systemd" tabindex="0" hidden>
+            <div class="code" data-code>
+              <div class="code-bar"><span class="code-title mono">deployments/verity.service · abridged</span><button type="button" class="copy-btn" data-copy><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy</span></button></div>
+<pre tabindex="0" role="region" aria-label="systemd unit snippet"><code>[Unit]
+Description=Verity CAPTCHA server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=verity
+Group=verity
+EnvironmentFile=/etc/verity/verity.env
+ExecStart=/usr/local/bin/verity serve --config /etc/verity/verity.yaml
+Restart=on-failure
+RestartSec=3
+<span class="c"># The full unit adds ProtectSystem=strict, PrivateTmp, NoNewPrivileges,
+# MemoryDenyWriteExecute, an empty capability set and ReadWritePaths=/var/lib/verity.</span>
+
+[Install]
+WantedBy=multi-user.target</code></pre>
+            </div>
+            <p class="tab-note">Comments at the top of the unit file list the exact user, directory and <code>install</code> commands. Standalone binaries need no container runtime at all.</p>
+          </div>
+        </div>
+
+        <aside class="deploy-facts" aria-label="Deployment facts">
+          <div class="fact">
+            <p class="mono fact-key">Container image</p>
+            <p><code>ghcr.io/vaproh/verity</code> — linux/amd64 and linux/arm64. Tags: <code>1.x.y</code>, <code>1.x</code>, <code>latest</code> and <code>sha-…</code>.</p>
+            <a class="link-arrow" href="https://github.com/vaproh/verity/pkgs/container/verity">GHCR package <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+          </div>
+          <div class="fact">
+            <p class="mono fact-key">Release archives</p>
+            <p>Linux and macOS (amd64 + arm64) and Windows (amd64) with <code>checksums.txt</code>. Each archive bundles the binary, <code>verity.yaml.example</code>, README and LICENSE.</p>
+            <a class="link-arrow" href="https://github.com/vaproh/verity/releases/latest">Latest release <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+          </div>
+          <div class="fact">
+            <p class="mono fact-key">Backups</p>
+            <p><code>verity backup /backups/verity-$(date +%F).db</code>, plus a copy of <code>/data/assets</code>. The image runs as uid 10001 and expects its volume at <code>/data</code>.</p>
+          </div>
+          <div class="fact fact-warn">
+            <p class="mono fact-key">One replica only</p>
+            <p>SQLite and uploads live on local disk and are not replicated. Network filesystems are not supported; scale vertically. That constraint is deliberate for small self-hosted deployments.</p>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== FINAL CTA ============================== -->
+  <section class="start" id="start" aria-labelledby="start-title">
+    <div class="wrap start-grid">
+      <div>
+        <p class="overline"><span class="ov-mark" aria-hidden="true"></span>Get started</p>
+        <h2 id="start-title">Put a calmer CAPTCHA in front of <em>your forms.</em></h2>
+        <p class="lede">Read the docs, pull the image, and create a site key in a few minutes. MIT licensed, self-hosted, and nothing phones home.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary btn-lg" href="docs/">Read the docs <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+          <a class="btn btn-secondary btn-lg" href="https://github.com/vaproh/verity"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>View on GitHub</a>
+        </div>
+      </div>
+      <div class="start-card">
+        <p class="mono start-card-label">The shortest path</p>
+        <ol class="start-steps">
+          <li><span class="mono">1</span><p><code>docker run … ghcr.io/vaproh/verity:latest</code> — full command in <a href="#deploy">Deploy</a>.</p></li>
+          <li><span class="mono">2</span><p>Open <code>/admin/</code>, create a site, copy the public key and the secret key (shown once).</p></li>
+          <li><span class="mono">3</span><p>Paste the embed snippet and redeem tokens with <code>POST /api/v1/siteverify</code> or an SDK.</p></li>
+        </ol>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer" aria-labelledby="footer-title">
+  <div class="wrap">
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <a class="brand" href="#top">
+          <img src="assets/img/logo.svg" alt="" width="32" height="32">
+          <span class="brand-word">Verity</span>
+          <span class="sr-only">— back to top</span>
+        </a>
+        <h2 id="footer-title" class="sr-only">About Verity</h2>
+        <p>Lightweight, self-hostable, adaptive CAPTCHA platform. One small Go binary, five challenge types, an explainable risk engine and zero external services.</p>
+        <p class="mono footer-license">MIT © 2026 Utkarsh (vaproh)</p>
+      </div>
+      <nav class="footer-col" aria-label="Product">
+        <h3 class="mono">Product</h3>
+        <ul>
+          <li><a href="#features">Features</a></li>
+          <li><a href="#decision">The decision bench</a></li>
+          <li><a href="#providers">Challenge providers</a></li>
+          <li><a href="#console">Inside the console</a></li>
+          <li><a href="#packs">Image packs</a></li>
+          <li><a href="#security">Security</a></li>
+        </ul>
+      </nav>
+      <nav class="footer-col" aria-label="Documentation">
+        <h3 class="mono">Documentation</h3>
+        <ul>
+          <li><a href="docs/">Docs home</a></li>
+          <li><a href="docs/API/">API reference</a></li>
+          <li><a href="docs/ARCHITECTURE/">Architecture</a></li>
+          <li><a href="docs/INTEGRATIONS/">Integrations</a></li>
+          <li><a href="docs/SECURITY/">Security</a></li>
+          <li><a href="docs/PERFORMANCE/">Performance</a></li>
+        </ul>
+      </nav>
+      <nav class="footer-col" aria-label="Project">
+        <h3 class="mono">Project</h3>
+        <ul>
+          <li><a href="https://github.com/vaproh/verity">GitHub repository</a></li>
+          <li><a href="https://github.com/vaproh/verity/releases/latest">Releases</a></li>
+          <li><a href="https://github.com/vaproh/verity/blob/main/CONTRIBUTING.md">Contributing</a></li>
+          <li><a href="https://github.com/vaproh/verity/tree/main/packs">Add-on packs</a></li>
+          <li><a href="https://github.com/vaproh/verity/security/advisories/new">Report a vulnerability</a></li>
+          <li><a href="https://github.com/vaproh/verity/blob/main/LICENSE">MIT licence</a></li>
+        </ul>
+      </nav>
+    </div>
+    <div class="footer-bottom">
+      <p>Built as a static page with no trackers, no CDNs and no external fonts. <a href="https://github.com/vaproh/verity/tree/main/website">Source</a>.</p>
+      <p class="mono">Type: Libertinus Serif · Inter · JetBrains Mono — SIL OFL 1.1</p>
+    </div>
+  </div>
+</footer>
+
+<!-- Widget mock templates for the decision bench -->
+<template id="tpl-widget-passive">
+  <div class="w">
+    <div class="w-head">
+      <div class="w-brand"><img src="assets/img/logo.svg" alt="" width="26" height="26"><span class="w-word">Verity</span></div>
+      <p class="w-title">Verified</p>
+    </div>
+    <div class="w-body">
+      <div class="w-success">
+        <svg class="w-check" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="23"/><path d="M15.5 27.2l7.2 7.2L37 19.6"/></svg>
+        <p class="w-success-txt">Verification complete</p>
+      </div>
+    </div>
+    <div class="w-foot"><span>Protected by Verity</span></div>
+  </div>
+</template>
+
+<template id="tpl-widget-monitor">
+  <div class="w">
+    <div class="w-head">
+      <div class="w-brand"><img src="assets/img/logo.svg" alt="" width="26" height="26"><span class="w-word">Verity</span></div>
+      <p class="w-title">Checking your browser</p>
+    </div>
+    <div class="w-body">
+      <div class="w-pow">
+        <div class="w-center"><span class="w-spin" aria-hidden="true"></span><span>Verifying your browser…</span></div>
+        <div class="w-bar" aria-hidden="true"><i></i></div>
+      </div>
+    </div>
+    <div class="w-foot"><span>Protected by Verity</span></div>
+  </div>
+</template>
+
+<template id="tpl-widget-challenge">
+  <div class="w">
+    <div class="w-head">
+      <div class="w-brand"><img src="assets/img/logo.svg" alt="" width="26" height="26"><span class="w-word">Verity</span></div>
+      <p class="w-title">Solve the challenge</p>
+    </div>
+    <div class="w-body">
+      <div class="w-challenge">
+        <p class="w-prompt">What is 15 − 7?</p>
+        <div class="w-input">Your answer</div>
+        <div class="w-btn w-primary">Verify</div>
+        <div class="w-row">
+          <span class="w-btn w-secondary"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Refresh</span>
+          <span class="w-btn w-secondary"><svg class="icon" aria-hidden="true"><use href="#i-audio"/></svg>Audio</span>
+        </div>
+      </div>
+    </div>
+    <div class="w-foot"><span>Protected by Verity</span><span class="w-timer">2:00</span></div>
+  </div>
+</template>
+
+<template id="tpl-widget-strong">
+  <div class="w">
+    <div class="w-head">
+      <div class="w-brand"><img src="assets/img/logo.svg" alt="" width="26" height="26"><span class="w-word">Verity</span></div>
+      <p class="w-title">Solve the challenge</p>
+    </div>
+    <div class="w-body">
+      <div class="w-challenge">
+        <p class="w-prompt">Select the two images that are the same</p>
+        <div class="w-grid" style="--w-cols:3">
+          <span class="w-tile is-on"><img src="assets/img/tiles/animals-fox.png" alt="" width="256" height="256"><span class="w-tick"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span></span>
+          <span class="w-tile"><img src="assets/img/tiles/vehicles-car.png" alt="" width="256" height="256"></span>
+          <span class="w-tile"><img src="assets/img/tiles/food-pizza.png" alt="" width="256" height="256"></span>
+          <span class="w-tile"><img src="assets/img/tiles/vehicles-rocket.png" alt="" width="256" height="256"></span>
+          <span class="w-tile"><img src="assets/img/tiles/animals-owl.png" alt="" width="256" height="256"></span>
+          <span class="w-tile is-on"><img src="assets/img/tiles/animals-fox.png" alt="" width="256" height="256"><span class="w-tick"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span></span>
+        </div>
+        <div class="w-btn w-primary">Verify</div>
+        <div class="w-row">
+          <span class="w-btn w-secondary"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Refresh</span>
+          <span class="w-btn w-secondary"><svg class="icon" aria-hidden="true"><use href="#i-audio"/></svg>Audio</span>
+        </div>
+      </div>
+    </div>
+    <div class="w-foot"><span>Protected by Verity</span><span class="w-timer">1:58</span></div>
+  </div>
+</template>
+
+<template id="tpl-widget-block">
+  <div class="w">
+    <div class="w-head">
+      <div class="w-brand"><img src="assets/img/logo.svg" alt="" width="26" height="26"><span class="w-word">Verity</span></div>
+      <p class="w-title">Something went wrong</p>
+    </div>
+    <div class="w-body">
+      <div class="w-state">
+        <p class="w-msg">Verification temporarily unavailable</p>
+        <div class="w-btn w-primary is-disabled">Retry in 60s</div>
+      </div>
+    </div>
+    <div class="w-foot"><span>Protected by Verity</span></div>
+  </div>
+</template>
+
+<dialog class="lightbox" id="lightbox" aria-labelledby="lightbox-caption">
+  <div class="lightbox-inner">
+    <button type="button" class="icon-btn lightbox-close" id="lightbox-close" aria-label="Close enlarged screenshot"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    <img id="lightbox-img" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" alt="" width="1200" height="1300">
+    <p id="lightbox-caption" class="lightbox-caption"></p>
+  </div>
+</dialog>
+
+<script src="assets/js/site.js" defer></script>
+</body>
+</html>

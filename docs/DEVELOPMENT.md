@@ -69,20 +69,20 @@ Frontend bundles (`web/widget/dist`, `web/dashboard/dist`) and built-in asset pa
 - `make bench` — Go benchmarks of the HTTP hot path (see `docs/PERFORMANCE.md`); `make load` runs `scripts/loadtest` against a server.
 - `npm run typecheck` — strict TypeScript for widget, dashboard and e2e suites.
 
-## Documentation site
+## Website and documentation site
 
-The Markdown files in `docs/` are also published as a MkDocs Material site at <https://vaproh.github.io/verity/>. `.github/workflows/pages.yml` builds it with `--strict` and deploys to GitHub Pages on pushes to `main` that touch `docs/`, `mkdocs.yml` or this page (GitHub Pages must be set to use "GitHub Actions" as its source).
+GitHub Pages serves the static showcase website in `website/` at <https://vaproh.github.io/verity/> and the MkDocs Material documentation built from `docs/` at <https://vaproh.github.io/verity/docs/>. `.github/workflows/pages.yml` builds the docs with `--strict` into `site/docs/`, copies `website/` into `site/` and deploys the assembled `site/` directory on pushes to `main` that touch `docs/`, `website/`, `mkdocs.yml` or this page (GitHub Pages must be set to use "GitHub Actions" as its source).
 
-Preview locally in an isolated virtualenv:
+Preview the docs locally in an isolated virtualenv (they are served under `/verity/docs/`):
 
 ```bash
 python3 -m venv /tmp/mkdocs-venv
 /tmp/mkdocs-venv/bin/pip install -r .github/requirements-docs.txt
-/tmp/mkdocs-venv/bin/mkdocs serve          # http://127.0.0.1:8000/verity/
-/tmp/mkdocs-venv/bin/mkdocs build --strict -d site
+/tmp/mkdocs-venv/bin/mkdocs serve          # http://127.0.0.1:8000/verity/docs/
+/tmp/mkdocs-venv/bin/mkdocs build --strict -d site/docs
 ```
 
-If `mkdocs` is installed on your `PATH`, `make docs-serve` and `make docs` wrap the same commands. `docs/index.md` is the landing page. Use sibling links (`[API](API.md)`) and `assets/...` image paths so links work on GitHub and the docs site; link files outside `docs/` with full GitHub URLs.
+If `mkdocs` is installed on your `PATH`, `make docs-serve` and `make docs` wrap the same commands. `docs/index.md` is the documentation landing page. Use sibling links (`[API](API.md)`) and `assets/...` image paths so links work on GitHub and the docs site; link files outside `docs/` with full GitHub URLs. The showcase website is plain HTML, CSS and vanilla JS with no build step; see `website/README.md` to preview the assembled site.
 
 ## Database migrations
 

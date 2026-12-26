@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "docs/**"
+      - "website/**"
       - "mkdocs.yml"
       - ".github/requirements-docs.txt"
       - ".github/workflows/pages.yml"
@@ -23,7 +24,7 @@ concurrency:
 
 jobs:
   build:
-    name: docs · mkdocs strict build
+    name: site · website + mkdocs strict build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -38,8 +39,11 @@ jobs:
       - name: Install MkDocs Material
         run: pip install -r .github/requirements-docs.txt
 
-      - name: Build site
-        run: mkdocs build --strict -d site
+      - name: Build docs into site/docs
+        run: mkdocs build --strict -d site/docs
+
+      - name: Add showcase website at the site root
+        run: cp -R website/. site/
 
       - uses: actions/configure-pages@v6
 

@@ -115,8 +115,9 @@ Active by default in production (`env: production`) on all sites:
   fingerprints and `under_attack` sites. Client identities (`vcid_…`) are
   server-signed opaque tokens; creating a new one consumes IP, /24-/64-prefix
   and site budgets.
-- **Action policy** floors assurance (`pow` default, so passive approval is
-  off unless an owner explicitly relaxes it), shortens token TTLs, optionally
+- **Action policy** floors assurance (`strong` default, so every token needs a
+  visual strong challenge and passive approval is off unless an owner relaxes
+  it), shortens token TTLs, optionally
   binds a token to the client IP (`exact` or subnet /24-ish /64), and enforces
   per-action mint quotas (minute, hour, day) plus prefix budgets in SQLite.
 - **Datacenter/hosting reputation** from embedded offline CIDR feeds

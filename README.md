@@ -346,7 +346,7 @@ farms. In `production` mode every site gets:
   signed client identities pay a single-use ticket PoW and then a strong
   interactive challenge, while returning clients follow the site's action
   policy. Direct API scripts can no longer mint tokens with a cheap PoW alone.
-- **Action policies**: minimum assurance (PoW by default), short token TTLs,
+- **Action policies**: minimum assurance (`strong` by default), short token TTLs,
   optional remote-IP binding, and persistent per-action mint quotas
   (minute/hour/day) enforced in SQLite.
 - **Datacenter/hosting reputation** from embedded offline CIDR feeds

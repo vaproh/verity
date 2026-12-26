@@ -14,6 +14,7 @@ One small Go binary. Five challenge types. An explainable risk engine. Zero exte
   <img src="https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white" alt="Go 1.26+">
   <img src="https://img.shields.io/badge/widget-20%20KB%20gzip-15803d" alt="Widget 20 KB gzipped">
   <img src="https://img.shields.io/badge/runtime%20deps-0-15803d" alt="No runtime dependencies">
+  <a href="https://vaproh.github.io/verity/"><img src="https://img.shields.io/badge/docs-vaproh.github.io%2Fverity-4f46e5" alt="Documentation"></a>
 </p>
 
 <p align="center">
@@ -452,6 +453,8 @@ What makes it fast: a single process, no ORM, no Redis, embedded assets, an in-m
 
 ## Documentation
 
+Documentation site: **https://vaproh.github.io/verity/**
+
 | Document | Contents |
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, request flow, lifecycle, storage, design decisions, limitations |
@@ -459,7 +462,8 @@ What makes it fast: a single process, no ORM, no Redis, embedded assets, an in-m
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | HTML, React, Vue, Svelte, Go middleware, REST examples for Node/Python, troubleshooting |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model, cryptography, privacy, hardening checklist |
 | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Raw benchmark output, load-test methodology, pprof notes |
-| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Toolchain, layout, testing, migrations, regenerating assets/audio |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Toolchain, layout, testing, migrations, regenerating assets/audio, docs site preview |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Ways to contribute, coding standards, tests, asset licensing, PR and release process |
 | [web/widget/README.md](web/widget/README.md) · [web/dashboard/README.md](web/dashboard/README.md) | Frontend-specific references |
 
 ## Development

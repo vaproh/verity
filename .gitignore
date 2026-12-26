@@ -1,6 +1,7 @@
 # Build output
 /bin/
 /verity
+/site/
 *.exe
 *.test
 *.out

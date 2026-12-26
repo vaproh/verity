@@ -69,6 +69,21 @@ Frontend bundles (`web/widget/dist`, `web/dashboard/dist`) and built-in asset pa
 - `make bench` — Go benchmarks of the HTTP hot path (see `docs/PERFORMANCE.md`); `make load` runs `scripts/loadtest` against a server.
 - `npm run typecheck` — strict TypeScript for widget, dashboard and e2e suites.
 
+## Documentation site
+
+The Markdown files in `docs/` are also published as a MkDocs Material site at <https://vaproh.github.io/verity/>. `.github/workflows/pages.yml` builds it with `--strict` and deploys to GitHub Pages on pushes to `main` that touch `docs/`, `mkdocs.yml` or this page (GitHub Pages must be set to use "GitHub Actions" as its source).
+
+Preview locally in an isolated virtualenv:
+
+```bash
+python3 -m venv /tmp/mkdocs-venv
+/tmp/mkdocs-venv/bin/pip install -r .github/requirements-docs.txt
+/tmp/mkdocs-venv/bin/mkdocs serve          # http://127.0.0.1:8000/verity/
+/tmp/mkdocs-venv/bin/mkdocs build --strict -d site
+```
+
+If `mkdocs` is installed on your `PATH`, `make docs-serve` and `make docs` wrap the same commands. `docs/index.md` is the landing page. Use sibling links (`[API](API.md)`) and `assets/...` image paths so links work on GitHub and the docs site; link files outside `docs/` with full GitHub URLs.
+
 ## Database migrations
 
 Add `internal/storage/migrations/000N_name.sql`. Migrations are embedded and applied once at startup in a transaction; `schema_migrations` tracks the current version. Never edit an applied migration.

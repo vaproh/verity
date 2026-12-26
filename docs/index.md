@@ -1,0 +1,170 @@
+# Verity
+
+**Lightweight, self-hostable, adaptive CAPTCHA platform.**
+
+One small Go binary. Five challenge types. An explainable risk engine. Zero external services.
+
+[Quick start](#quick-start){ .md-button .md-button--primary }
+[GitHub](https://github.com/vaproh/verity#readme){ .md-button }
+
+![Verity dashboard overview](assets/dashboard-overview.png)
+
+Verity is a complete CAPTCHA-as-a-service you run yourself: an embeddable
+Shadow DOM widget, a REST verification API, an adaptive risk engine, a Go SDK
+with `net/http` middleware, an admin dashboard, curated image packs and an asset
+manager — all in a single binary with SQLite on disk.
+
+No Redis. No Postgres. No third-party verification APIs. No telemetry phoning
+home. No Node.js in production.
+
+## Why Verity
+
+- **One binary, ~16 MB.** Server, widget, dashboard, migrations, fonts, 154
+  built-in illustrations, audio samples and tests are compiled in. SQLite
+  (pure Go) is the only datastore.
+- **Adaptive, not annoying.** A deterministic risk score chooses between
+  passive approval, a silent proof-of-work, an interactive challenge, a
+  stronger challenge, or a block. Real browsers usually see nothing at all;
+  `curl` and headless browsers get challenged.
+- **Explainable by design.** Every decision lists its signals — name, category,
+  value, confidence, availability, disposition, points and a plain-English
+  explanation. No opaque "risk: 0.73".
+- **Five challenge providers.** Proof of work (Web Worker), arithmetic, image
+  selection (3 modes), text recognition and an accessibility audio challenge.
+  All answers stay server-side.
+- **Accessible widget.** 20 KB gzipped, Shadow DOM isolated, light/dark/auto
+  themes, size variants, CSS custom properties, six languages, keyboard-first,
+  reduced-motion aware and audio-capable. Passes axe with zero violations.
+- **Privacy-first.** No canvas/audio/font fingerprinting, no cross-site device
+  IDs, no cookies on the public API. IPs and user agents are stored only as
+  keyed hashes. No external requests at runtime.
+- **Serious about tokens.** 256-bit opaque tokens stored only as SHA-256
+  hashes, bound to site, action, session and hostname, single-use and consumed
+  atomically. A replay test with 40 concurrent requests yields one winner.
+- **Self-hosting is the happy path.** Docker image, Compose examples, systemd
+  unit, standalone binaries, YAML + environment config and production safety
+  checks that refuse weak defaults.
+
+## Feature overview
+
+| Area | What you get |
+|---|---|
+| Challenge providers | Proof of work, arithmetic, image selection (`select_category`, `odd_one_out`, `pairs`), text recognition and an audio alternative. Answers never appear in public payloads. |
+| Risk engine | Server-observed collectors (user agent, headers, session, behavior, optional static network feeds) plus an unverified browser report; per-signal weights and thresholds; full decision breakdown in the dashboard. |
+| Widget | Shadow DOM isolated, 20 KB gzipped, themes and sizes, CSS custom properties, logo/background/branding, six locales, keyboard access and reduced motion. |
+| Admin dashboard | Overview, sites, API keys and rotation, challenge configuration, appearance editor with live preview, browser intelligence, asset manager, analytics, security posture and audit log. |
+| Images and assets | 154 original MIT illustrations in seven categories, per-site uploads (JPEG/PNG/WebP) and validated ZIP pack imports with `pack.json` manifests. |
+| Integrations | Plain HTML, React, Vue 3 and Svelte wrappers, Go SDK with middleware, and REST `siteverify` for any language. |
+| Security | PBKDF2-SHA256 admin passwords, HMAC-signed cookies, per-session CSRF tokens, strict CSP on the dashboard, rate limits, trusted-proxy handling and content-validated uploads. |
+| Operations | Docker/Compose/Caddy, systemd, cross-platform binaries, SQLite WAL with embedded migrations, backup command and responsive default limits. |
+
+![Verity widget states: passive success, arithmetic challenge, image challenge](assets/widget-states.png)
+
+![Browser intelligence page with explainable risk signals](assets/dashboard-intelligence.png)
+
+## Quick start
+
+### Docker (recommended)
+
+```bash
+export VERITY_ADMIN_PASSWORD="$(openssl rand -base64 24)"   # save this value somewhere safe
+docker run -d --name verity --restart unless-stopped \
+  -p 8080:8080 \
+  -v verity-data:/data \
+  -e VERITY_ENV=production \
+  -e VERITY_BASE_URL=https://captcha.example.com \
+  -e VERITY_ADMIN_USERNAME=admin \
+  -e VERITY_ADMIN_PASSWORD \
+  ghcr.io/vaproh/verity:latest
+```
+
+Or with Compose (set the values in `.env`, see `.env.example` in the repository):
+
+```bash
+cp .env.example .env   # set VERITY_BASE_URL; generate VERITY_ADMIN_PASSWORD with: openssl rand -base64 24
+docker compose up -d --build
+```
+
+!!! warning "Production safety"
+    With `env: production` (the default) Verity refuses to start unless the
+    admin password is at least 10 characters and not an obvious placeholder,
+    and `base_url` is `https://`. For local work use `VERITY_ENV=development`.
+
+### Local development
+
+```bash
+make setup && make build && make run
+# open http://localhost:8080/admin/ — sign in with admin / dev-password
+```
+
+1. Open `/admin/`, create a site in **Sites** and copy the public key (`pub_…`)
+   and secret key (`vsk_…`, shown once).
+2. Paste the embed snippet from **API keys** into your page.
+3. Verify the token on your backend with `POST /api/v1/siteverify` (or the Go SDK).
+
+For a non-Docker host use the systemd unit in the repository; standalone
+release archives exist for Linux and macOS (amd64 + arm64) and Windows (amd64).
+
+## Embed the widget
+
+```html
+<script src="https://captcha.example.com/widget.js" defer></script>
+
+<form>
+  <input name="email" type="email" required>
+  <input type="hidden" name="verity_token" id="verity-token">
+  <div id="captcha"></div>
+  <button type="submit">Create account</button>
+</form>
+
+<script>
+  window.addEventListener("DOMContentLoaded", () => {
+    Verity.render("#captcha", {
+      sitekey: "pub_your_public_key",
+      action: "signup",
+      theme: "auto",
+      size: "normal",
+      callback(token) {
+        document.querySelector("#verity-token").value = token;
+      },
+    });
+  });
+</script>
+```
+
+A token is only proof after your server redeems it:
+
+```bash
+curl -s https://captcha.example.com/api/v1/siteverify \
+  -H 'Content-Type: application/json' \
+  -d '{"secret":"vsk_your_secret_key","response":"vfy_token_from_your_form","remoteip":"203.0.113.10"}'
+```
+
+Check `success === true`, then check `action` and `hostname` yourself. Tokens
+are single-use and live 120 seconds by default.
+
+## Explore the documentation
+
+| Page | Contents |
+|---|---|
+| [API](API.md) | Complete HTTP API: public and admin endpoints, payloads, error codes, widget JavaScript API, Go SDK |
+| [Architecture](ARCHITECTURE.md) | Components, request flow, challenge lifecycle, storage, design decisions and limitations |
+| [Security](SECURITY.md) | Threat model, cryptography, privacy, production safety and deployment checklist |
+| [Integrations](INTEGRATIONS.md) | Plain HTML, React, Vue, Svelte, Go middleware, REST examples for Node/Python, CSP and troubleshooting |
+| [Performance](PERFORMANCE.md) | Benchmark output, load-test methodology, bundle sizes and pprof notes |
+| [Development](DEVELOPMENT.md) | Toolchain, project layout, tests, migrations, regenerating assets/audio, docs site preview |
+| [Contributing](CONTRIBUTING.md) | Ways to contribute, coding standards, tests, licensing and asset pack policy, release and review process |
+
+The full project overview, configuration reference, deployment guides and
+examples live in the [README on GitHub](https://github.com/vaproh/verity#readme).
+Releases and binaries are on the
+[releases page](https://github.com/vaproh/verity/releases); container images
+are published to [GHCR](https://github.com/vaproh/verity/pkgs/container/verity).
+
+## License & credits
+
+MIT © 2026 Utkarsh (vaproh). Built-in illustrations are original MIT works
+generated by [`scripts/gen-assets.mjs`](https://github.com/vaproh/verity/blob/main/scripts/gen-assets.mjs).
+Audio digit samples are generated at build time with eSpeak NG. The dashboard
+bundles Inter and JetBrains Mono (SIL Open Font License 1.1); text challenges
+use Go fonts (BSD).

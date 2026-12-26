@@ -45,6 +45,58 @@ var (
 	ErrInvalidCategory   = errors.New("assets: invalid category")
 )
 
+const (
+	defaultUploadLicense    = "Operator-uploaded content"
+	defaultUploadProvenance = "Uploaded via admin dashboard"
+
+	// packManifestName / packManifestFormat define the optional add-on pack
+	// manifest that can sit at the root of a ZIP collection. A pack is a
+	// curated, multi-category set of tiles distributed as one archive.
+	packManifestName     = "pack.json"
+	packManifestFormat   = "verity-pack/1"
+	maxPackManifestBytes = 512 << 10
+	maxPackManifestItems = 1000
+)
+
+// PackManifest is the optional `pack.json` at the root of a pack ZIP archive.
+// It assigns each listed image its own category, label, license and source so
+// a single archive can install a multi-category pack.
+type PackManifest struct {
+	Format      string              `json:"format"`
+	Pack        string              `json:"pack"`
+	Title       string              `json:"title"`
+	Description string              `json:"description"`
+	License     string              `json:"license"`
+	Attribution string              `json:"attribution"`
+	Assets      []PackManifestAsset `json:"assets"`
+}
+
+// PackManifestAsset describes one image of a pack archive. File is relative
+// to the archive root (or to the single top-level folder containing pack.json).
+type PackManifestAsset struct {
+	File     string `json:"file"`
+	Label    string `json:"label"`
+	Category string `json:"category"`
+	License  string `json:"license"`
+	Source   string `json:"source"`
+}
+
+// parsedManifest is a validated PackManifest plus lookup structures.
+type parsedManifest struct {
+	prefix      string // "" or "folder/" stripped from archive entry names
+	pack        string // sanitized pack slug, "" when the manifest omits it
+	license     string
+	attribution string
+	assets      map[string]packAssetMeta
+}
+
+type packAssetMeta struct {
+	label    string
+	category string
+	license  string
+	source   string
+}
+
 // ImportError describes one entry that was skipped during a ZIP import.
 type ImportError struct {
 	File    string `json:"file"`
@@ -322,6 +374,26 @@ func (s *Service) validateImage(data []byte) (*imageInfo, error) {
 
 // ImportImage validates and stores a single uploaded image for a site.
 func (s *Service) ImportImage(ctx context.Context, siteID, category, pack, label, filename string, data []byte) (*domain.Asset, error) {
+	return s.importImage(ctx, siteID, category, pack, label, filename, defaultUploadLicense, defaultUploadProvenance, data)
+}
+
+// importImage is ImportImage with explicit license and provenance, used by
+// pack manifest imports.
+func (s *Service) importImage(ctx context.Context, siteID, category, pack, label, filename, license, provenance string, data []byte) (*domain.Asset, error) {
+	if license == "" {
+		license = defaultUploadLicense
+	}
+	if provenance == "" {
+		provenance = defaultUploadProvenance
+	}
+	license = cleanMeta(license, 120)
+	provenance = cleanMeta(provenance, 300)
+	if license == "" {
+		license = defaultUploadLicense
+	}
+	if provenance == "" {
+		provenance = defaultUploadProvenance
+	}
 	if siteID == "" {
 		return nil, errors.New("assets: site_id is required")
 	}
@@ -375,8 +447,8 @@ func (s *Service) ImportImage(ctx context.Context, siteID, category, pack, label
 	asset := &domain.Asset{
 		ID: id, SiteID: &siteID, Pack: pack, Category: category, Label: label,
 		MIME: info.mime, Width: info.width, Height: info.height, SizeBytes: int64(len(data)),
-		SHA256: info.sha256, StorageKey: relKey, License: "Operator-uploaded content",
-		Provenance: "Uploaded via admin dashboard", CreatedAt: now,
+		SHA256: info.sha256, StorageKey: relKey, License: license,
+		Provenance: provenance, CreatedAt: now,
 	}
 	if err := s.store.CreateAsset(ctx, asset); err != nil {
 		_ = os.Remove(absPath)
@@ -421,13 +493,23 @@ func (s *Service) ImportZip(ctx context.Context, siteID, category, pack string, 
 	if !ValidCategory(category) {
 		return nil, ErrInvalidCategory
 	}
-	pack = sanitizePack(pack)
+	if len(data) == 0 {
+		return nil, ErrInvalidArchive
+	}
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, ErrInvalidArchive
 	}
 	if len(zr.File) > s.cfg.MaxZipEntries {
 		return nil, fmt.Errorf("%w: archive has %d entries (limit %d)", ErrInvalidArchive, len(zr.File), s.cfg.MaxZipEntries)
+	}
+	manifest, merr := readPackManifest(zr)
+	if merr != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidArchive, merr)
+	}
+	pack = sanitizePack(pack)
+	if manifest != nil && manifest.pack != "" {
+		pack = manifest.pack
 	}
 	res := &ImportResult{Imported: []domain.Asset{}, Errors: []ImportError{}}
 	used, err := s.store.CountSiteAssets(ctx, siteID)
@@ -449,6 +531,21 @@ func (s *Service) ImportZip(ctx context.Context, siteID, category, pack string, 
 		if strings.HasPrefix(clean, "__MACOSX/") || path.Base(clean) == ".DS_Store" {
 			res.Skipped++
 			continue
+		}
+		// rel is the entry path relative to the pack root when a manifest names
+		// a single top-level folder around the pack.
+		rel := clean
+		if manifest != nil {
+			if manifest.prefix != "" {
+				if !strings.HasPrefix(clean, manifest.prefix) {
+					res.Skipped++
+					continue
+				}
+				rel = strings.TrimPrefix(clean, manifest.prefix)
+			}
+			if isPackMetadata(rel) {
+				continue // pack.json, CREDITS.md, LICENSE, README.md: metadata, not assets
+			}
 		}
 		bad := func(msg string) {
 			res.Skipped++
@@ -544,13 +641,35 @@ func (s *Service) ImportZip(ctx context.Context, siteID, category, pack string, 
 			continue
 		}
 		base := path.Base(clean)
-		label := sanitizeLabel(strings.TrimSuffix(base, path.Ext(base)), 60)
+		assetCategory, label, license, provenance := category, "", "", ""
+		if manifest != nil {
+			license = manifest.license
+			provenance = defaultUploadProvenance
+			if manifest.pack != "" {
+				provenance = "Verity pack " + manifest.pack
+			}
+			if ma, ok := manifest.assets[rel]; ok {
+				if ma.category != "" {
+					assetCategory = ma.category
+				}
+				label = ma.label
+				if ma.license != "" {
+					license = ma.license
+				}
+				if ma.source != "" {
+					provenance = ma.source
+				}
+			}
+		}
+		if label == "" {
+			label = sanitizeLabel(strings.TrimSuffix(base, path.Ext(base)), 60)
+		}
 		if label == "" {
 			label = "Imported image"
 		}
-		// ImportImage re-validates the bytes and writes the file only after all
+		// importImage re-validates the bytes and writes the file only after all
 		// checks pass. Duplicate assets on the site are skipped.
-		asset, ierr := s.ImportImage(ctx, siteID, category, pack, label, base, content)
+		asset, ierr := s.importImage(ctx, siteID, assetCategory, pack, label, base, license, provenance, content)
 		if ierr != nil {
 			switch {
 			case errors.Is(ierr, ErrDuplicate):
@@ -569,6 +688,150 @@ func (s *Service) ImportZip(ctx context.Context, siteID, category, pack string, 
 		res.Imported = append(res.Imported, *asset)
 	}
 	return res, nil
+}
+
+// isPackMetadata reports whether a pack-root entry is human or machine
+// metadata rather than an image. Only exact known names are ignored so that
+// unexpected files are still reported as skipped.
+func isPackMetadata(rel string) bool {
+	switch strings.ToLower(rel) {
+	case packManifestName, "credits.md", "attribution.md", "readme.md", "license", "license.md", "license.txt":
+		return true
+	}
+	return false
+}
+
+// cleanMeta trims control characters and whitespace from a free-text metadata
+// value and bounds its length in runes.
+func cleanMeta(s string, max int) string {
+	s = strings.TrimSpace(s)
+	var b strings.Builder
+	for _, r := range s {
+		if r == '\n' || r == '\r' || r == '\t' {
+			b.WriteRune(' ')
+			continue
+		}
+		if unicode.IsControl(r) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	out := strings.Join(strings.Fields(b.String()), " ")
+	if rs := []rune(out); len(rs) > max {
+		out = string(rs[:max])
+	}
+	return out
+}
+
+// normalizeZipRelPath cleans an archive-relative path and rejects absolute,
+// traversing and drive-qualified names. It is used for manifest references.
+func normalizeZipRelPath(p string) (string, bool) {
+	p = strings.ReplaceAll(strings.TrimSpace(p), "\\", "/")
+	if p == "" || strings.HasPrefix(p, "/") || strings.Contains(p, "../") || strings.Contains(p, "/..") || p == ".." {
+		return "", false
+	}
+	if len(p) > 1 && p[1] == ':' {
+		return "", false
+	}
+	clean := path.Clean(p)
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || strings.HasPrefix(clean, "/") {
+		return "", false
+	}
+	return clean, true
+}
+
+// readPackManifest looks for pack.json at the archive root or inside a single
+// top-level folder. It returns nil when the archive has no manifest.
+func readPackManifest(zr *zip.Reader) (*parsedManifest, error) {
+	var candidate *zip.File
+	prefix := ""
+	for _, f := range zr.File {
+		if f.FileInfo().IsDir() {
+			continue
+		}
+		norm := strings.ReplaceAll(f.Name, "\\", "/")
+		clean := path.Clean(norm)
+		if strings.HasPrefix(clean, "__MACOSX/") {
+			continue
+		}
+		if clean == packManifestName {
+			if candidate != nil {
+				return nil, errors.New("multiple pack.json manifests in archive")
+			}
+			candidate, prefix = f, ""
+		} else if strings.HasSuffix(clean, "/"+packManifestName) && !strings.Contains(strings.TrimSuffix(clean, "/"+packManifestName), "/") {
+			if candidate != nil {
+				return nil, errors.New("multiple pack.json manifests in archive")
+			}
+			candidate, prefix = f, strings.TrimSuffix(clean, packManifestName)
+		}
+	}
+	if candidate == nil {
+		return nil, nil
+	}
+	if candidate.UncompressedSize64 > maxPackManifestBytes {
+		return nil, errors.New("pack.json is too large")
+	}
+	rc, err := candidate.Open()
+	if err != nil {
+		return nil, errors.New("pack.json could not be read")
+	}
+	raw, rerr := io.ReadAll(io.LimitReader(rc, maxPackManifestBytes+1))
+	_ = rc.Close()
+	if rerr != nil {
+		return nil, errors.New("pack.json could not be read")
+	}
+	if len(raw) > maxPackManifestBytes {
+		return nil, errors.New("pack.json is too large")
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var pm PackManifest
+	if err := dec.Decode(&pm); err != nil {
+		return nil, fmt.Errorf("pack.json is not valid: %v", err)
+	}
+	if dec.More() {
+		return nil, errors.New("pack.json contains trailing data")
+	}
+	if pm.Format != packManifestFormat {
+		return nil, fmt.Errorf("pack.json format must be %q", packManifestFormat)
+	}
+	out := &parsedManifest{
+		prefix:      prefix,
+		pack:        cleanMeta(pm.Pack, 40),
+		license:     cleanMeta(pm.License, 120),
+		attribution: cleanMeta(pm.Attribution, 500),
+		assets:      make(map[string]packAssetMeta, len(pm.Assets)),
+	}
+	if out.pack != "" && sanitizePack(out.pack) != out.pack {
+		return nil, errors.New("pack.json pack name may only contain letters, digits, '-' and '_'")
+	}
+	if len(pm.Assets) == 0 {
+		return nil, errors.New("pack.json lists no assets")
+	}
+	if len(pm.Assets) > maxPackManifestItems {
+		return nil, fmt.Errorf("pack.json lists more than %d assets", maxPackManifestItems)
+	}
+	for i, a := range pm.Assets {
+		file, ok := normalizeZipRelPath(a.File)
+		if !ok || isPackMetadata(file) {
+			return nil, fmt.Errorf("pack.json asset %d has an unsafe file path", i+1)
+		}
+		if _, dup := out.assets[file]; dup {
+			return nil, fmt.Errorf("pack.json lists %q more than once", file)
+		}
+		cat := strings.ToLower(strings.TrimSpace(a.Category))
+		if cat != "" && !ValidCategory(cat) {
+			return nil, fmt.Errorf("pack.json asset %q has unknown category %q", file, a.Category)
+		}
+		out.assets[file] = packAssetMeta{
+			label:    sanitizeLabel(a.Label, 60),
+			category: cat,
+			license:  cleanMeta(a.License, 120),
+			source:   cleanMeta(a.Source, 300),
+		}
+	}
+	return out, nil
 }
 
 func truncateName(s string) string {

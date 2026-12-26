@@ -574,3 +574,133 @@ func FuzzImportZip(f *testing.F) {
 		}
 	})
 }
+
+func packManifestJSON(tb testing.TB, v any) []byte {
+	tb.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return b
+}
+
+func TestImportZipPackManifest(t *testing.T) {
+	ta := newTestAssets(t, nil)
+	ctx := context.Background()
+	manifest := map[string]any{
+		"format":      "verity-pack/1",
+		"pack":        "my-pack",
+		"title":       "My Pack",
+		"description": "test pack",
+		"license":     "CC0 1.0",
+		"attribution": "Test Author",
+		"assets": []map[string]any{
+			{"file": "tiles/animals/cat.png", "label": "Cat", "category": "animals", "license": "CC0 1.0", "source": "https://example.test/photo/1"},
+			{"file": "tiles/food/pizza.png", "label": "Pizza", "category": "food", "source": "https://example.test/photo/2"},
+		},
+	}
+	z := makeZip(t, []zipEntry{
+		{name: "pack.json", data: packManifestJSON(t, manifest)},
+		{name: "CREDITS.md", data: []byte("# Credits\n")},
+		{name: "tiles/animals/cat.png", data: pngBytes(t, 20, 20, color.RGBA{200, 100, 50, 255})},
+		{name: "tiles/food/pizza.png", data: pngBytes(t, 21, 21, color.RGBA{50, 100, 200, 255})},
+		{name: "tiles/extra/umbrella.png", data: pngBytes(t, 22, 22, color.RGBA{10, 200, 10, 255})},
+	})
+	// Form pack and category are overridden by the manifest for listed images.
+	res, err := ta.svc.ImportZip(ctx, ta.siteID, "custom", "ignored-form-pack", z)
+	if err != nil {
+		t.Fatalf("pack import failed: %v", err)
+	}
+	if len(res.Imported) != 3 || res.Skipped != 0 || len(res.Errors) != 0 {
+		t.Fatalf("expected 3 imported, 0 skipped, no errors; got %d/%d %+v", len(res.Imported), res.Skipped, res.Errors)
+	}
+	byLabel := map[string]domain.Asset{}
+	for _, a := range res.Imported {
+		byLabel[a.Label] = a
+	}
+	cat, ok := byLabel["Cat"]
+	if !ok || cat.Category != "animals" || cat.Pack != "my-pack" || cat.License != "CC0 1.0" || cat.Provenance != "https://example.test/photo/1" {
+		t.Fatalf("unexpected cat asset: %+v", cat)
+	}
+	pizza, ok := byLabel["Pizza"]
+	if !ok || pizza.Category != "food" || pizza.Pack != "my-pack" || pizza.License != "CC0 1.0" || pizza.Provenance != "https://example.test/photo/2" {
+		t.Fatalf("unexpected pizza asset: %+v", pizza)
+	}
+	// Unlisted image in a manifest archive falls back to the form category and manifest defaults.
+	extra, ok := byLabel["umbrella"]
+	if !ok || extra.Category != "custom" || extra.Pack != "my-pack" || extra.License != "CC0 1.0" || extra.Provenance != "Verity pack my-pack" {
+		t.Fatalf("unexpected unlisted asset: %+v", extra)
+	}
+}
+
+func TestImportZipPackManifestInsideSingleFolder(t *testing.T) {
+	ta := newTestAssets(t, nil)
+	ctx := context.Background()
+	manifest := map[string]any{
+		"format":  "verity-pack/1",
+		"pack":    "folder-pack",
+		"license": "CC0 1.0",
+		"assets":  []map[string]any{{"file": "tiles/animals/cat.png", "label": "Cat", "category": "animals"}},
+	}
+	z := makeZip(t, []zipEntry{
+		{name: "folder-pack/pack.json", data: packManifestJSON(t, manifest)},
+		{name: "folder-pack/CREDITS.md", data: []byte("credits")},
+		{name: "folder-pack/tiles/animals/cat.png", data: pngBytes(t, 20, 20, color.RGBA{200, 100, 50, 255})},
+		{name: "outside.png", data: pngBytes(t, 9, 9, color.White)},
+	})
+	res, err := ta.svc.ImportZip(ctx, ta.siteID, "custom", "", z)
+	if err != nil {
+		t.Fatalf("folder pack import failed: %v", err)
+	}
+	if len(res.Imported) != 1 {
+		t.Fatalf("expected 1 imported image, got %d (%+v)", len(res.Imported), res.Errors)
+	}
+	a := res.Imported[0]
+	if a.Label != "Cat" || a.Category != "animals" || a.Pack != "folder-pack" || a.License != "CC0 1.0" {
+		t.Fatalf("unexpected asset: %+v", a)
+	}
+}
+
+func TestImportZipPackManifestRejectsInvalidManifests(t *testing.T) {
+	img := pngBytes(t, 20, 20, color.RGBA{120, 40, 220, 255})
+	valid := func(assets []map[string]any) map[string]any {
+		return map[string]any{"format": "verity-pack/1", "pack": "p", "license": "CC0 1.0", "assets": assets}
+	}
+	cases := []struct {
+		name string
+		raw  []byte
+	}{
+		{"bad json", []byte("{not json")},
+		{"trailing data", append(packManifestJSON(t, valid([]map[string]any{{"file": "a.png"}})), []byte(` {"x":1}`)...)},
+		{"wrong format", packManifestJSON(t, map[string]any{"format": "other/9", "assets": []map[string]any{{"file": "a.png"}}})},
+		{"unknown field", packManifestJSON(t, map[string]any{"format": "verity-pack/1", "assets": []map[string]any{{"file": "a.png"}}, "extra": true})},
+		{"no assets", packManifestJSON(t, valid([]map[string]any{}))},
+		{"traversal file", packManifestJSON(t, valid([]map[string]any{{"file": "../a.png"}}))},
+		{"absolute file", packManifestJSON(t, valid([]map[string]any{{"file": "/etc/a.png"}}))},
+		{"manifest as asset", packManifestJSON(t, valid([]map[string]any{{"file": "pack.json"}}))},
+		{"duplicate file", packManifestJSON(t, valid([]map[string]any{{"file": "a.png", "category": "animals"}, {"file": "./a.png", "category": "animals"}}))},
+		{"unknown category", packManifestJSON(t, valid([]map[string]any{{"file": "a.png", "category": "spaceships"}}))},
+		{"unsafe pack name", packManifestJSON(t, map[string]any{"format": "verity-pack/1", "pack": "bad/name", "assets": []map[string]any{{"file": "a.png"}}})},
+		{"oversized", append(append([]byte(`{"format":"verity-pack/1","assets":[]`), bytes.Repeat([]byte(" "), maxPackManifestBytes+10)...), '}')},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ta := newTestAssets(t, nil)
+			z := makeZip(t, []zipEntry{
+				{name: "pack.json", data: tc.raw},
+				{name: "a.png", data: img},
+			})
+			res, err := ta.svc.ImportZip(context.Background(), ta.siteID, "custom", "", z)
+			if !errors.Is(err, ErrInvalidArchive) {
+				t.Fatalf("expected ErrInvalidArchive, got res=%+v err=%v", res, err)
+			}
+			// Nothing may be imported when the manifest is rejected.
+			if res != nil && len(res.Imported) != 0 {
+				t.Fatalf("invalid manifest must not import assets: %+v", res.Imported)
+			}
+			if n, _ := ta.store.CountSiteAssets(context.Background(), ta.siteID); n != 0 {
+				t.Fatalf("expected 0 stored assets, got %d", n)
+			}
+		})
+	}
+}

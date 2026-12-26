@@ -431,9 +431,9 @@ export function mount(ctx: PageCtx): void {
       title: "Upload assets",
       size: "md",
       body: [
-        h("p", { class: "confirm-text", text: "Add an image to the site’s own library, or import a ZIP archive of PNG, JPEG or WebP images. Files are validated by content on the server." }),
-        h("div", { class: "form-grid" }, siteField, field({ label: "Category", control: categorySel })),
-        h("div", { class: "form-grid" }, field({ label: "Pack name", control: packInput, optional: true, hint: "Groups uploads together in the asset library." }), field({ label: "Label", control: labelInput, optional: true, hint: "Used for single images; ZIP imports use file names." })),
+        h("p", { class: "confirm-text", text: "Add an image to the site’s own library, or import a ZIP archive of PNG, JPEG or WebP images. A ZIP with a pack.json manifest installs a multi-category pack: its categories, labels and credits win over the fields below. Files are validated by content on the server." }),
+        h("div", { class: "form-grid" }, siteField, field({ label: "Category", control: categorySel, hint: "Used for plain images and ZIPS without a pack.json manifest." })),
+        h("div", { class: "form-grid" }, field({ label: "Pack name", control: packInput, optional: true, hint: "Groups uploads together in the asset library." }), field({ label: "Label", control: labelInput, optional: true, hint: "Used for single images; ZIP imports use file names or the pack manifest." })),
         dropZone,
         fileHost,
         errorSlot,

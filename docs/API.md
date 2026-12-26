@@ -170,7 +170,7 @@ All admin endpoints live under `/api/v1/admin`. Authentication is a cookie sessi
 | GET | `/admin/analytics?site_id=&range=24h\|7d\|30d` | Aggregated analytics |
 | GET | `/admin/risk/decisions?site_id=&limit=` | Recent risk decisions with signals |
 | GET | `/admin/assets?site_id=&scope=&category=&q=&limit=&offset=` | List built-in and site assets |
-| POST | `/admin/assets` | Multipart upload: `file` (image or ZIP), `site_id`, `category`, `pack`, `label` |
+| POST | `/admin/assets` | Multipart upload: `file` (image or ZIP, optionally with `pack.json`), `site_id`, `category`, `pack`, `label` |
 | DELETE | `/admin/assets/{id}?site_id=` | Delete an uploaded asset (built-ins are read-only) |
 | GET | `/admin/security` | Server security posture and recent audit log |
 
@@ -237,6 +237,36 @@ All analytics values are computed on demand from indexed tables, off the verific
 - Accepted image types: JPEG, PNG, WebP — detected from content, not file name.
 - Limits (configurable): 5 MiB per image, 4096 px per dimension, 500 assets per site, ZIP up to 20 MiB with at most 200 entries and 60 MiB decompressed.
 - Rejected: SVG, executables, archives nested inside ZIPs, encrypted entries, path traversal, symlinks, entries over the limits.
+
+### Pack archives (`pack.json`)
+
+A ZIP collection may carry a pack manifest at its root (or inside a single top-level folder): `pack.json` with format `verity-pack/1`. It lets one archive install a curated, multi-category pack with per-image metadata. Without a manifest, every image in the ZIP lands in the `category` form field and labels come from file names.
+
+```json
+{
+  "format": "verity-pack/1",
+  "pack": "photos-cc0",
+  "title": "CC0 Photos",
+  "description": "Free-text description shown in the manifest only.",
+  "license": "CC0 1.0",
+  "attribution": "Free-text attribution notice for the pack.",
+  "assets": [
+    {
+      "file": "tiles/animals/cat.webp",
+      "label": "Cat",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://example.org/photo/123"
+    }
+  ]
+}
+```
+
+- `format` must be `verity-pack/1`; `pack` becomes the stored pack name (letters, digits, `-`, `_`, at most 40 characters); unknown JSON fields are rejected.
+- Each `assets[]` entry maps one archive file to `category` (one of the seven built-in categories or `custom`), `label` (≤60 chars) and optional `license` / `source` (stored as the asset's `license` and `provenance`, defaulting to the manifest-level `license` and `Verity pack <pack>`).
+- Images not listed in `assets[]` still import using the form `category`, the manifest's `pack` and its default `license`. Listed files missing from the archive are ignored. `pack.json`, `CREDITS.md`, `ATTRIBUTION.md`, `README.md`, `LICENSE`, `LICENSE.md` and `LICENSE.txt` are skipped silently as metadata.
+- Limits: `pack.json` ≤ 512 KiB, at most 1000 listed assets, unique files; unsafe paths (`../`, absolute, drive-qualified) and unknown categories reject the archive with `422 validation_failed` before anything is imported.
+- An invalid manifest rejects the whole archive — no images from it are imported.
 
 ### Admin response shapes
 

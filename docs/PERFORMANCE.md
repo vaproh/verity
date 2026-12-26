@@ -17,9 +17,9 @@ Everything below was measured on the host machine used to build this release. No
 
 | Target | Measured | Verdict |
 |---|---|---|
-| Go binary < 15 MB | **16.90 MB** (16.11 MiB / 16,896,263 bytes) stripped, linux/amd64 | ~13 % over. The pure-Go SQLite engine, embedded fonts, packs and audio dominate. Not chased further because a CGO SQLite build would win ~3 MB at the cost of CGO and cross-compilation. |
+| Go binary < 15 MB | **17.38 MB** (16.57 MiB / 17,379,488 bytes) stripped, linux/amd64 (v2.0.0 remeasure; v1 was 16.90 MB) | ~16 % over. The pure-Go SQLite engine, embedded fonts, packs, audio and v2 hardening code dominate. Not chased further because a CGO SQLite build would win ~3 MB at the cost of CGO and cross-compilation. |
 | Idle RAM < 30 MB | **22.2 MB RSS** right after startup and seeding (154 assets) | Met. 55.8 MB RSS after a 15 s, 50-worker load test. |
-| Widget JS < 35 KB gzipped | **25.3 KiB gzipped** (84,882 bytes raw, 25,634 bytes gzipped by the build gate) | Met. Includes six locales, embedded CSS, PoW worker and the network-free preview mode. |
+| Widget JS < 35 KB gzipped | **25.3 KiB gzipped** (85.1 KiB / 87,146 bytes raw, 25,641 bytes gzipped) | Met. Includes six locales, embedded CSS, PoW + ticket workers, privacy fingerprint/behavior summaries and the popup flow. |
 | Config API p95 < 20 ms | **0.33 ms/op** sequential in-process benchmark | Met with >60× margin. |
 | Local token verification p95 < 10 ms | **0.92 ms/op** isolated `siteverify` benchmark; **17 ms p50 / 61 ms p95** at 50 concurrent workers | Met sequentially; under saturation the queue dominates (see load test). |
 | Challenge creation p95 < 30 ms | **1.9–2.3 ms/op** sequential; **30 ms p50 / 74 ms p95** at 50 concurrent workers (~817 flows/s) | Met sequentially; under saturation latency is throughput-bound. |
@@ -105,14 +105,14 @@ Result: 524 → 804–817 flows/s (+53–56 %), challenge p95 133 → 72–74 ms
 
 | Artifact | Raw | Gzip |
 |---|---|---|
-| `web/widget/dist/widget.js` | 85.1 KB | **25.3 KiB** (25,634 bytes) |
+| `web/widget/dist/widget.js` | 85.1 KB | **25.3 KiB** (25,641 bytes) |
 | `web/widget/dist/widget.css` | 0.6 KB | 0.36 KB |
 | `web/dashboard/dist/app.js` | 186.6 KB | 57.1 KB |
 | `web/dashboard/dist/app.css` | 92.9 KB | 16.8 KB |
 | Dashboard fonts (Inter variable, JetBrains Mono regular/semibold, woff2) | 525 KB | — |
 | 154 built-in PNG illustrations + manifest + README | 748 KB | — |
 | Embedded audio digit samples (6 languages × 10 digits) | 748 KB | — |
-| `verity` Linux amd64 binary (stripped, `-trimpath`) | 16.90 MB (16.11 MiB) | — |
+| `verity` Linux amd64 binary (stripped, `-trimpath`) | 17.38 MB (16.57 MiB) (v2.0.0) | — |
 
 The widget bundle is enforced by `web/widget/build.mjs`: the build fails above 35 KB gzipped.
 

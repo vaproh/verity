@@ -52,7 +52,7 @@ No Redis. No Postgres. No third-party verification APIs. No telemetry phoning ho
 
 ## Why Verity
 
-- **One binary, 16 MB.** Server, widget, dashboard, migrations, fonts, 154 built-in illustrations, audio samples and tests are compiled in. SQLite (pure Go) is the only datastore.
+- **One binary, ~17 MB.** Server, widget, dashboard, migrations, fonts, 154 built-in illustrations, audio samples and tests are compiled in. SQLite (pure Go) is the only datastore.
 - **Adaptive, not annoying.** A deterministic risk score chooses between passive approval, a silent proof-of-work, an interactive challenge, a stronger challenge, or a block. Production's agent-hardened profile adds a single-use ticket PoW and a strong first-visit challenge for new client identities, then silent PoW within a small per-client quota for verified humans; `curl`, scripts and unverified agents get tickets, strong visual challenges or blocks.
 - **Explainable by design.** Every decision lists its signals — name, category, value, confidence, availability, disposition, points and a plain-English explanation. No opaque "risk: 0.73".
 - **Five challenge providers.** Proof of work (Web Worker), arithmetic, image selection (3 modes), text recognition and an accessibility audio challenge. All answers stay server-side.
@@ -507,9 +507,9 @@ Measured on the development host — an Intel Xeon E3-1240 V2 (8 threads, 2012-e
 
 | Metric | Target | Measured |
 |---|---|---|
-| Binary size (linux/amd64, stripped) | < 15 MB | **16.90 MB** / 16.11 MiB (pure-Go SQLite + embedded packs/fonts) — ~13 % over target |
+| Binary size (linux/amd64, stripped) | < 15 MB | **17.38 MB** / 16.57 MiB (pure-Go SQLite + embedded packs/fonts) — ~16 % over target (v2.0.0 remeasure) |
 | Idle resident memory | < 30 MB | **22.2 MB** (55.8 MB after a 50-worker load test) |
-| Widget JS (gzip) | < 35 KB | **25.3 KiB** (85.1 KB raw, 25,634 bytes gzipped) |
+| Widget JS (gzip) | < 35 KB | **25.3 KiB** (85.1 KB raw, 25,641 bytes gzipped) |
 | Configuration API (sequential) | p95 < 20 ms | **0.33 ms/op** in-process benchmark (incl. loopback HTTP) |
 | Token verification `siteverify` (sequential) | p95 < 10 ms | **0.92 ms/op** |
 | Challenge creation (sequential) | p95 < 30 ms | **1.9–2.3 ms/op** (passive and bot paths) |
@@ -602,7 +602,7 @@ Tests: Go race tests across providers, risk, engine, SQLite, API, assets and SDK
 
 - **Single admin account.** No multi-user admin, SSO or RBAC. The password can be changed from the dashboard and is then stored hashed in the database.
 - **Single replica.** Scale vertically; SQLite in WAL mode plus local uploads is deliberate for small self-hosted deployments.
-- **Binary is 16.90 MB (16.11 MiB)**, slightly over the 15 MB goal, mostly due to the pure-Go SQLite engine. The Docker image adds ~8 MB of Alpine base.
+- **Binary is 17.38 MB (16.57 MiB)** on v2.0.0, slightly over the 15 MB goal, mostly due to the pure-Go SQLite engine plus the v2 hardening code. The Docker image adds ~8 MB of Alpine base.
 - **Built-in art is illustration, not photography.** The 154 illustrations are clean and recognizable; if you need domain-specific imagery, upload your own collections.
 - **Audio is a pre-generated TTS corpus**, not a studio voice; it is meant as an accessibility alternative, not a high-security challenge.
 - **Text CAPTCHA is plain Go fonts** with mild distortion; it stops casual bots, not dedicated OCR, and is rated accordingly in the default challenge order.

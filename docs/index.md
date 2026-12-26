@@ -19,7 +19,7 @@ home. No Node.js in production.
 
 ## Why Verity
 
-- **One binary, ~16 MB.** Server, widget, dashboard, migrations, fonts, 154
+- **One binary, ~17 MB.** Server, widget, dashboard, migrations, fonts, 154
   built-in illustrations, audio samples and tests are compiled in. SQLite
   (pure Go) is the only datastore.
 - **Adaptive, not annoying.** A deterministic risk score chooses between

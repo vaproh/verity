@@ -33,7 +33,7 @@ Image sources:
 
 | File(s) | Source |
 |---|---|
-| `dashboard-*.webp`, `dashboard-access.webp`, `assets-packs.webp`, `widget-states.webp` | resized WebP copies (1200px wide) of `docs/assets/*.png`; `dashboard-access.webp` is generated from `docs/assets/dashboard-access.png` with `magick` |
+| `dashboard-*.webp`, `dashboard-access*.webp`, `assets-packs.webp`, `widget-states.webp` | resized WebP copies (1200px wide) of `docs/assets/*.png`; `dashboard-access.webp` / `dashboard-access-simulator.webp` are generated from the matching `docs/assets/*.png` with `magick` |
 | `pack-photos.webp`, `pack-kenney.webp` | resized WebP copies of `packs/*/preview.png` |
 | `tiles/*.png` | copies of built-in tiles from `web/assets/packs/` (MIT) |
 | `provider-text.png` | a real text challenge rendered by `internal/providers/text` (length 6, bold, light) |
@@ -151,10 +151,10 @@ Every number and feature claim comes from the repository: `README.md`,
 - **Binary size:** 17.38 MB / 16.57 MiB (17,379,488 bytes) for the v2.0.0
   linux/amd64 build with
   `CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.Version=v2.0.0"` —
-  about 16% over the 15 MB goal. This supersedes the 16.90 MB v1 figure still
-  printed in `README.md` and `docs/PERFORMANCE.md`; refresh those when they are
-  updated. Latency and throughput figures are still the v1 measurements on the
-  Intel Xeon E3-1240 V2 host and the page says so in the performance section.
+  about 16% over the 15 MB goal (mirrored in `README.md` and
+  `docs/PERFORMANCE.md`). Latency and throughput figures are still the v1
+  measurements on the Intel Xeon E3-1240 V2 host and the page says so in the
+  performance section.
 - **Arena measured table:** sourced from `docs/ATTACK_LAB.md`; do not replace
   it with fabricated figures. Lightpanda/Moli "other" outcomes mean they loaded
   the admin shell, not that they were challenged.

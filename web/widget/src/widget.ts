@@ -56,6 +56,7 @@ type RetryAction = "create" | "verify";
 interface ServerConfig {
   widget?: Record<string, unknown>;
   challenges?: Record<string, unknown>;
+  storage_tag?: string;
 }
 
 interface Challenge {
@@ -97,14 +98,28 @@ const instances = new WeakMap<Element, Widget>();
 const configCache = new Map<string, ServerConfig>();
 const configInflight = new Map<string, Promise<ServerConfig | null>>();
 
-/** API origin captured from the script tag at load time; falls back to the page origin. */
+/** API base captured from this script's URL at load time; falls back to the page origin. */
 /** performance.now() when this script was evaluated; basis for browser.init_ms. */
 const WIDGET_LOADED_AT = typeof performance !== "undefined" && performance.now ? performance.now() : 0;
 
-const SCRIPT_ORIGIN = (() => {
+const SCRIPT_BASE = (() => {
   try {
+    let src = "";
     const cs = typeof document !== "undefined" ? (document.currentScript as HTMLScriptElement | null) : null;
-    if (cs && cs.src) return new URL(cs.src, location.href).origin;
+    if (cs && cs.src) src = cs.src;
+    else if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+      const scripts = document.querySelectorAll('script[src*="widget.js"]');
+      const last = scripts[scripts.length - 1] as HTMLScriptElement | undefined;
+      if (last && last.src) src = last.src;
+    }
+    if (src) {
+      const u = new URL(src, location.href);
+      // A script served under /v/<alias>/widget.js implies that alias as the
+      // API base; root /widget.js keeps the origin.
+      const m = u.pathname.match(/^\/v\/([a-z0-9]+)\/(?:api\/v1\/)?widget\.js$/);
+      if (m) return u.origin + "/v/" + m[1];
+      return u.origin;
+    }
   } catch {
     /* ignore */
   }
@@ -246,7 +261,7 @@ function safeMediaUrl(v: unknown, kind: "image" | "audio", apiRoot: string): str
 }
 
 function normalizeBase(base: unknown): string {
-  let s = typeof base === "string" && base.trim() ? base.trim() : SCRIPT_ORIGIN;
+  let s = typeof base === "string" && base.trim() ? base.trim() : SCRIPT_BASE;
   s = s.replace(/\/+$/, "");
   s = s.replace(/\/api\/v1$/, "");
   return s;
@@ -304,6 +319,10 @@ function validClientId(v: unknown): string {
   if (typeof v !== "string") return "";
   const s = v.trim();
   return s && s.length <= 256 ? s : "";
+}
+
+function storageKey(siteKey: string, tag: string): string {
+  return tag ? tag + ".client." + siteKey : "verity.client." + siteKey;
 }
 
 function getSiteConfig(apiRoot: string, sitekey: string): Promise<ServerConfig | null> {
@@ -680,8 +699,14 @@ class Widget implements VerityInstance {
 
   // ---------- client identity ----------
 
+  private storageTag(): string {
+    const cfg = this.serverConfig;
+    const t = cfg && typeof cfg.storage_tag === "string" ? cfg.storage_tag.trim() : "";
+    return /^[A-Za-z0-9_-]{1,64}$/.test(t) ? t : "";
+  }
+
   private clientStorageKey(): string {
-    return "verity.client." + this.sitekey;
+    return storageKey(this.sitekey, this.storageTag());
   }
 
   private readStoredClientId(): string {

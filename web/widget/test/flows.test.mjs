@@ -1113,3 +1113,34 @@ test("multiple widgets on one page are isolated", async () => {
     env.cleanup();
   }
 });
+
+test("apiBase defaults from aliased script URL and stays origin for root /widget.js", async () => {
+  for (const tc of [
+    { name: "alias", src: "https://static.test/v/abcdef123456/widget.js", base: "https://static.test/v/abcdef123456" },
+    { name: "root", src: "/widget.js", base: "https://page.test" },
+  ]) {
+    const seen = [];
+    const env = setup({
+      html: `<script src="${tc.src}"></script><div id="captcha"></div>`,
+      handler: async (call) => {
+        seen.push(call.url);
+        if (call.method === "GET" && call.url === `${tc.base}/api/v1/sites/pub_test/config`) {
+          return jsonResponse(200, siteConfig());
+        }
+        if (call.method === "POST" && call.url === `${tc.base}/api/v1/challenges`) {
+          return jsonResponse(200, { status: "verified", session: "ses_alias", token: "vfy_alias", expires_at: nowSec() + 120, expires_in: 120 });
+        }
+        return jsonResponse(404, { error: { code: "not_found", message: "unexpected " + call.url } });
+      },
+    });
+    try {
+      env.window.Verity.render("#captcha", { sitekey: "pub_test" });
+      const root = env.root();
+      await waitFor(() => root.dataset.state === "success", { message: tc.name + " widget success" });
+      assert.ok(seen.includes(`${tc.base}/api/v1/sites/pub_test/config`), tc.name + " config URL: " + seen.join(", "));
+      assert.ok(seen.includes(`${tc.base}/api/v1/challenges`), tc.name + " challenge URL: " + seen.join(", "));
+    } finally {
+      env.cleanup();
+    }
+  }
+});

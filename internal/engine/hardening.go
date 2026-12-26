@@ -57,7 +57,7 @@ func (e *Engine) nowUTC() time.Time { return e.now().UTC() }
 // --- client identity ---
 
 func (e *Engine) clientSig(id string) string {
-	return token.HMAC(e.secret, "client:"+id)[:32]
+	return token.HMAC(e.seed.Key("client-id/v1"), "client:"+id)[:32]
 }
 
 func (e *Engine) newClientID() string {
@@ -99,7 +99,7 @@ type ticketPayload struct {
 func (e *Engine) signTicket(p ticketPayload) string {
 	b, _ := json.Marshal(p)
 	body := base64.RawURLEncoding.EncodeToString(b)
-	return "vt_" + body + "." + token.HMAC(e.secret, "ticket:"+body)
+	return "vt_" + body + "." + token.HMAC(e.seed.Key("ticket/v1"), "ticket:"+body)
 }
 
 func (e *Engine) parseTicket(raw string) (*ticketPayload, string, error) {
@@ -112,7 +112,7 @@ func (e *Engine) parseTicket(raw string) (*ticketPayload, string, error) {
 		return nil, "", errors.New("malformed ticket")
 	}
 	body, sig := rest[:i], rest[i+1:]
-	want := token.HMAC(e.secret, "ticket:"+body)
+	want := token.HMAC(e.seed.Key("ticket/v1"), "ticket:"+body)
 	if subtle.ConstantTimeCompare([]byte(sig), []byte(want)) != 1 {
 		return nil, "", errors.New("bad ticket signature")
 	}
@@ -338,9 +338,9 @@ func (e *Engine) bindRemoteIPFor(cfg *domain.SiteConfig, action, ip string) (mod
 	mode = ap.BindRemoteIP
 	switch mode {
 	case "exact":
-		hash = token.HMAC(e.secret, "ipbind:exact:"+strings.TrimSpace(ip))
+		hash = token.HMAC(e.seed.Key("remoteip-bind/v1"), "ipbind:exact:"+strings.TrimSpace(ip))
 	case "subnet":
-		hash = token.HMAC(e.secret, "ipbind:subnet:"+prefixBucket(ip))
+		hash = token.HMAC(e.seed.Key("remoteip-bind/v1"), "ipbind:subnet:"+prefixBucket(ip))
 	default:
 		mode = "off"
 	}
@@ -359,7 +359,7 @@ func (e *Engine) FingerprintHash(fp map[string]any) string {
 	if err != nil {
 		return ""
 	}
-	return token.HMAC(e.secret, "fp:"+string(b))[:32]
+	return token.HMAC(e.seed.Key("fingerprint/v1"), "fp:"+string(b))[:32]
 }
 
 func fpNumber(fp map[string]any, key string) (float64, bool) {

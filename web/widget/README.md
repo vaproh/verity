@@ -44,7 +44,7 @@ Verity.getResponse(target);     // string | null
 
 Calling `render()` on an element that already has a widget destroys the old instance first. Loading `widget.js` twice is a no-op: an existing `window.Verity` is kept.
 
-`apiBase` defaults to the origin the script was loaded from (`document.currentScript.src` captured at load time), falling back to `window.location.origin`. Endpoint paths are `{apiBase}/api/v1/...`; a trailing slash or `/api/v1` suffix in `apiBase` is normalized away.
+`apiBase` defaults to the base of the script that loaded the widget (`document.currentScript.src`, or a `script[src*="widget.js"]` fallback captured at load time): a script at `/v/<alias>/widget.js` resolves to `<origin>/v/<alias>`, while root `/widget.js` resolves to the origin. Without a script URL it falls back to `window.location.origin`. Endpoint paths are `{apiBase}/api/v1/...`; a trailing slash or `/api/v1` suffix in `apiBase` is normalized away. The widget namespaces its stored client id as `<storage_tag>.client.<sitekey>` when the site config provides `storage_tag`, otherwise `verity.client.<sitekey>`.
 
 ## Options
 

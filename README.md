@@ -362,6 +362,10 @@ farms. In `production` mode every site gets:
   lower risk or grant passive approval.
 - **SDK enforcement** (`assurance`, `access`, `agent`, action checks) so
   backend routes can reject limited or low-assurance tokens for writes.
+- **Per-install route alias**: the same public API and widget assets are also
+  served under `/v/<alias>/...` (derived deterministically from the install
+  secret; root routes stay for compatibility). It is a namespacing/obscurity
+  convenience, not a security boundary.
 
 Existing installations adopt the hardened profile on upgrade; relax it per
 site in the dashboard under **Access**. Runtime is white-labelable

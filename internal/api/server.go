@@ -83,22 +83,11 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 	}
 
 	mux := http.NewServeMux()
-	// Public API.
-	mux.HandleFunc("GET /health", pub.Health)
-	mux.HandleFunc("GET /api/v1/health", pub.Health)
-	mux.HandleFunc("GET /.well-known/security.txt", pub.SecurityTxt)
-	mux.HandleFunc("GET /api/v1/sites/{key}/config", pub.SiteConfig)
-	mux.HandleFunc("POST /api/v1/challenges", pub.CreateChallenge)
-	mux.HandleFunc("POST /api/v1/challenges/{id}/verify", pub.VerifyChallenge)
-	mux.HandleFunc("POST /api/v1/siteverify", pub.SiteVerify)
-	mux.HandleFunc("GET /api/v1/assets/{id}/image", pub.AssetImage)
-	mux.HandleFunc("GET /c/{token}", pub.Canary)
-	mux.HandleFunc("GET /widget.js", pub.WidgetJS)
-	mux.HandleFunc("GET /api/v1/widget.js", pub.WidgetJS)
-	mux.HandleFunc("GET /widget.css", pub.WidgetCSS)
-	mux.HandleFunc("GET /api/v1/widget.css", pub.WidgetCSS)
-	mux.HandleFunc("/api/v1/", pub.NotFound)
-
+	// Public API: root paths stay for compatibility and the same surface is
+	// mirrored under the opaque per-install prefix /v/<alias>.
+	registerPublic(mux, pub, "")
+	aliasPrefix := "/v/" + opts.Engine.InstallAlias()
+	registerPublic(mux, pub, aliasPrefix)
 	// Admin API.
 	adm.Register(mux)
 
@@ -119,8 +108,7 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 		if ip.Scheme(r) == "https" {
 			w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		}
-		if r.Method == http.MethodOptions && strings.HasPrefix(r.URL.Path, "/api/v1/") &&
-			!strings.HasPrefix(r.URL.Path, "/api/v1/admin") && r.URL.Path != "/api/v1/siteverify" {
+		if r.Method == http.MethodOptions && isPublicPreflight(r.URL.Path, aliasPrefix) {
 			pub.Preflight(w, r)
 			return
 		}
@@ -134,6 +122,42 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 	h = middleware.RequestLogger(logger)(h)
 	h = middleware.Recover(logger)(h)
 	return &Server{handler: h, Admin: adm, Public: pub}, nil
+}
+
+func registerPublic(mux *http.ServeMux, pub *public.Handler, prefix string) {
+	mux.HandleFunc("GET "+prefix+"/health", pub.Health)
+	mux.HandleFunc("GET "+prefix+"/api/v1/health", pub.Health)
+	mux.HandleFunc("GET "+prefix+"/.well-known/security.txt", pub.SecurityTxt)
+	mux.HandleFunc("GET "+prefix+"/api/v1/sites/{key}/config", pub.SiteConfig)
+	mux.HandleFunc("POST "+prefix+"/api/v1/challenges", pub.CreateChallenge)
+	mux.HandleFunc("POST "+prefix+"/api/v1/challenges/{id}/verify", pub.VerifyChallenge)
+	mux.HandleFunc("POST "+prefix+"/api/v1/siteverify", pub.SiteVerify)
+	mux.HandleFunc("GET "+prefix+"/api/v1/assets/{id}/image", pub.AssetImage)
+	mux.HandleFunc("GET "+prefix+"/c/{token}", pub.Canary)
+	mux.HandleFunc("GET "+prefix+"/widget.js", pub.WidgetJS)
+	mux.HandleFunc("GET "+prefix+"/api/v1/widget.js", pub.WidgetJS)
+	mux.HandleFunc("GET "+prefix+"/widget.css", pub.WidgetCSS)
+	mux.HandleFunc("GET "+prefix+"/api/v1/widget.css", pub.WidgetCSS)
+	mux.HandleFunc(prefix+"/api/v1/", pub.NotFound)
+}
+
+// isPublicPreflight reports whether path belongs to a public CORS-preflighted
+// API route (root or alias). Admin and siteverify are excluded.
+func isPublicPreflight(path, aliasPrefix string) bool {
+	rest, ok := strings.CutPrefix(path, "/api/v1/")
+	if !ok {
+		if aliasPrefix == "" {
+			return false
+		}
+		rest, ok = strings.CutPrefix(path, aliasPrefix+"/api/v1/")
+		if !ok {
+			return false
+		}
+	}
+	if rest == "siteverify" || rest == "admin" || strings.HasPrefix(rest, "admin/") {
+		return false
+	}
+	return true
 }
 
 // Handler returns the root http.Handler.

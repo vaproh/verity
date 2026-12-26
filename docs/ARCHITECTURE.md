@@ -150,3 +150,11 @@ Added components and flow when `env: production`:
 Public endpoints stay neutral (`/api/v1/challenges`, `/api/v1/siteverify`,
 `/c/{token}`); the widget supports `widget.branding=false` and custom
 `widget.logo` for white-label deployments.
+
+## Per-install seed derivation and route alias
+
+`internal/installseed` wraps the per-installation master secret stored in SQLite `meta` (`server_secret`; 32 random bytes generated on first start) and derives domain-separated subkeys with `HMAC-SHA256(master, "verity/v2/" + label)`. Derivation is deterministic and stable across restarts, not a CSPRNG: unpredictable values (tokens, IDs, keys) still come from `crypto/rand`. Labels are versioned (`v1`) so a construction can be rotated by adding a new label.
+
+The engine uses purpose-separated subkeys instead of the raw master for IP hashing (`ip-hash/v1`), fingerprint hashing (`fingerprint/v1`), client-id signatures (`client-id/v1`), ticket signatures (`ticket/v1`) and remote-IP binding (`remoteip-bind/v1`); wire formats and the `server_secret` storage key are unchanged. From the same seed it derives a 12-character lowercase base32 `InstallAlias()` (`route-alias/v1`) and an 8-character `StorageTag()` (`storage/v1`).
+
+All public routes are registered both at their original root paths and under `/v/<alias>/...` (widget JS/CSS, config, challenges, verify, siteverify, assets, canary, health, security.txt). Admin routes and `/health` stay at the root only. Public site config includes `storage_tag`; the widget namespaces its client-id `localStorage` key as `<storage_tag>.client.<sitekey>` and, when `apiBase` is not supplied, infers `/v/<alias>` from a script loaded at `/v/<alias>/widget.js`. Root `/widget.js` keeps using the page origin.

@@ -95,6 +95,7 @@ type siteConfigResponse struct {
 	SiteKey    string              `json:"sitekey"`
 	Widget     domain.WidgetConfig `json:"widget"`
 	Challenges publicChallenges    `json:"challenges"`
+	StorageTag string              `json:"storage_tag"`
 }
 
 // SiteConfig returns the public widget configuration for a site key.
@@ -118,6 +119,10 @@ func (h *Handler) SiteConfig(w http.ResponseWriter, r *http.Request) {
 	if interactive == nil {
 		interactive = []string{}
 	}
+	storageTag := ""
+	if h.Engine != nil {
+		storageTag = h.Engine.StorageTag()
+	}
 	resp := siteConfigResponse{
 		SiteKey: key,
 		Widget:  cfg.Widget,
@@ -127,6 +132,7 @@ func (h *Handler) SiteConfig(w http.ResponseWriter, r *http.Request) {
 			AudioAlternative: cfg.Challenge.AudioAlternative,
 			PoWDifficulty:    cfg.Challenge.PoW.Difficulty,
 		},
+		StorageTag: storageTag,
 	}
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Cache-Control", "public, max-age=60")

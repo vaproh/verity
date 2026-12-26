@@ -24,6 +24,7 @@ import (
 
 	"github.com/vaproh/verity/internal/config"
 	"github.com/vaproh/verity/internal/domain"
+	"github.com/vaproh/verity/internal/installseed"
 	"github.com/vaproh/verity/internal/netrep"
 	"github.com/vaproh/verity/internal/providers"
 	"github.com/vaproh/verity/internal/ratelimit"
@@ -57,7 +58,7 @@ type Engine struct {
 	limiter       *ratelimit.Limiter
 	counter       *ratelimit.WindowCounter
 	network       *network.Set
-	secret        []byte
+	seed          *installseed.Seed
 	baseURL       string
 	log           *slog.Logger
 	now           func() time.Time
@@ -90,6 +91,10 @@ func New(ctx context.Context, cfg *config.Config, store storage.Store, registry 
 	if err != nil {
 		return nil, fmt.Errorf("engine: server secret: %w", err)
 	}
+	seed, err := installseed.New(secret)
+	if err != nil {
+		return nil, fmt.Errorf("engine: seed: %w", err)
+	}
 	eng := &Engine{
 		cfg:           cfg,
 		store:         store,
@@ -97,7 +102,7 @@ func New(ctx context.Context, cfg *config.Config, store storage.Store, registry 
 		limiter:       ratelimit.NewLimiter(),
 		counter:       ratelimit.NewWindowCounter(),
 		network:       netSet,
-		secret:        secret,
+		seed:          seed,
 		baseURL:       cfg.BaseURL,
 		log:           logger,
 		now:           time.Now,
@@ -141,8 +146,15 @@ func (e *Engine) HashIP(ip string) string {
 	if ip == "" {
 		return ""
 	}
-	return token.HMAC(e.secret, "ip:"+bucketIP(ip))
+	return token.HMAC(e.seed.Key("ip-hash/v1"), "ip:"+bucketIP(ip))
 }
+
+// InstallAlias is the opaque per-installation route alias under /v/<alias>/.
+// It is derived from the server secret and is public, not an access boundary.
+func (e *Engine) InstallAlias() string { return e.seed.Alias() }
+
+// StorageTag is the per-installation widget storage namespace (storage_tag).
+func (e *Engine) StorageTag() string { return e.seed.StorageTag() }
 
 // bucketIP normalizes an address for hashing and rate limiting. IPv6 clients
 // usually control a whole /64, so every address in that prefix shares one
@@ -1425,9 +1437,9 @@ func (e *Engine) SiteVerify(ctx context.Context, req SiteVerifyRequest) (*SiteVe
 			}
 			var got string
 			if tok.BindRemoteIP == "exact" {
-				got = token.HMAC(e.secret, "ipbind:exact:"+strings.TrimSpace(req.RemoteIP))
+				got = token.HMAC(e.seed.Key("remoteip-bind/v1"), "ipbind:exact:"+strings.TrimSpace(req.RemoteIP))
 			} else {
-				got = token.HMAC(e.secret, "ipbind:subnet:"+prefixBucket(req.RemoteIP))
+				got = token.HMAC(e.seed.Key("remoteip-bind/v1"), "ipbind:subnet:"+prefixBucket(req.RemoteIP))
 			}
 			if subtle.ConstantTimeCompare([]byte(got), []byte(tok.RemoteIPHash)) != 1 {
 				e.audit(ctx, site.ID, "system", "token.ip_mismatch", "warn", "verification token remote IP mismatch", map[string]any{

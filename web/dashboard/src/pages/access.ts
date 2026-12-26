@@ -17,12 +17,14 @@ import {
   type ActionPolicy,
   type AgentPolicy,
   type AgentRule,
+  type AgentSimulation,
+  type AgentSummary,
   type IntegrityItem,
   type IntegrityKind,
   type TrafficMode,
   type TrafficState,
 } from "../data";
-import { fmtDate, fmtNumber, parseIntStrict, truncateMiddle } from "../format";
+import { fmtDate, fmtNumber, isValidIp, parseIntStrict, truncateMiddle } from "../format";
 import { store } from "../store";
 import type { PageCtx } from "../types";
 import {
@@ -90,6 +92,13 @@ interface AccessDraft {
 }
 
 const ACTION_NAME_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+const SAMPLE_CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const AGENT_ACTION_TONES: Record<string, "ok" | "accent" | "warn" | "danger"> = {
+  allow: "ok",
+  limited: "accent",
+  challenge: "warn",
+  block: "danger",
+};
 const ACTION_CATEGORY_LABELS: Record<string, string> = {
   ai_search: "AI search",
   ai_training: "AI training",
@@ -258,6 +267,8 @@ export function mount(ctx: PageCtx): void {
   const formHost = h("div", { class: "stack" });
   const trafficHost = h("div");
   const integrityHost = h("div");
+  const summaryHost = h("div");
+  const simulatorHost = h("div");
 
   const statusDot = h("span", { class: "save-bar__dot" });
   const statusText = h("span", { text: "All changes saved" });
@@ -292,6 +303,15 @@ export function mount(ctx: PageCtx): void {
   let createError: string | null = null;
   let creating = false;
   let deletingId: string | null = null;
+  let agentSummary: AgentSummary | null = null;
+  let summaryLoading = true;
+  let summaryError: string | null = null;
+  let simUa = SAMPLE_CHROME_UA;
+  let simIp = "203.0.113.10";
+  let simErrors: { ua?: string; ip?: string } = {};
+  let simResult: AgentSimulation | null = null;
+  let simServerError: string | null = null;
+  let simBusy = false;
 
   const fieldRefs = new Map<string, HTMLElement>();
 
@@ -798,7 +818,7 @@ export function mount(ctx: PageCtx): void {
     replace(
       trafficHost,
       card({
-        overline: "03 · Traffic mode",
+        overline: "04 · Traffic mode",
         title: "Traffic mode",
         icon: "zap",
         sub: "Choose how strictly requests to this site are screened right now, or let Verity manage it automatically.",
@@ -842,6 +862,227 @@ export function mount(ctx: PageCtx): void {
       trafficBusy = false;
       renderTraffic();
       toast(errorMessage(err), "error");
+    }
+  };
+
+  // ---- Service agent traffic summary ----------------------------------------
+
+  const renderSummary = (): void => {
+    let body: HTMLElement;
+    if (summaryLoading) {
+      body = loadingBlock("Loading agent traffic…");
+    } else if (summaryError) {
+      body = h(
+        "div",
+        { class: "stack" },
+        callout("danger", "Couldn’t load agent traffic", summaryError),
+        h("div", { class: "row" }, btn("Try again", { variant: "secondary", icon: "refresh", onClick: () => void loadSummary() })),
+      );
+    } else {
+      const sum = agentSummary ?? { blocked: 0, limited: 0, challenged: 0, allowed: 0 };
+      const tiles: [string, number, string, string][] = [
+        ["Blocked", sum.blocked, "var(--chart-blocked)", "Blocked by agent policy"],
+        ["Limited", sum.limited, "var(--chart-rate-limited)", "Rate limited by agent policy"],
+        ["Challenged", sum.challenged, "var(--accent)", "Sent to a challenge"],
+        ["Allowed", sum.allowed, "var(--chart-verified)", "Allowed by agent policy"],
+      ];
+      body = h(
+        "div",
+        { class: "stat-grid" },
+        tiles.map(([label, value, dot, caption]) =>
+          h(
+            "div",
+            { class: "stat-card", dataset: { agentStat: label.toLowerCase() } },
+            h("div", { class: "stat-card__label" }, h("span", { class: "stat-card__dot", style: { background: dot }, attrs: { "aria-hidden": "true" } }), label),
+            h("div", { class: "stat-card__value", text: fmtNumber(value) }),
+            h("div", { class: "stat-card__caption", text: caption }),
+          ),
+        ),
+      );
+    }
+    replace(
+      summaryHost,
+      card({
+        overline: "03 · Service agents",
+        title: "Service agent traffic (24h)",
+        icon: "analytics",
+        sub: "Agent policy decisions recorded over the last 24 hours.",
+        body,
+      }),
+    );
+  };
+
+  const loadSummary = async (): Promise<void> => {
+    summaryLoading = true;
+    summaryError = null;
+    renderSummary();
+    try {
+      const res = await api.agentSummary(siteId);
+      if (!ctx.isCurrent()) return;
+      agentSummary = res;
+      summaryLoading = false;
+      renderSummary();
+    } catch (err) {
+      if (!ctx.isCurrent()) return;
+      summaryLoading = false;
+      summaryError = errorMessage(err);
+      renderSummary();
+    }
+  };
+
+  // ---- Service check simulator ----------------------------------------------
+
+  const formatLimits = (limits: AgentSimulation["decision"]["limits"]): string => {
+    if (!limits) return "";
+    const parts: string[] = [];
+    if (limits.per_minute !== undefined) parts.push(`${fmtNumber(limits.per_minute)}/min`);
+    if (limits.per_day !== undefined) parts.push(`${fmtNumber(limits.per_day)}/day`);
+    return parts.join(" · ");
+  };
+
+  const renderSimResult = (res: AgentSimulation): HTMLElement => {
+    const c = res.classification;
+    const d = res.decision;
+    const actionLabel = AGENT_ACTIONS.find((o) => o.value === d.action)?.label ?? d.action;
+    const modeLabel = TRAFFIC_MODES.find((m) => m.value === res.traffic.mode)?.label ?? res.traffic.mode;
+    const limitText = formatLimits(d.limits);
+    const item = (key: string, label: string, value: string | HTMLElement): HTMLElement =>
+      h(
+        "div",
+        { class: "sim-result__item", dataset: { sim: key } },
+        h("dt", { text: label }),
+        h("dd", {}, value),
+      );
+    const items: HTMLElement[] = [
+      item("class", "Classification", c.class ? h("code", { text: c.class }) : "Human browser"),
+      item("crawler", "Crawler", c.crawler ? h("code", { text: c.crawler }) : "—"),
+      item("verified", "Verified", c.verified ? "Yes" : "No"),
+      item("hosting", "Hosting", c.hosting ? "Yes" : "No"),
+      item("proxy", "Proxy", c.proxy ? "Yes" : "No"),
+      item(
+        "action",
+        "Decision",
+        h("span", { dataset: { action: d.action } }, pill(actionLabel, AGENT_ACTION_TONES[d.action] ?? "neutral", true)),
+      ),
+      item("rule", "Matched rule", d.matched_rule_index >= 0 ? `#${d.matched_rule_index}` : "default"),
+      item("provider", "Challenge provider", d.challenge_provider ? h("code", { text: d.challenge_provider }) : "—"),
+      ...(limitText ? [item("limits", "Limits", limitText)] : []),
+      item(
+        "traffic",
+        "Traffic mode",
+        h(
+          "span",
+          { class: "row" },
+          pill(modeLabel, "neutral"),
+          pill(res.traffic.auto ? "Automatic" : "Manual", res.traffic.auto ? "ok" : "accent", true),
+        ),
+      ),
+    ];
+    return h("dl", { class: "sim-result" }, items);
+  };
+
+  const renderSimulator = (): void => {
+    let uaFieldEl!: HTMLElement;
+    let ipFieldEl!: HTMLElement;
+    const uaInput = input({
+      value: simUa,
+      placeholder: SAMPLE_CHROME_UA,
+      mono: true,
+      disabled: simBusy,
+      attrs: { maxlength: 512, autocomplete: "off" },
+      onInput: (ev) => {
+        simUa = (ev.target as HTMLInputElement).value;
+        if (simErrors.ua) {
+          delete simErrors.ua;
+          setFieldError(uaFieldEl, null);
+        }
+      },
+    });
+    uaFieldEl = field({ label: "User-Agent", control: uaInput, hint: "User-Agent header to classify, 1–512 characters." });
+    if (simErrors.ua) setFieldError(uaFieldEl, simErrors.ua);
+
+    const ipInput = input({
+      value: simIp,
+      placeholder: "203.0.113.10",
+      mono: true,
+      disabled: simBusy,
+      attrs: { autocomplete: "off", inputmode: "text" },
+      onInput: (ev) => {
+        simIp = (ev.target as HTMLInputElement).value;
+        if (simErrors.ip) {
+          delete simErrors.ip;
+          setFieldError(ipFieldEl, null);
+        }
+      },
+    });
+    ipFieldEl = field({ label: "IP address", control: ipInput, hint: "IPv4 or IPv6 address, such as 203.0.113.10." });
+    if (simErrors.ip) setFieldError(ipFieldEl, simErrors.ip);
+
+    const submitBtn = btn(simBusy ? "Simulating…" : "Simulate", { variant: "primary", icon: "search", type: "submit", disabled: simBusy });
+    const form = h(
+      "form",
+      {
+        class: "stack",
+        attrs: { novalidate: "true", "aria-label": "Simulate service check" },
+        on: {
+          submit: (ev) => {
+            ev.preventDefault();
+            void runSimulation();
+          },
+        },
+      },
+      h("div", { class: "form-grid" }, uaFieldEl, ipFieldEl),
+      h("div", { class: "row" }, submitBtn),
+    );
+
+    const errorBox = simServerError ? callout("danger", "Couldn’t run simulation", simServerError) : null;
+    const resultRegion = h(
+      "div",
+      { class: "stack", attrs: { "aria-live": "polite", "aria-atomic": "true" } },
+      simResult ? renderSimResult(simResult) : null,
+    );
+
+    replace(
+      simulatorHost,
+      card({
+        overline: "05 · Service check",
+        title: "Service check simulator",
+        icon: "search",
+        sub: "Preview how a User-Agent and IP address are classified and which policy action applies. This does not send traffic to the site.",
+        body: h("div", { class: "stack" }, form, errorBox, resultRegion),
+      }),
+    );
+  };
+
+  const runSimulation = async (): Promise<void> => {
+    if (simBusy) return;
+    const ua = simUa.trim();
+    const ip = simIp.trim();
+    const nextErrors: { ua?: string; ip?: string } = {};
+    if (!ua) nextErrors.ua = "Enter a User-Agent.";
+    else if (ua.length > 512) nextErrors.ua = "Use at most 512 characters.";
+    if (!ip) nextErrors.ip = "Enter an IP address.";
+    else if (!isValidIp(ip)) nextErrors.ip = "Enter a valid IPv4 or IPv6 address.";
+    simErrors = nextErrors;
+    if (nextErrors.ua || nextErrors.ip) {
+      renderSimulator();
+      return;
+    }
+    simBusy = true;
+    simServerError = null;
+    renderSimulator();
+    try {
+      const res = await api.simulateAgent(siteId, ua, ip);
+      if (!ctx.isCurrent()) return;
+      simBusy = false;
+      simResult = res;
+      renderSimulator();
+      await loadSummary();
+    } catch (err) {
+      if (!ctx.isCurrent()) return;
+      simBusy = false;
+      simServerError = errorMessage(err);
+      renderSimulator();
     }
   };
 
@@ -993,7 +1234,7 @@ export function mount(ctx: PageCtx): void {
     replace(
       integrityHost,
       card({
-        overline: "04 · Integrity checks",
+        overline: "06 · Integrity checks",
         title: "Integrity checks",
         icon: "lock",
         sub: "Fields, links and markers that should never be visited by a person or a well-behaved crawler.",
@@ -1157,7 +1398,9 @@ export function mount(ctx: PageCtx): void {
   const load = async (): Promise<void> => {
     replace(formHost, loadingBlock("Loading access settings…"));
     replace(trafficHost, "");
+    replace(simulatorHost, "");
     replace(integrityHost, loadingBlock("Loading integrity checks…"));
+    void loadSummary();
     try {
       const [detail, integrityResult] = await Promise.all([
         api.getSite(siteId),
@@ -1178,6 +1421,7 @@ export function mount(ctx: PageCtx): void {
       integrityLoading = false;
       renderForm();
       renderTraffic();
+      renderSimulator();
       renderIntegrity();
       updateBar();
     } catch (err) {
@@ -1188,6 +1432,7 @@ export function mount(ctx: PageCtx): void {
         errorState(message, () => void load()),
       );
       replace(trafficHost, "");
+      replace(simulatorHost, "");
       replace(
         integrityHost,
         errorState(message, () => void load()),
@@ -1195,6 +1440,6 @@ export function mount(ctx: PageCtx): void {
     }
   };
 
-  page.append(head, alertHost, formHost, saveBar, trafficHost, integrityHost);
+  page.append(head, alertHost, formHost, saveBar, summaryHost, trafficHost, simulatorHost, integrityHost);
   void load();
 }

@@ -654,3 +654,49 @@ test("data: login config and sign-in challenge posture normalizers", () => {
   assert.equal(d.normalizeSecurity({ posture: { login_challenge_enabled: true } }).posture.login_challenge_enabled, true);
   assert.equal(d.normalizeSecurity({}).posture.login_challenge_enabled, false);
 });
+
+test("format: IPv4 and IPv6 literal validation", () => {
+  const f = m.format;
+  for (const ip of ["203.0.113.10", "0.0.0.0", "255.255.255.255", "2001:db8::1", "::1", "::", "::ffff:192.0.2.1"]) {
+    assert.equal(f.isValidIp(ip), true, ip);
+  }
+  for (const ip of ["", "  ", "999.1.1.1", "1.2.3", "1.2.3.4.5", "01.2.3.4", "203.0.113.10/24", "example.com", "2001:db8:::1", "gggg::1", "1:2:3:4:5:6:7:8:9"]) {
+    assert.equal(f.isValidIp(ip), false, ip);
+  }
+  assert.equal(f.isValidIp(" 2001:db8::1 "), true);
+});
+
+test("data: agent summary and simulation normalizers", () => {
+  const d = m.data;
+  assert.deepEqual(d.normalizeAgentSummary({ blocked: 4, limited: 9, challenged: 6, allowed: 27 }), { blocked: 4, limited: 9, challenged: 6, allowed: 27 });
+  assert.deepEqual(d.normalizeAgentSummary({ blocked: -3, limited: 2.9, challenged: "x" }), { blocked: 0, limited: 2, challenged: 0, allowed: 0 });
+  assert.deepEqual(d.normalizeAgentSummary(null), { blocked: 0, limited: 0, challenged: 0, allowed: 0 });
+
+  const sim = d.normalizeAgentSimulation({
+    classification: { class: "ai_search", crawler: "oai-searchbot", verified: true, hosting: false, proxy: false },
+    decision: { action: "limited", challenge_provider: "", matched_rule_index: 1, limits: { per_minute: 60, per_day: 10000 } },
+    traffic: { mode: "guarded", auto: false },
+  });
+  assert.deepEqual(sim, {
+    classification: { class: "ai_search", crawler: "oai-searchbot", verified: true, hosting: false, proxy: false },
+    decision: { action: "limited", challenge_provider: "", matched_rule_index: 1, limits: { per_minute: 60, per_day: 10000 } },
+    traffic: { mode: "guarded", auto: false },
+  });
+
+  const sparse = d.normalizeAgentSimulation({ decision: { action: "challenge", matched_rule_index: -1, challenge_provider: null, limits: null }, traffic: null });
+  assert.equal(sparse.classification.class, "");
+  assert.equal(sparse.classification.crawler, "");
+  assert.equal(sparse.classification.verified, false);
+  assert.equal(sparse.classification.hosting, false);
+  assert.equal(sparse.classification.proxy, false);
+  assert.equal(sparse.decision.action, "challenge");
+  assert.equal(sparse.decision.challenge_provider, "");
+  assert.equal(sparse.decision.matched_rule_index, -1);
+  assert.equal("limits" in sparse.decision, false);
+  assert.deepEqual(sparse.traffic, { mode: "normal", auto: true });
+
+  const bogus = d.normalizeAgentSimulation({ classification: { class: 7 }, decision: { action: "nope", matched_rule_index: null, limits: { per_minute: "60", per_day: 5 } } });
+  assert.equal(bogus.decision.action, "allow");
+  assert.equal(bogus.decision.matched_rule_index, -1);
+  assert.deepEqual(bogus.decision.limits, { per_day: 5 });
+});

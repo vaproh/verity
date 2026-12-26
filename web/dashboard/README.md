@@ -301,4 +301,4 @@ alternatives (raw arrays, `{sites: […]}` / `{keys: […]}` / `{decisions: […
 
 ## Access page
 
-The **Access** page (`#/access`) configures action policies (assurance, TTL, client IP binding, mint quotas), the crawler/agent policy with a balanced preset, traffic mode (automatic or manual normal/guarded/under_attack/block_new), and integrity markers (`/c/<token>` canaries with hit counts).
+The **Access** page (`#/access`) configures action policies (assurance, TTL, client IP binding, mint quotas), the crawler/agent policy with a balanced preset, service agent traffic over the last 24 hours, a service check simulator that previews classification (User-Agent + IP) and the resulting policy action without sending traffic, traffic mode (automatic or manual normal/guarded/under_attack/block_new), and integrity markers (`/c/<token>` canaries with hit counts).

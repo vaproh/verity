@@ -412,6 +412,23 @@ export function validateThresholds(t: Thresholds): ThresholdValidation {
   };
 }
 
+const IPV4_RE = /^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+const IPV6_CHARS_RE = /^[0-9a-fA-F:.]+$/;
+
+/** Accepts a literal IPv4 or IPv6 address (client-side check; the server is authoritative). */
+export function isValidIp(raw: string): boolean {
+  const s = raw.trim();
+  if (!s) return false;
+  if (IPV4_RE.test(s)) return true;
+  if (!s.includes(":") || !IPV6_CHARS_RE.test(s)) return false;
+  try {
+    new URL(`http://[${s}]/`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Parse an integer input, returning NaN for blanks/invalid text. */
 export function parseIntStrict(raw: string): number {
   const s = raw.trim();

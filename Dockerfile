@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1
 # Verity is built from committed frontend bundles and asset packs, so the
 # image build needs Go only — no Node.js stage and no runtime Node.js.
-FROM golang:1.26-alpine AS build
+# The build stage runs on the build host's platform and cross-compiles for the
+# target platform (pure Go, CGO disabled), so multi-arch builds need no QEMU.
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
 
 WORKDIR /src
 RUN apk add --no-cache ca-certificates
@@ -11,8 +13,10 @@ RUN go mod download
 
 COPY . .
 
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
 ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -trimpath \
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
     -ldflags="-s -w -X main.Version=${VERSION}" \
     -o /out/verity ./cmd/verity
 

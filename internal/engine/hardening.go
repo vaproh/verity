@@ -362,6 +362,27 @@ func (e *Engine) FingerprintHash(fp map[string]any) string {
 	return token.HMAC(e.secret, "fp:"+string(b))[:32]
 }
 
+func fpNumber(fp map[string]any, key string) (float64, bool) {
+	if fp == nil {
+		return 0, false
+	}
+	switch n := fp[key].(type) {
+	case float64:
+		return n, true
+	case float32:
+		return float64(n), true
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case json.Number:
+		f, err := n.Float64()
+		return f, err == nil
+	default:
+		return 0, false
+	}
+}
+
 func fingerprintSuspicious(fp map[string]any) bool {
 	if fp == nil {
 		return false
@@ -372,7 +393,84 @@ func fingerprintSuspicious(fp map[string]any) bool {
 	if p, ok := fp["platform"].(string); ok && strings.Contains(strings.ToLower(p), "headless") {
 		return true
 	}
+	if pts, _ := behaviorRisk(fp); pts >= 25 {
+		return true
+	}
 	return false
+}
+
+// behaviorRisk reports an additive risk signal from aggregate-only widget
+// interaction summaries. Missing or empty behavior data is never suspicious.
+func behaviorRisk(fp map[string]any) (points int, explanation string) {
+	trusted, ok := fpNumber(fp, "trusted")
+	if !ok {
+		return 0, ""
+	}
+	ptr, _ := fpNumber(fp, "ptr")
+	key, _ := fpNumber(fp, "key")
+	if ptr <= 0 && key <= 0 {
+		return 0, ""
+	}
+	if trusted == 0 {
+		return 25, "pointer/keyboard events observed with no trusted browser events"
+	}
+	if trusted > 0 && trusted < 40 {
+		return 8, "low ratio of trusted browser interaction events"
+	}
+	return 0, ""
+}
+
+func bandRank(band string) int {
+	switch band {
+	case domain.BandPassive:
+		return 0
+	case domain.BandMonitor:
+		return 1
+	case domain.BandChallenge:
+		return 2
+	case domain.BandStrong:
+		return 3
+	case domain.BandBlock:
+		return 4
+	default:
+		return -1
+	}
+}
+
+func riskBandForScore(score int, th domain.RiskThresholds) (band, action string) {
+	switch {
+	case score < th.PassiveApprove:
+		return domain.BandPassive, domain.ActionAllow
+	case score < th.Monitor:
+		return domain.BandMonitor, domain.ActionMonitor
+	case score < th.Challenge:
+		return domain.BandChallenge, domain.ActionChallenge
+	case score < th.Strong:
+		return domain.BandStrong, domain.ActionStrongChallenge
+	default:
+		return domain.BandBlock, domain.ActionBlock
+	}
+}
+
+// raiseRiskBand adds points to the report score and may raise, never lower,
+// the risk band according to the site's thresholds.
+func raiseRiskBand(report *domain.RiskReport, cfg *domain.SiteConfig, points int) {
+	if report == nil || cfg == nil || points <= 0 {
+		return
+	}
+	score := report.Score + points
+	if score > 100 {
+		score = 100
+	}
+	if score < report.Score {
+		score = report.Score
+	}
+	report.Score = score
+	band, action := riskBandForScore(score, cfg.Risk.Thresholds)
+	if bandRank(band) >= bandRank(report.Band) {
+		report.Band = band
+		report.Action = action
+	}
 }
 
 // --- traffic modes ---

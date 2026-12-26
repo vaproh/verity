@@ -748,6 +748,15 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 		}
 		report.Action = report.Band
 	}
+	if e.Hardened() {
+		if points, why := behaviorRisk(req.Fingerprint); points > 0 {
+			report.Signals = append(report.Signals, domain.Signal{
+				Name: "browser.behavior", Category: domain.CategoryBrowser, Value: req.Fingerprint["trusted"],
+				Confidence: 0.7, Available: true, Explanation: why, Disposition: domain.DispositionSuspicious, Points: points,
+			})
+			raiseRiskBand(&report, cfg, points)
+		}
+	}
 
 	// 5. Select an action from the risk band.
 	e.counter.Inc("req:"+ipHash, now)

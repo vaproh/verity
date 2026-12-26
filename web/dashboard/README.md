@@ -1,0 +1,246 @@
+# Verity admin console (`web/dashboard`)
+
+The administration dashboard for Verity: a framework-free TypeScript single-page app
+(`#/overview`, `#/analytics`, `#/sites`, `#/keys`, `#/challenges`, `#/appearance`,
+`#/intelligence`, `#/assets`, `#/security`, `#/login`) built with esbuild and served by
+the Go binary at `/admin/`.
+
+No runtime dependencies. No inline scripts, no `eval`, no external fonts, scripts or
+images — everything ships in `dist/` so it works under a strict CSP
+(`script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'`).
+All API data is rendered with `textContent` / DOM APIs; `innerHTML` is used only for
+static, trusted SVG icon markup and the brand mark.
+
+## Commands (from the repository root)
+
+```bash
+npm run build:dashboard        # node web/dashboard/build.mjs → web/dashboard/dist
+npx tsc -p web/dashboard/tsconfig.json --noEmit
+npm run test:dashboard         # node --test web/dashboard/test/ (unit tests)
+npm run test:e2e:dashboard     # playwright test -c web/dashboard/playwright.config.ts
+node web/dashboard/mock/server.mjs   # mock API + dashboard + widget on :4173
+```
+
+Open `http://localhost:4173/admin/` and sign in with **`admin` / `verity-admin-123`**.
+
+Playwright uses `VERITY_CHROMIUM_PATH` if set, otherwise the cached Chromium at
+`~/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome`, launched with `--no-sandbox`.
+`test:e2e:dashboard` starts the mock server automatically (or reuses one already on
+port 4173).
+
+## Layout
+
+```
+web/dashboard/
+├── build.mjs                  esbuild bundle (app.js + app.css minified, es2020), copies index.html + fonts
+├── tsconfig.json              strict TS for src/
+├── playwright.config.ts       e2e config (Chromium, mock webServer)
+├── mock/server.mjs            dependency-free mock of the admin API + static server + widget stub
+├── src/
+│   ├── index.html             single page shell (no inline script/style)
+│   ├── main.ts                boot, auth gate, hash router, sidebar/top bar shell, mobile drawer
+│   ├── api.ts                 typed fetch client (/api/v1/admin), CSRF header, 401/429 handling
+│   ├── store.ts               admin + sites + selected site (localStorage: selection only)
+│   ├── data.ts                shared types, defaults, tolerant response normalizers
+│   ├── format.ts              pure formatters, parsers and validators
+│   ├── charts.ts              pure chart geometry + SVG time-series renderer/tooltip
+│   ├── snippets.ts            pure integration snippet generators + preview option builder
+│   ├── routes.ts              pure route table + hash parsing
+│   ├── icons.ts               hand-drawn 1.6px stroke SVG icons + V-check brand mark
+│   ├── ui.ts                  h(), modal/confirm/secret dialogs, toasts, copy, tabs, toggles, fields…
+│   ├── styles.css             design tokens + components + pages + responsive + reduced motion
+│   ├── fonts/                 Inter Variable + JetBrains Mono (woff2) with their OFL license texts
+│   └── pages/                 login, overview, analytics, sites, keys, challenges, appearance,
+│                              intelligence, assets, security, plus shared helpers and createSite dialog
+├── test/
+│   ├── unit.test.mjs          formatters, validators, chart geometry, snippets, routes, normalizers
+│   └── e2e/*.spec.ts          Playwright: auth, overview, sites, keys, configure, assets, analytics,
+│                              security, axe accessibility scans
+└── dist/                      committed build output (app.js, app.css, index.html, fonts/)
+```
+
+### Build output
+
+`npm run build:dashboard` wipes and rebuilds `dist/`: `index.html` (copied), `app.js`
+(ES module, minified), `app.css` (minified; fonts emitted to `dist/fonts/` with their
+OFL license texts). `index.html` references `./app.css` and `./app.js` relatively so it
+works under `/admin/` without a `<base>` tag. The build prints per-file sizes and warns
+above the 900 KB budget (currently ≈ 783 KB, dominated by the Inter variable font).
+
+## Design — "Verity verification console"
+
+A calm, editorial security instrument rather than a template dashboard:
+
+- **Palette:** warm paper canvas `#f6f5f1`, card `#fcfbf8`, ink `#141416`, hairline rules
+  `#e3e1da`; one confident ultramarine accent `#4f46e5` (widget-compatible), vermilion
+  `#c53d24` for destructive/blocked, emerald `#15803d` for success, amber `#b45309` for
+  warnings, teal `#0f766e` for the monitor band.
+- **Type:** Inter variable for UI; JetBrains Mono for overline labels (11px, uppercase,
+  letter-spaced), identifiers, code and tabular numerals. Bundled locally, with solid
+  system fallbacks in the stack and `font-display: swap`.
+- **Signature motifs:** the rounded indigo tile with a white "V-check" mark; a segmented
+  0–100 risk-band meter (green → teal → indigo → amber → vermilion) on login and in
+  Browser intelligence; mono overlines with hairline rules that structure every section.
+- **Layout:** 236px fixed sidebar with grouped nav (Monitor / Configure / System),
+  environment chip and admin block; sticky top bar with breadcrumb, global site selector
+  and the page's primary contextual action. Below 900px the sidebar becomes an off-canvas
+  drawer (focus trap, Esc, overlay click, focus return, inert background) and the top bar
+  wraps the site selector onto its own row.
+- **States:** every button, input, toggle, tab and row has hover, active, focus-visible
+  (2px accent ring), disabled and loading states; skeletons/spinners while loading;
+  helpful empty states; error states with retry; toasts in a polite live region; modals
+  with focus trap, Esc/overlay close and focus return. `prefers-reduced-motion` disables
+  animations and transitions.
+- **Fonts:** `InterVariable.woff2` (SIL OFL, 343 KB), `JetBrainsMono-Regular/SemiBold.woff2`
+  (SIL OFL, ~90 KB each). License texts ship in `dist/fonts/OFL-*.txt`.
+
+## Pages
+
+| Route | What it does |
+|---|---|
+| `#/overview` | Onboarding with 3 steps when there are no sites; otherwise 24h metric strip (5 tiles), 24h activity chart with toggleable legend and hover/keyboard tooltip, challenge mix bars, recent risk decisions (limit 6), quick-start embed snippet with copy, recent audit activity. |
+| `#/analytics` | Range segmented (24h/7d/30d) + refresh; 8 stat cards; SVG time-series with legend toggles, hover/keyboard tooltip, `role="img"` summary and an expandable data-table alternative; challenge-type table; risk-band distribution; latency/completion tiles; top actions; empty state for zero traffic. |
+| `#/sites` | Sites table (name, id, active public key with copy, 24h requests/verified, created, actions). Create dialog shows the secret key once with embed snippet. Detail drawer with stats, key, config shortcuts and delete. Delete requires typing the exact site name. |
+| `#/keys` | Active public key with copy, key history, rotate flow (confirm → secret shown once), six copyable snippet tabs: HTML, React, Vue, Svelte, Verify (Go), Verify (cURL). |
+| `#/challenges` | Adaptive policy (passive approval, audio alternative, interactive/strong order chips), provider settings (PoW 10–26, arithmetic ops + difficulty, image mode/categories/grid/attempts, text length/font/background/attempts, audio language/length/attempts), origins + hostnames with line validation. Save bar with dirty state; PATCH sends only `{challenge, origins, hostnames}`. |
+| `#/appearance` | Theme, size, locale, branding, 7-color palette (swatches + validated hex, presets Indigo/Emerald/Rose/Mono), radius 0–24, font, logo, background. Live preview renders the real `/widget.js` with unsaved options (`Verity.render(mount, {theme, size, colors, radius, font, logo, background, branding, locale, apiBase})`), canvas switch (Paper/Ink/Checker; `auto` resolves against the canvas), friendly placeholder if the widget is missing or renders nothing. Save bar: Restore defaults, Reset to saved, Save. |
+| `#/intelligence` | Live 0–100 band meter with 5 bands driven by four threshold inputs (strictly ascending validation), six collector cards with toggles and the real signal names, dispositions legend, collapsible "Advanced: signal weights" table (0–10, duplicate/empty validation), save bar, and recent decisions table (limit 25) with inline expansion showing every signal (category, disposition, value, confidence, signed points, "unavailable — contributes 0", explanation). |
+| `#/assets` | Built-in library + per-site uploads. Stats (built-ins, site uploads, quota), scope segmented, category filter chips (7 + Custom), debounced search, pack select, responsive card grid with lazy images and error fallback, Load more pagination (60/page), upload dialog (single file via FormData; drag & drop; 413/415/422 friendly errors; result summary), delete uploads with confirmation. Built-ins are read-only. |
+| `#/security` | Change password form (inline + server errors), 15 posture tiles, rate limit table, hardening checklist, audit log with All/Warn/Error filters, expandable pretty-printed JSON `data` in `<pre>` and refresh. |
+| `#/login` | Dark brand panel (dot grid, headline, three feature lines, risk-meter specimen) + sign-in form. Remembers the intended route, shows inline errors and 429 messages, and stores the CSRF token only in memory. |
+
+## Auth & API behaviour
+
+- Boot calls `GET /api/v1/admin/me`; `200` enters the app, `401` shows login, other
+  failures show a retryable error screen. After login the app re-reads `/me` (for
+  environment/version) and loads sites.
+- Every request uses `credentials: "same-origin"`; every mutating request sends
+  `X-CSRF-Token` from memory. CSRF tokens are never written to `localStorage` or
+  `sessionStorage`.
+- Any `401` from an authenticated call clears state and shows login with
+  "Your session ended…"; after re-authentication you return to the route you were on.
+  `429` responses show the server message prefixed with "Too many requests:".
+- The selected site id is persisted under `verity.selectedSite`; the global site selector
+  drives Analytics, API keys, Challenges, Appearance, Browser intelligence and Assets.
+  Creating the first site selects it automatically.
+- Hash router: `#/overview`, `#/analytics`, `#/sites`, `#/keys`, `#/challenges`,
+  `#/appearance`, `#/intelligence`, `#/assets`, `#/security`, `#/login`; unknown hashes
+  resolve to overview (with `history.replaceState`).
+
+## Mock server (`mock/server.mjs`)
+
+Plain Node `http`, no dependencies, in-memory state, resets on restart:
+
+- Admin auth: cookie `verity_admin=<token>; HttpOnly; SameSite=Strict; Path=/`, login
+  `admin` / `verity-admin-123`, CSRF enforced on every mutating admin route (403
+  `csrf_invalid` otherwise).
+- Seeds 2 sites (Nimbus Store, Harbor Docs) with keys, config history and stats;
+  154 built-in assets (7 categories × 22, served as generated SVG illustrations);
+  16 risk decisions for Nimbus and 6 for Harbor; 14+ audit entries.
+- Analytics fixtures are deterministic per site/range/time bucket (24 hourly or 7/30
+  daily buckets) with internally consistent totals; Harbor Docs has an audio type with
+  `null` completion percentiles to exercise "—"; new sites return zero analytics.
+- Real endpoints: `/login`, `/logout`, `/me`, `/password` (validates current password
+  and ≥10 chars), `/sites` CRUD, `/sites/{id}` GET/PATCH (JSON merge patch, null reverts
+  to default, unknown keys rejected, server-side validation), `/sites/{id}/keys`,
+  `/sites/{id}/keys/rotate`, `/analytics`, `/risk/decisions`, `/assets` GET/POST/DELETE,
+  `/security`.
+- Uploads: multipart parsing without libraries; content sniffing for PNG/JPEG/WebP;
+  >20 MB → 413, unsupported content → 415, >5 MiB image → 413, missing site → 422,
+  quota 500 → 422; duplicates → `{imported: 0, skipped: 1}`; ZIP → 200 with an explanatory
+  error (not imported). PNG/JPEG/WebP dimensions are read from headers; uploads are
+  stored in memory and served at `/api/v1/assets/{id}/image`.
+- Serves `dist/*` at `/admin/` (SPA fallback for extension-less paths), `/widget.js` from
+  `web/widget/dist/widget.js` when built, otherwise a small preview stub that implements
+  `window.Verity.render/reset/destroy/getResponse` with a styled placeholder card.
+- Also implements the public widget endpoints the preview needs:
+  `GET /api/v1/sites/{public_key}/config`, `GET /api/v1/assets/{id}/image`,
+  `POST /api/v1/challenges` (mock: immediately returns a verified `vfy_mock_…` token so
+  the real widget shows its verified state), and `POST /api/v1/siteverify`.
+- Test helper: `POST /__mock/reset` (optional `?empty=1`) wipes mutable state and reseeds;
+  used by every e2e test for isolation.
+
+## Tests
+
+- **Unit** (`test/unit.test.mjs`): bundles the pure modules with esbuild and imports them
+  in Node. 18 tests covering number/percent/ms/byte/TTL/date/relative formatting, hex
+  colors, origins/hostnames parsing, threshold validation, identifier helpers, nice axis
+  scales, time-series geometry invariants (bar bounds, stacks ≤ requests, hidden series,
+  zero data), band segments, band/rank percentages, snippet generation, preview option
+  resolution (`auto` vs canvas), route parsing, config defaults and all response
+  normalizers (flat and wrapped shapes, missing fields).
+- **E2E** (`test/e2e/*.spec.ts`): auth (wrong/correct password, intended route, logout,
+  expired session, boot 401, mobile drawer), overview, sites, keys, challenges,
+  appearance, intelligence, assets, analytics, security and axe scans (login, every page,
+  dialogs, expanded decision, open mobile drawer). Each test resets the mock first.
+
+## Mock server vs. real backend
+
+The dashboard targets the contract in `docs/API.md`. Where the docs leave response
+envelopes open, `src/data.ts` normalizes tolerantly (see "Assumptions" below). The mock
+server returns the shapes the dashboard prefers; the normalizers accept the common
+alternatives (raw arrays, `{sites: […]}` / `{keys: […]}` / `{decisions: […]}` /
+`{assets: […]}` wrappers, nested `{site: {…}, key: {…}}` on create).
+
+## Assumptions & contract ambiguities
+
+1. **Admin response envelopes.** `docs/API.md` lists endpoints but not every JSON envelope.
+   The mock uses: `GET /sites → {sites:[…flat site + public_key + *_24h stats]}`,
+   `POST /sites → {site, key:{public_key, secret_key}, public_key, secret_key}`,
+   `GET /sites/{id} → {site:{id,name,created_at,updated_at}, public_key, keys, config, stats_24h}`,
+   `GET /sites/{id}/keys → {keys:[…]}`, `POST …/keys/rotate → {key:{public_key, secret_key}, public_key, secret_key}`,
+   `GET /risk/decisions → {decisions:[…]}`, `GET /assets → {assets, total, limit, offset, quota:{used, limit}}`,
+   `POST /assets → {imported, skipped, errors, assets?}`, `GET /security → {posture, audit}`.
+   The client tolerates missing `total`/`quota`, raw arrays and nested wrappers.
+2. **Sites list stats.** The list endpoint is not documented to include 24h counters. If
+   flat `requests_24h`/`verified_24h` or `stats_24h` are absent, the Sites page fetches
+   `GET /sites/{id}` per row to fill stats.
+3. **Upload response.** Assumed to report `{imported, skipped, errors}` (counts + string
+   errors); a single `{asset: …}` response is treated as one import. ZIP imports are not
+   available in the mock.
+4. **Asset list quota.** Uses `quota: {used, limit}` when present; otherwise derives
+   `used` from the site-scope total and assumes the documented default limit of 500.
+   `category=custom` filtering is done client-side for that chip, as the backend list may
+   only know built-in categories.
+5. **Password errors.** Wrong current password is expected to be a `400`/`422` validation
+   error (the mock returns 400). A `401` from `POST /admin/password` is treated as an
+   expired session like any other admin call.
+6. **Change-password session.** Assumed the existing session and CSRF token stay valid
+   after a successful password change.
+7. **Strong verification order.** The server allows an empty `strong_order`; the UI
+   requires at least one strong challenge (per the dashboard brief) to avoid a band with
+   no fallback. Interactive order likewise requires at least one.
+8. **`text.font` values** follow `internal/domain/config.go` (`sans`, `mono`, `bold`,
+   `mono-bold` — labelled "Mono bold").
+9. **Risk signal "effective points".** Decision signals from the API carry `points` and
+   `confidence`; applied weight-overrides are not part of the persisted decision. The
+   expanded table shows the signal's signed `points` (with confidence in its own column)
+   rather than recomputing a weighted value that might differ from what was applied.
+10. **Integrations snippets.** React/Vue/Svelte snippets assume wrapper packages
+    `@verity/react`, `@verity/vue`, `@verity/svelte` exporting `VerityCaptcha` with
+    `sitekey`, `action`, `serverUrl` props and `onVerify`/`onExpire` callbacks (the
+    `integrations/` directory was not present when this was written). The Go snippet
+    mirrors the `verity.Middleware(cfg, handler)` example in `docs/API.md`.
+11. **`/admin/me` environment/version.** Shown in the sidebar chip and footer when
+    provided; hidden/neutral when absent.
+12. **Widget preview detection.** The real widget attaches an open Shadow DOM to the host
+    element and renders asynchronously, so success is detected by child nodes *or* a
+    non-empty `shadowRoot`; if neither appears within ~350 ms a friendly "Preview
+    unavailable" placeholder is shown instead of an empty canvas.
+13. **Landing route for `#/login`.** Authenticated visits redirect to `#/overview`;
+    unauthenticated visits to any other route remember the intended hash.
+
+## Known limitations
+
+- Unsaved changes on Challenges / Appearance / Browser intelligence are not guarded when
+  navigating away (the Discard button resets explicitly; reloading the page drops edits).
+- The site detail "delete" and asset "delete" rely on the server cascading behaviour; the
+  UI refreshes from the API afterwards.
+- Built-in thumbnails fall back to a neutral placeholder if `/api/v1/assets/{id}/image`
+  fails; the mock serves generated SVG illustrations for built-ins.
+- Analytics chart tooltips are pointer/keyboard driven; touch users get the expandable
+  data table as the complete alternative.
+- No dark console theme (light theme is primary); the widget's own dark theme is previewed
+  via the canvas switch.
+- Very large asset libraries paginate 60 at a time; client-side "Custom"/pack filters only
+  apply to pages already loaded.

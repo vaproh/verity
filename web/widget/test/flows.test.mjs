@@ -137,7 +137,8 @@ test("arithmetic: prompt, wrong answer attempts, keyboard Enter submit, success 
 
     const verifyBtn = root.querySelector("[data-act=verify]");
     assert.equal(verifyBtn.disabled, true, "verify disabled while empty");
-    assert.equal(root.querySelector(".v-timer").textContent, "2:00");
+    // The countdown may already have ticked to 1:59 on a slow machine.
+    assert.match(root.querySelector(".v-timer").textContent, /^(2:00|1:59)$/);
     assert.equal(root.querySelector(".v-attempts"), null);
 
     // wrong answer via Enter key

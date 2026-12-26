@@ -5,6 +5,10 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -75,6 +79,21 @@ func noisePNG(t testing.TB, w, h int) []byte {
 		t.Fatal(err)
 	}
 	return buf.Bytes()
+}
+
+// fastTestHash produces a valid pbkdf2-sha256 hash with a low iteration count
+// so admin logins in tests are fast and do not straddle rate-limit windows.
+func fastTestHash(t testing.TB, password string) string {
+	t.Helper()
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		t.Fatal(err)
+	}
+	key, err := pbkdf2.Key(sha256.New, password, salt, 1000, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "pbkdf2-sha256$1000$" + base64.RawStdEncoding.EncodeToString(salt) + "$" + base64.RawStdEncoding.EncodeToString(key)
 }
 
 type apiTest struct {
@@ -178,6 +197,13 @@ func newAPITest(t testing.TB, tweak func(*config.Config)) *apiTest {
 	cfg.Admin.Password = testAdminPassword
 	if tweak != nil {
 		tweak(&cfg)
+	}
+	// PBKDF2 at 600k iterations is deliberately slow (~0.3-1.5s per verify).
+	// Tests do not need that cost, so hash the configured test password with
+	// 1000 iterations (the verifier reads the iteration count from the hash).
+	if cfg.Admin.Password != "" && cfg.Admin.PasswordHash == "" {
+		cfg.Admin.PasswordHash = fastTestHash(t, cfg.Admin.Password)
+		cfg.Admin.Password = ""
 	}
 	ctx := context.Background()
 	store, err := sqlite.Open(cfg.Database.Path, 4)

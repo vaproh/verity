@@ -254,6 +254,55 @@ JSON bodies are never read. Options mirror the WSGI middleware, with
 callable such as `JSONResponse`, or `None`; may be async) and
 `format_error(error) -> dict`, plus `require_assurance` and `allow_limited`.
 
+## Integrity markers
+
+Mirrors the Go SDK's `IntegrityMiddleware`: injects randomized hidden fields
+before every `</form>`, decoy links before the last `</body>`, and an optional
+harmless hidden agent directive. Only `text/html` responses up to
+`MaxBodyBytes` (default 2 MiB) are rewritten; other content types and larger
+responses pass through untouched. Rewritten responses get
+`Cache-Control: no-store` and a recalculated `Content-Length`.
+
+```python
+from verity.integrity import (
+    IntegrityMarker,
+    IntegrityOptions,
+    inject_integrity_markers,
+    IntegrityWSGIMiddleware,
+    IntegrityFlaskMiddleware,
+    IntegrityDjangoMiddleware,
+    IntegrityASGIMiddleware,
+)
+
+markers = [IntegrityMarker(url="https://captcha.example/c/vc_...", token="vc_...")]
+opts = IntegrityOptions(include_directive=False)  # max_body_bytes=2 MiB, field_name_prefix="x-svc-"
+
+# Pure helper (str in -> str out, bytes in -> bytes out):
+html = inject_integrity_markers("<form></form>", markers, opts)
+
+# WSGI:
+app = IntegrityWSGIMiddleware(app, markers, opts)
+
+# Flask (registers an after_request hook and returns a Response with rewritten body):
+integrity = IntegrityFlaskMiddleware(markers, opts)
+integrity.init_app(flask_app)
+
+# ASGI (FastAPI/Starlette):
+app.add_middleware(IntegrityASGIMiddleware, markers=markers, options=opts)
+```
+
+Django (`MIDDLEWARE` path `verity.integrity.IntegrityDjangoMiddleware`) reads
+`VERITY_INTEGRITY_MARKERS` (list of `IntegrityMarker`/dicts),
+`VERITY_INTEGRITY_OPTIONS` (`IntegrityOptions`/dict), or
+`VERITY_INTEGRITY_MAX_BODY_BYTES`, `VERITY_INTEGRITY_INCLUDE_DIRECTIVE`,
+`VERITY_INTEGRITY_FIELD_NAME_PREFIX`; constructor arguments override settings.
+Options may also be passed as `markers`/`options` keyword arguments to the
+other middlewares. Markers with blank URL and token are ignored; with no valid
+markers responses pass through untouched. Large streaming bodies switch to
+pass-through once the cap is exceeded (buffered prefix is flushed unchanged);
+Flask streaming responses and Django streaming/huge bodies are left untouched.
+`IntegrityMiddleware` is an alias for `IntegrityWSGIMiddleware`.
+
 ## Error codes
 
 | Code | Typed exception | Cause | Middleware HTTP status |

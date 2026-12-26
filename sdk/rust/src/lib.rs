@@ -4,10 +4,13 @@
 //! integrations live behind cargo features:
 //! - `axum`: Tower layer inserting [`SiteVerifyResponse`] into request extensions.
 //! - `actix-web`: actix-web 4 middleware with the same behaviour.
+//! - [`integrity`]: framework-neutral HTML integrity-marker injection (plus
+//!   optional `axum`/`actix-web` response middleware).
 
 pub mod client;
 pub mod error;
 pub mod extract;
+pub mod integrity;
 
 #[cfg(feature = "actix-web")]
 pub mod actix;
@@ -29,4 +32,8 @@ pub use extract::{
     extract_token, is_form_content_type, is_json_content_type, media_type, normalize_remote_ip,
     read_bounded_body, token_from_form_body, token_from_headers, token_from_query,
     DEFAULT_TOKEN_FIELD, MAX_FORM_BODY_BYTES,
+};
+pub use integrity::{
+    inject_integrity_markers, IntegrityMarker, IntegrityOptions, DEFAULT_FIELD_NAME_PREFIX,
+    DEFAULT_MAX_BODY_BYTES,
 };

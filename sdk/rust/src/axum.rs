@@ -25,10 +25,11 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use axum::body::{to_bytes, Body};
+use axum::body::{to_bytes, Body, Bytes};
 use axum::extract::{ConnectInfo, Request};
-use axum::http::{header, StatusCode};
+use axum::http::{header, HeaderValue, Method, StatusCode};
 use axum::response::Response;
+use futures_util::{stream as futures_stream, StreamExt};
 use tower::{Layer, Service};
 
 use crate::client::{check_response_with_options, Client, SiteVerifyResponse};
@@ -37,6 +38,7 @@ use crate::extract::{
     extract_token, is_form_content_type, is_json_content_type, normalize_remote_ip,
     token_from_headers, DEFAULT_TOKEN_FIELD, MAX_FORM_BODY_BYTES,
 };
+use crate::integrity::{inject_integrity_markers, IntegrityMarker, IntegrityOptions};
 
 /// Custom error response handler for the axum layer.
 pub type ErrorHandler = Arc<dyn Fn(&Error) -> Response + Send + Sync>;
@@ -291,4 +293,160 @@ where
 /// Convenience helper to read the verified result from request extensions.
 pub fn verified(request: &Request) -> Option<&SiteVerifyResponse> {
     request.extensions().get::<SiteVerifyResponse>()
+}
+
+/// Tower layer that injects Verity integrity markers into `text/html`
+/// responses up to [`IntegrityOptions::max_body_bytes`].
+///
+/// Responses with other content types, `HEAD` requests, declared bodies above
+/// the cap, and bodies that stream past the cap are passed through untouched
+/// (streaming overflow is re-wrapped so no bytes are lost). Rewritten
+/// responses get a recalculated `Content-Length` and `Cache-Control: no-store`;
+/// status and all other headers are preserved.
+#[derive(Clone)]
+pub struct IntegrityLayer {
+    markers: Vec<IntegrityMarker>,
+    options: IntegrityOptions,
+}
+
+impl IntegrityLayer {
+    /// Build a layer with the default options (2 MiB cap, no directive,
+    /// `x-svc-` field prefix).
+    pub fn new(markers: impl IntoIterator<Item = IntegrityMarker>) -> Self {
+        Self {
+            markers: markers.into_iter().collect(),
+            options: IntegrityOptions::default(),
+        }
+    }
+
+    /// Build a layer with explicit options.
+    pub fn with_options(
+        markers: impl IntoIterator<Item = IntegrityMarker>,
+        options: IntegrityOptions,
+    ) -> Self {
+        Self {
+            markers: markers.into_iter().collect(),
+            options: options.normalized(),
+        }
+    }
+
+    /// Override options after construction.
+    pub fn options(mut self, options: IntegrityOptions) -> Self {
+        self.options = options.normalized();
+        self
+    }
+}
+
+impl<S> Layer<S> for IntegrityLayer {
+    type Service = IntegrityService<S>;
+
+    fn layer(&self, inner: S) -> Self::Service {
+        IntegrityService {
+            inner,
+            layer: self.clone(),
+        }
+    }
+}
+
+/// Service produced by [`IntegrityLayer`].
+#[derive(Clone)]
+pub struct IntegrityService<S> {
+    inner: S,
+    layer: IntegrityLayer,
+}
+
+impl<S> Service<Request> for IntegrityService<S>
+where
+    S: Service<Request, Response = Response> + Clone + Send + 'static,
+    S::Future: Send + 'static,
+{
+    type Response = Response;
+    type Error = S::Error;
+    type Future = Pin<Box<dyn Future<Output = Result<Response, S::Error>> + Send>>;
+
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        self.inner.poll_ready(cx)
+    }
+
+    fn call(&mut self, request: Request) -> Self::Future {
+        let clone = self.inner.clone();
+        let mut inner = std::mem::replace(&mut self.inner, clone);
+        let layer = self.layer.clone();
+        Box::pin(async move {
+            let is_head = request.method() == Method::HEAD;
+            let response = inner.call(request).await?;
+            if is_head || layer.markers.is_empty() {
+                return Ok(response);
+            }
+            let is_html = response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .map(|value| value.to_ascii_lowercase().contains("text/html"))
+                .unwrap_or(false);
+            if !is_html {
+                return Ok(response);
+            }
+            let opts = layer.options.normalized();
+            if let Some(length) = response
+                .headers()
+                .get(header::CONTENT_LENGTH)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.trim().parse::<u64>().ok())
+            {
+                if length > opts.max_body_bytes as u64 {
+                    return Ok(response);
+                }
+            }
+            let (mut parts, body) = response.into_parts();
+            let mut data_stream = body.into_data_stream();
+            let mut buffered: Vec<u8> = Vec::new();
+            let mut initial: Vec<Result<Bytes, axum::Error>> = Vec::new();
+            let mut overflow = false;
+            while let Some(item) = data_stream.next().await {
+                match item {
+                    Ok(bytes) => {
+                        if buffered.len() + bytes.len() > opts.max_body_bytes {
+                            overflow = true;
+                            if !buffered.is_empty() {
+                                initial.push(Ok(Bytes::from(std::mem::take(&mut buffered))));
+                            }
+                            initial.push(Ok(bytes));
+                            break;
+                        }
+                        buffered.extend_from_slice(&bytes);
+                    }
+                    Err(error) => {
+                        overflow = true;
+                        if !buffered.is_empty() {
+                            initial.push(Ok(Bytes::from(std::mem::take(&mut buffered))));
+                        }
+                        initial.push(Err(error));
+                        break;
+                    }
+                }
+            }
+            if overflow {
+                let head = futures_stream::iter(initial.into_iter().map(|item| match item {
+                    Ok(bytes) => Ok::<Bytes, std::io::Error>(bytes),
+                    Err(error) => Err(std::io::Error::other(error)),
+                }));
+                let tail = data_stream.map(|item| match item {
+                    Ok(bytes) => Ok::<Bytes, std::io::Error>(bytes),
+                    Err(error) => Err(std::io::Error::other(error)),
+                });
+                let body = Body::from_stream(head.chain(tail));
+                return Ok(Response::from_parts(parts, body));
+            }
+            let rewritten = inject_integrity_markers(&buffered, &layer.markers, &opts);
+            parts.headers.remove(header::CONTENT_LENGTH);
+            if let Ok(value) = HeaderValue::from_str(&rewritten.len().to_string()) {
+                parts.headers.insert(header::CONTENT_LENGTH, value);
+            }
+            parts
+                .headers
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            Ok(Response::from_parts(parts, Body::from(rewritten)))
+        })
+    }
 }

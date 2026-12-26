@@ -62,6 +62,20 @@ from .extract import (
     token_from_query,
 )
 from .asgi import VerityASGIMiddleware, VerityMiddleware as VerityASGIMiddlewareAlias
+from .integrity import (
+    DEFAULT_FIELD_NAME_PREFIX,
+    DEFAULT_MAX_BODY_BYTES,
+    DjangoIntegrityMiddleware,
+    FlaskIntegrityMiddleware,
+    IntegrityASGIMiddleware,
+    IntegrityDjangoMiddleware,
+    IntegrityFlaskMiddleware,
+    IntegrityMarker,
+    IntegrityMiddleware,
+    IntegrityOptions,
+    IntegrityWSGIMiddleware,
+    inject_integrity_markers,
+)
 from .wsgi import RESULT_ENVIRON_KEY, VerityMiddleware as VerityWSGIMiddleware
 
 __version__ = "0.1.0"
@@ -122,4 +136,16 @@ __all__ = [
     "VerityASGIMiddleware",
     "VerityASGIMiddlewareAlias",
     "RESULT_ENVIRON_KEY",
+    "IntegrityMarker",
+    "IntegrityOptions",
+    "inject_integrity_markers",
+    "IntegrityWSGIMiddleware",
+    "IntegrityMiddleware",
+    "IntegrityASGIMiddleware",
+    "IntegrityFlaskMiddleware",
+    "FlaskIntegrityMiddleware",
+    "IntegrityDjangoMiddleware",
+    "DjangoIntegrityMiddleware",
+    "DEFAULT_MAX_BODY_BYTES",
+    "DEFAULT_FIELD_NAME_PREFIX",
 ]

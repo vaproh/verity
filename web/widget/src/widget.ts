@@ -12,7 +12,8 @@ import {
   resolveLocale,
   translate,
 } from "./i18n";
-import { POW_WORKER_SRC } from "./pow";
+import { POW_WORKER_SRC, hasLeadingZeroBits, sha256Words } from "./pow";
+import { collectFingerprint } from "./fingerprint";
 
 export interface VerityOptions {
   sitekey: string;
@@ -282,6 +283,29 @@ function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function parseTicketPayload(data: any): { ticket: string; difficulty: number } | null {
+  try {
+    if (!data || typeof data !== "object") return null;
+    const t = data.ticket;
+    if (!t || typeof t !== "object") return null;
+    if (typeof t.ticket !== "string") return null;
+    const ticket = t.ticket;
+    if (!ticket.trim() || ticket.length > 4096) return null;
+    const rawDiff = Number(t.difficulty);
+    if (!isFinite(rawDiff)) return null;
+    const difficulty = Math.max(0, Math.min(26, Math.floor(rawDiff)));
+    return { ticket, difficulty };
+  } catch {
+    return null;
+  }
+}
+
+function validClientId(v: unknown): string {
+  if (typeof v !== "string") return "";
+  const s = v.trim();
+  return s && s.length <= 256 ? s : "";
+}
+
 function getSiteConfig(apiRoot: string, sitekey: string): Promise<ServerConfig | null> {
   const key = apiRoot + "|" + sitekey;
   const cached = configCache.get(key);
@@ -335,6 +359,7 @@ class Widget implements VerityInstance {
 
   private state: UiState = "loading";
   private session: string | null = null;
+  private clientId: string | null = null;
   private challenge: Challenge | null = null;
   private token: string | null = null;
   private tokenExpiresAt = 0;
@@ -641,6 +666,140 @@ class Widget implements VerityInstance {
     return this.apiRoot + "/api/v1";
   }
 
+  // ---------- client identity ----------
+
+  private clientStorageKey(): string {
+    return "verity.client." + this.sitekey;
+  }
+
+  private readStoredClientId(): string {
+    if (this.clientId) return this.clientId;
+    try {
+      const s = typeof localStorage !== "undefined" ? localStorage : null;
+      const v = s ? s.getItem(this.clientStorageKey()) : null;
+      if (typeof v === "string" && v) {
+        this.clientId = v;
+        return v;
+      }
+    } catch {
+      /* storage unavailable */
+    }
+    return "";
+  }
+
+  private saveClientId(raw: unknown): void {
+    const id = validClientId(raw);
+    if (!id) return;
+    this.clientId = id;
+    try {
+      const s = typeof localStorage !== "undefined" ? localStorage : null;
+      if (s) s.setItem(this.clientStorageKey(), id);
+    } catch {
+      /* storage unavailable */
+    }
+  }
+
+  // ---------- ticket proof of work ----------
+
+  private async solveTicket(ticket: string, difficulty: number, gen: number, signal: AbortSignal): Promise<string | null> {
+    const cancelled = () => this.destroyed || gen !== this.gen || signal.aborted;
+    if (typeof Worker !== "undefined" && typeof Blob !== "undefined" && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+      let worker: Worker | null = null;
+      let url = "";
+      try {
+        const blob = new Blob([POW_WORKER_SRC], { type: "text/javascript" });
+        url = URL.createObjectURL(blob);
+        this.workerUrl = url;
+        worker = new Worker(url);
+        this.worker = worker;
+      } catch {
+        if (this.workerUrl === url) this.workerUrl = null;
+        this.revokeWorkerUrl(url);
+        worker = null;
+      }
+      if (worker) {
+        const w = worker;
+        const result = await new Promise<string | null | undefined>((resolve) => {
+          let done = false;
+          const finish = (val: string | null | undefined) => {
+            if (done) return;
+            done = true;
+            try {
+              signal.removeEventListener("abort", onAbort);
+            } catch {
+              /* ignore */
+            }
+            try {
+              w.onmessage = null;
+              w.onerror = null;
+              w.terminate();
+            } catch {
+              /* ignore */
+            }
+            if (this.worker === w) this.worker = null;
+            if (this.workerUrl === url) {
+              this.workerUrl = null;
+              this.revokeWorkerUrl(url);
+            }
+            resolve(val);
+          };
+          const onAbort = () => finish(null);
+          if (cancelled()) {
+            finish(null);
+            return;
+          }
+          try {
+            signal.addEventListener("abort", onAbort);
+          } catch {
+            /* ignore */
+          }
+          w.onmessage = (ev: MessageEvent) => {
+            try {
+              if (cancelled()) {
+                finish(null);
+                return;
+              }
+              const d = ev.data || {};
+              if (typeof d.nonce === "number" || typeof d.nonce === "string") {
+                const n = Number(d.nonce);
+                if (Number.isInteger(n) && n >= 0 && n <= 0xffffffff) finish(String(n));
+                else finish(null);
+              } else if (d.error) {
+                finish(null);
+              }
+            } catch {
+              finish(undefined);
+            }
+          };
+          w.onerror = () => finish(undefined);
+          try {
+            w.postMessage({ mode: "ticket", ticket, difficulty });
+          } catch {
+            finish(undefined);
+          }
+        });
+        if (result !== undefined) return result;
+        if (cancelled()) return null;
+      }
+    }
+    return this.solveTicketMainThread(ticket, difficulty, cancelled);
+  }
+
+  private async solveTicketMainThread(ticket: string, difficulty: number, cancelled: () => boolean): Promise<string | null> {
+    const prefix = "verity-ticket-v1:" + ticket + ":";
+    const chunk = 2048;
+    for (let start = 0; start < 4294967296; start += chunk) {
+      if (cancelled()) return null;
+      const end = Math.min(4294967296, start + chunk);
+      for (let n = start; n < end; n++) {
+        if (hasLeadingZeroBits(sha256Words(prefix + n), difficulty)) return String(n);
+      }
+      await wait(0);
+      if (cancelled()) return null;
+    }
+    return null;
+  }
+
   // ---------- challenge lifecycle ----------
 
   /** Fetch site config first so the verification flow (checkbox vs inline) is known before any challenge request. */
@@ -722,6 +881,13 @@ class Widget implements VerityInstance {
       };
       if (typeof pref === "string" && pref) body.preferred_type = pref;
       if (this.session) body.session = this.session;
+      const initialClientId = this.readStoredClientId();
+      if (initialClientId) body.client_id = initialClientId;
+      try {
+        body.fingerprint = collectFingerprint();
+      } catch {
+        body.fingerprint = { v: 1 };
+      }
       // Widget initialization time: from this script loading to the challenge
       // request (config fetch included), never the page's age. The server's
       // browser.init signal expects 1-5000 ms; 0 is treated as implausible.
@@ -734,31 +900,64 @@ class Widget implements VerityInstance {
         worker: typeof Worker !== "undefined",
         init_ms: Math.min(5000, Math.max(1, Math.round(initMs))),
       };
-      let res: Response;
-      try {
-        res = await fetch(this.api() + "/challenges", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify(body),
-          credentials: "omit",
-          signal: ac.signal,
-        });
-      } catch {
-        if (gen !== this.gen || this.destroyed) return;
-        this.inFlight = false;
-        this.enterError("network_error", this.t("errNetwork"), "create", 0, true);
-        return;
-      }
-      if (gen !== this.gen || this.destroyed) return;
+      let res!: Response;
       let data: any = null;
-      try {
-        data = await res.json();
-      } catch {
+      let errCode = "";
+      let ticketAttempted = false;
+      for (;;) {
+        try {
+          res = await fetch(this.api() + "/challenges", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify(body),
+            credentials: "omit",
+            signal: ac.signal,
+          });
+        } catch {
+          if (gen !== this.gen || this.destroyed) return;
+          this.inFlight = false;
+          this.enterError("network_error", this.t("errNetwork"), "create", 0, true);
+          return;
+        }
+        if (gen !== this.gen || this.destroyed) return;
         data = null;
+        try {
+          data = await res.json();
+        } catch {
+          data = null;
+        }
+        if (gen !== this.gen || this.destroyed) return;
+        if (data && typeof data.session === "string" && data.session) {
+          this.session = data.session;
+          body.session = this.session;
+        }
+        errCode = data && data.error && typeof data.error.code === "string" ? data.error.code : "";
+        if (res.status === 403 && errCode === "ticket_required" && !ticketAttempted) {
+          ticketAttempted = true;
+          this.saveClientId(data && data.client_id);
+          const cid = this.readStoredClientId();
+          if (cid) body.client_id = cid;
+          const parsed = parseTicketPayload(data);
+          if (!parsed) {
+            this.inFlight = false;
+            this.enterError("ticket_failed", this.t("errorGeneric"), "create", 0, true);
+            return;
+          }
+          const nonce = await this.solveTicket(parsed.ticket, parsed.difficulty, gen, ac.signal);
+          if (gen !== this.gen || this.destroyed || ac.signal.aborted) return;
+          if (nonce === null) {
+            this.inFlight = false;
+            this.enterError("ticket_failed", this.t("errorGeneric"), "create", 0, true);
+            return;
+          }
+          body.ticket = parsed.ticket;
+          body.ticket_nonce = nonce;
+          const cid2 = this.readStoredClientId();
+          if (cid2) body.client_id = cid2;
+          continue;
+        }
+        break;
       }
-      if (gen !== this.gen || this.destroyed) return;
-      if (data && typeof data.session === "string" && data.session) this.session = data.session;
-      const errCode = data && data.error && typeof data.error.code === "string" ? data.error.code : "";
 
       if (res.status === 429 || errCode === "rate_limited" || errCode === "risk_blocked") {
         const code = errCode || "rate_limited";

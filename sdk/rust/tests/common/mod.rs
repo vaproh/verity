@@ -252,7 +252,29 @@ pub fn standard_mock_verity(
                     "hostname": "app.example.com",
                     "challenge_ts": "2026-01-01T00:00:00Z",
                     "challenge_type": "image",
-                    "error-codes": []
+                    "error-codes": [],
+                    "assurance": 2
+                }),
+            );
+        }
+        if token == "vfy_limited" {
+            return StubResponse::json(
+                200,
+                serde_json::json!({
+                    "success": true,
+                    "sitekey": "pub_test",
+                    "action": action,
+                    "hostname": "app.example.com",
+                    "challenge_ts": "2026-01-01T00:00:00Z",
+                    "challenge_type": "agent_policy",
+                    "error-codes": [],
+                    "assurance": 1,
+                    "access": "limited",
+                    "agent": {
+                        "class": "ai_search",
+                        "crawler": "PerplexityBot",
+                        "verified": true
+                    }
                 }),
             );
         }

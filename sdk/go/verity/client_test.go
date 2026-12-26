@@ -138,6 +138,9 @@ func TestSiteVerifyErrorCodeMapping(t *testing.T) {
 		{"missing-input-response", CodeMissingToken, ErrMissingToken},
 		{"invalid-input-response", CodeInvalidToken, ErrInvalidToken},
 		{"timeout-or-duplicate", CodeTokenExpiredOrUsed, ErrTokenExpiredOrUsed},
+		{"action-mismatch", CodeActionMismatch, ErrActionMismatch},
+		{"ip-mismatch", CodeIPMismatch, ErrIPMismatch},
+		{"missing-input-remoteip", CodeMissingRemoteIP, ErrMissingRemoteIP},
 		{"something-else", CodeVerificationFailed, ErrVerificationFailed},
 	}
 	for _, tc := range tests {
@@ -342,5 +345,60 @@ func TestErrorUnwrapUnknownCode(t *testing.T) {
 	}
 	if e.Error() == "" {
 		t.Fatal("empty Error()")
+	}
+}
+
+func TestSiteVerifySendsAction(t *testing.T) {
+	var bodies []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var got map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		bodies = append(bodies, got)
+		io.WriteString(w, `{"success":true,"action":"signup"}`)
+	}))
+	defer srv.Close()
+
+	c, err := NewClient(Config{SecretKey: "vsk_secret", ServerURL: srv.URL, Action: "signup"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.SiteVerify(context.Background(), "vfy_token", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.SiteVerifyAction(context.Background(), "vfy_token", "", "login"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.SiteVerifyAction(context.Background(), "vfy_token", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(bodies) != 3 {
+		t.Fatalf("requests = %d", len(bodies))
+	}
+	if bodies[0]["action"] != "signup" {
+		t.Fatalf("configured action not sent: %v", bodies[0])
+	}
+	if bodies[1]["action"] != "login" {
+		t.Fatalf("explicit action not sent: %v", bodies[1])
+	}
+	if _, ok := bodies[2]["action"]; ok {
+		t.Fatalf("empty action should be omitted: %v", bodies[2])
+	}
+}
+
+func TestSiteVerifyParsesAssuranceAccessAgent(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"success":true,"action":"signup","challenge_type":"agent_policy","assurance":1,"access":"limited","agent":{"class":"ai_search","crawler":"PerplexityBot","verified":true}}`)
+	}))
+	defer srv.Close()
+	c, _ := NewClient(Config{SecretKey: "vsk_secret", ServerURL: srv.URL})
+	resp, err := c.SiteVerify(context.Background(), "vfy_token", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Assurance != 1 || resp.Access != "limited" {
+		t.Fatalf("metadata = %+v", resp)
+	}
+	if resp.Agent == nil || resp.Agent.Class != "ai_search" || resp.Agent.Crawler != "PerplexityBot" || !resp.Agent.Verified {
+		t.Fatalf("agent = %+v", resp.Agent)
 	}
 }

@@ -47,6 +47,8 @@ class VerityMiddleware:
         server_url: Optional[str] = None,
         action: Optional[str] = None,
         hostname: Optional[str] = None,
+        require_assurance: Optional[int] = None,
+        allow_limited: bool = False,
         timeout: float = 5.0,
         token_field: str = DEFAULT_TOKEN_FIELD,
         token_extractor: Optional[Callable[[Dict[str, Any]], str]] = None,
@@ -61,6 +63,8 @@ class VerityMiddleware:
         self.app = app
         self.action = action
         self.hostname = hostname
+        self.require_assurance = require_assurance
+        self.allow_limited = allow_limited
         self.token_field = token_field
         self.token_extractor = token_extractor
         self.remote_ip = remote_ip
@@ -116,6 +120,8 @@ class VerityMiddleware:
             remote,
             action=self.action,
             hostname=self.hostname,
+            require_assurance=self.require_assurance,
+            allow_limited=self.allow_limited,
         )
         if error is not None:
             return self._fail(

@@ -335,6 +335,8 @@ c, err := verity.NewClient(verity.Config{
     Timeout:   5 * time.Second,
 })
 resp, err := c.SiteVerify(ctx, token, remoteIP)
+// or send an explicit action override:
+resp, err = c.SiteVerifyAction(ctx, token, remoteIP, "signup")
 ```
 
 `SiteVerify(ctx, token, remoteIP)` sends
@@ -344,20 +346,30 @@ POST {ServerURL}/api/v1/siteverify
 Content-Type: application/json
 Accept: application/json
 
-{"secret":"vsk_...","response":"vfy_...","remoteip":"203.0.113.10"}
+{"secret":"vsk_...","response":"vfy_...","remoteip":"203.0.113.10","action":"signup"}
 ```
 
-`remoteip` is omitted when empty. It returns a `*SiteVerifyResponse`:
+`remoteip` and `action` are omitted when empty; `SiteVerify` sends
+`Config.Action` when set. It returns a `*SiteVerifyResponse`:
 
 ```go
+type AgentInfo struct {
+    Class    string `json:"class"`
+    Crawler  string `json:"crawler"`
+    Verified bool   `json:"verified"`
+}
+
 type SiteVerifyResponse struct {
-    Success       bool      `json:"success"`
-    SiteKey       string    `json:"sitekey"`
-    Action        string    `json:"action"`
-    Hostname      string    `json:"hostname"`
-    ChallengeTS   time.Time `json:"challenge_ts"`
-    ChallengeType string    `json:"challenge_type"`
-    ErrorCodes    []string  `json:"error-codes"`
+    Success       bool       `json:"success"`
+    SiteKey       string     `json:"sitekey"`
+    Action        string     `json:"action"`
+    Hostname      string     `json:"hostname"`
+    ChallengeTS   time.Time  `json:"challenge_ts"`
+    ChallengeType string     `json:"challenge_type"`
+    ErrorCodes    []string   `json:"error-codes"`
+    Assurance     int        `json:"assurance"`
+    Access        string     `json:"access,omitempty"`
+    Agent         *AgentInfo `json:"agent,omitempty"`
 }
 ```
 
@@ -392,7 +404,11 @@ the exported sentinels and `errors.As` to inspect `Code`/`Message`.
 | `missing_token` | `ErrMissingToken` | No token on the request, or siteverify `missing-input-response` | 403 |
 | `invalid_token` | `ErrInvalidToken` | siteverify `invalid-input-response` | 403 |
 | `token_expired_or_used` | `ErrTokenExpiredOrUsed` | siteverify `timeout-or-duplicate` (expired, already redeemed, or unknown) | 403 |
-| `action_mismatch` | `ErrActionMismatch` | `Config.Action` is set and differs from `resp.Action` | 403 |
+| `action_mismatch` | `ErrActionMismatch` | siteverify `action-mismatch`, or `Config.Action` differs from `resp.Action` | 403 |
+| `ip_mismatch` | `ErrIPMismatch` | siteverify `ip-mismatch` | 403 |
+| `missing_remoteip` | `ErrMissingRemoteIP` | siteverify `missing-input-remoteip` | 403 |
+| `insufficient_assurance` | `ErrInsufficientAssurance` | `WithRequireAssurance(level)` and `resp.Assurance < level` | 403 |
+| `limited_access` | `ErrLimitedAccess` | `resp.Access == "limited"` without `WithAllowLimited(true)` | 403 |
 | `invalid_secret` | `ErrInvalidSecret` | siteverify `missing-input-secret` / `invalid-input-secret` | 502 |
 | `verification_failed` | `ErrVerificationFailed` | `success:false` with any other or missing `error-codes` | 403 |
 | `rate_limited` | `ErrRateLimited` | HTTP 429 from siteverify | 429 |
@@ -442,12 +458,21 @@ mux.Handle("/signup", verity.Middleware(cfg, http.HandlerFunc(signupHandler)))
 2. Extracts the token with `TokenFromRequest`. If empty, fails with `403`
    `{"error":{"code":"missing_token","message":"missing verification token"}}`
    without calling Verity or `next`.
-3. Calls `SiteVerify(r.Context(), token, RemoteIP(r, cfg))`.
+3. Calls `SiteVerifyAction(r.Context(), token, RemoteIP(r, cfg), cfg.Action)`;
+   the configured action is sent to siteverify when non-empty.
 4. On error, writes the JSON error with the status from the table above.
 5. On success, if `cfg.Action != ""` and `resp.Action != cfg.Action`, fails with
    `403` `action_mismatch`. With an empty `Action`, any action is accepted.
-6. Only if all checks pass, calls `next.ServeHTTP(w, r)` with the request
-   untouched (body included for JSON requests).
+6. Rejects `access == "limited"` with `403 limited_access` unless
+   `WithAllowLimited(true)` is passed; rejects `resp.Assurance` below
+   `WithRequireAssurance(level)` with `403 insufficient_assurance`.
+7. Only if all checks pass, calls `next.ServeHTTP(w, r)` with the request
+   untouched (body included for JSON requests). The verified result is
+   available in the handler via `verity.ResultFromContext(r.Context())`.
+
+`Middleware(cfg, next, opts...)` accepts `verity.WithRequireAssurance(level)`
+and `verity.WithAllowLimited(bool)`. Limited agent tokens are rejected by
+default; normal human tokens omit `access` and are unaffected.
 
 Error responses are JSON `{"error":{"code":"...","message":"..."}}` with
 `Content-Type: application/json` and `Cache-Control: no-store`, and never
@@ -581,7 +606,8 @@ Endpoint: `POST {verity-origin}/api/v1/siteverify`. Body as JSON or
 |---|---|---|
 | `secret` | yes | Site secret key `vsk_...` |
 | `response` | yes | Verification token `vfy_...` |
-| `remoteip` | no | End user IP address |
+| `remoteip` | no | End user IP address (required for IP-bound tokens; missing returns `missing-input-remoteip`) |
+| `action` | no | Expected action string; a mismatch returns `action-mismatch` |
 
 Failure semantics follow reCAPTCHA: most failures are **HTTP 200** with
 `"success": false` and an `error-codes` array. Only throttling returns `429`
@@ -595,13 +621,18 @@ curl -sS -X POST https://captcha.example.com/api/v1/siteverify \
   -H "Content-Type: application/json" \
   -H "Accept: application/json" \
   -d '{"secret":"vsk_your_secret","response":"vfy_token_from_browser","remoteip":"203.0.113.10"}'
-# -> {"success":true,"sitekey":"pub_...","action":"signup","hostname":"app.example.com","challenge_ts":"2026-01-01T00:00:00Z","challenge_type":"image","error-codes":[]}
+# -> {"success":true,"sitekey":"pub_...","action":"signup","hostname":"app.example.com","challenge_ts":"2026-01-01T00:00:00Z","challenge_type":"image","error-codes":[],"assurance":2}
+# Agent policy allow adds "access":"full" and "agent":{"class":"ai_search","crawler":"PerplexityBot","verified":true};
+# limited agent tokens return "access":"limited" and assurance 1.
 
 # Failure: replayed, expired or unknown token (HTTP 200)
 # -> {"success":false,"error-codes":["timeout-or-duplicate"]}
 
 # Failure: wrong secret (HTTP 200)
 # -> {"success":false,"error-codes":["invalid-input-secret"]}
+
+# Failures: action-mismatch, ip-mismatch, missing-input-remoteip (HTTP 200)
+# -> {"success":false,"error-codes":["action-mismatch"]}
 
 # Failure: rate limited (HTTP 429)
 # -> {"error":{"code":"rate_limited","message":"..."}}
@@ -694,10 +725,17 @@ def siteverify(token: str, remoteip: str | None = None, expected_action: str = "
   it requests a challenge, and the token is bound to that action. Siteverify
   returns it in `resp.action`. Always compare it against the action your
   endpoint expects: `"signup"` tokens must not be accepted by `"password_reset"`.
-  The Go middleware does this automatically when `Config.Action` is non-empty;
-  with a direct `Client.SiteVerify` or raw REST call, compare `action` yourself
-  (as in the Node and Python examples above). Set `Config.Action = ""` only when
-  one endpoint legitimately accepts tokens for any action.
+  The SDK middlewares send their configured action to siteverify and also check
+  `resp.action`; with a direct client or raw REST call, pass `action` to
+  siteverify or compare `action` yourself (as in the Node and Python examples
+  above). Set the configured action to empty only when one endpoint
+  legitimately accepts tokens for any action.
+- **Assurance and access**: `assurance` is 0 passive, 1 pow, 2 interactive,
+  3 strong (agent_policy tokens are 1). `access` is omitted for human tokens,
+  `"full"` for policy-allowed agent tokens and `"limited"` for limited agent
+  tokens. The middlewares reject limited tokens with 403 `limited_access` by
+  default (opt in with `allow_limited`) and can require a minimum assurance
+  (`require_assurance`) with 403 `insufficient_assurance`.
 - **Hostname**: `resp.hostname` is the page hostname the token was issued for
   (derived from the `Origin` header or the widget's reported hostname). Compare
   it to your expected hostname(s) if your backend is reachable from several

@@ -298,3 +298,97 @@ async fn axum_offloads_blocking_siteverify() {
         "elapsed {elapsed:?}"
     );
 }
+
+
+#[tokio::test]
+async fn axum_sends_action_and_enforces_assurance_and_limited_access() {
+    let server = StubServer::start(|_| StubResponse::raw(500, b"unset".to_vec()));
+    standard_mock_verity(&server, "signup", "vsk_secret", None);
+    let app = test_router(client_for(&server, Some("signup"), None));
+    let request = Request::builder()
+        .method("POST")
+        .uri("/protected")
+        .header("X-Verity-Token", "vfy_good")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(server.requests().last().unwrap().json()["action"], "signup");
+
+    let app = test_router(client_for(&server, Some("signup"), None));
+    let request = Request::builder()
+        .method("POST")
+        .uri("/protected")
+        .header("X-Verity-Token", "vfy_limited")
+        .body(Body::empty())
+        .unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        body_json(response).await["error"]["code"],
+        "limited_access"
+    );
+
+    let layer = VerityLayer::new(client_for(&server, Some("signup"), None))
+        .allow_limited(true);
+    let router = Router::new()
+        .route(
+            "/protected",
+            post(|Extension(result): Extension<SiteVerifyResponse>| async move {
+                format!("{}:{}", result.action, result.access)
+            }),
+        )
+        .layer(layer);
+    let request = Request::builder()
+        .method("POST")
+        .uri("/protected")
+        .header("X-Verity-Token", "vfy_limited")
+        .body(Body::empty())
+        .unwrap();
+    let response = router.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(body_text(response).await, "signup:limited");
+
+    let layer = VerityLayer::new(client_for(&server, Some("signup"), None))
+        .allow_limited(true)
+        .require_assurance(2);
+    let router = Router::new()
+        .route(
+            "/protected",
+            post(|Extension(result): Extension<SiteVerifyResponse>| async move { result.action }),
+        )
+        .layer(layer);
+    let request = Request::builder()
+        .method("POST")
+        .uri("/protected")
+        .header("X-Verity-Token", "vfy_limited")
+        .body(Body::empty())
+        .unwrap();
+    let response = router.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        body_json(response).await["error"]["code"],
+        "insufficient_assurance"
+    );
+
+    let layer = VerityLayer::new(client_for(&server, Some("signup"), None))
+        .require_assurance(3);
+    let router = Router::new()
+        .route(
+            "/protected",
+            post(|Extension(result): Extension<SiteVerifyResponse>| async move { result.action }),
+        )
+        .layer(layer);
+    let request = Request::builder()
+        .method("POST")
+        .uri("/protected")
+        .header("X-Verity-Token", "vfy_good")
+        .body(Body::empty())
+        .unwrap();
+    let response = router.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        body_json(response).await["error"]["code"],
+        "insufficient_assurance"
+    );
+}

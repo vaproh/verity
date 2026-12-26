@@ -249,7 +249,7 @@ class _SlowClient:
     def __init__(self, delay):
         self.delay = delay
 
-    def siteverify(self, token, remote_ip=None):
+    def siteverify(self, token, remote_ip=None, action=None):
         time.sleep(self.delay)
         return SiteVerifyResponse(
             success=True,

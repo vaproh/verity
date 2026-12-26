@@ -15,14 +15,15 @@ pub mod actix;
 pub mod axum;
 
 pub use client::{
-    check_response, Client, ClientBuilder, SiteVerifyResponse, DEFAULT_TIMEOUT,
-    MAX_RESPONSE_BYTES, SITEVERIFY_PATH,
+    check_response, check_response_with_options, AgentInfo, Client, ClientBuilder,
+    SiteVerifyResponse, DEFAULT_TIMEOUT, MAX_RESPONSE_BYTES, SITEVERIFY_PATH,
 };
 pub use error::{
     map_error_codes, status_for_code, Error, CODE_ACTION_MISMATCH, CODE_HOSTNAME_MISMATCH,
-    CODE_INVALID_CONFIG, CODE_INVALID_SECRET, CODE_INVALID_SERVER_RESPONSE, CODE_INVALID_TOKEN,
-    CODE_MISSING_TOKEN, CODE_RATE_LIMITED, CODE_SERVER_UNREACHABLE, CODE_TOKEN_EXPIRED_OR_USED,
-    CODE_VERIFICATION_FAILED,
+    CODE_INSUFFICIENT_ASSURANCE, CODE_INVALID_CONFIG, CODE_INVALID_SECRET,
+    CODE_INVALID_SERVER_RESPONSE, CODE_INVALID_TOKEN, CODE_IP_MISMATCH, CODE_LIMITED_ACCESS,
+    CODE_MISSING_REMOTE_IP, CODE_MISSING_TOKEN, CODE_RATE_LIMITED, CODE_SERVER_UNREACHABLE,
+    CODE_TOKEN_EXPIRED_OR_USED, CODE_VERIFICATION_FAILED,
 };
 pub use extract::{
     extract_token, is_form_content_type, is_json_content_type, media_type, normalize_remote_ip,

@@ -289,3 +289,100 @@ async fn actix_offloads_blocking_siteverify() {
         "elapsed {elapsed:?}"
     );
 }
+
+
+#[actix_web::test]
+async fn actix_sends_action_and_enforces_assurance_and_limited_access() {
+    let server = StubServer::start(|_| StubResponse::raw(500, b"unset".to_vec()));
+    standard_mock_verity(&server, "signup", "vsk_secret", None);
+    let app = test::init_service(
+        App::new()
+            .wrap(Verity::new(client_for(&server, Some("signup"), None)))
+            .route("/protected", web::post().to(protected)),
+    )
+    .await;
+    let req = test::TestRequest::post()
+        .uri("/protected")
+        .insert_header(("X-Verity-Token", "vfy_good"))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(server.requests().last().unwrap().json()["action"], "signup");
+
+    let app = test::init_service(
+        App::new()
+            .wrap(Verity::new(client_for(&server, Some("signup"), None)))
+            .route("/protected", web::post().to(protected)),
+    )
+    .await;
+    let req = test::TestRequest::post()
+        .uri("/protected")
+        .insert_header(("X-Verity-Token", "vfy_limited"))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    let bytes = test::read_body(resp).await;
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["error"]["code"],
+        "limited_access"
+    );
+
+    let app = test::init_service(
+        App::new()
+            .wrap(
+                Verity::new(client_for(&server, Some("signup"), None))
+                    .allow_limited(true),
+            )
+            .route("/protected", web::post().to(protected)),
+    )
+    .await;
+    let req = test::TestRequest::post()
+        .uri("/protected")
+        .insert_header(("X-Verity-Token", "vfy_limited"))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let app = test::init_service(
+        App::new()
+            .wrap(
+                Verity::new(client_for(&server, Some("signup"), None))
+                    .allow_limited(true)
+                    .require_assurance(2),
+            )
+            .route("/protected", web::post().to(protected)),
+    )
+    .await;
+    let req = test::TestRequest::post()
+        .uri("/protected")
+        .insert_header(("X-Verity-Token", "vfy_limited"))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    let bytes = test::read_body(resp).await;
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["error"]["code"],
+        "insufficient_assurance"
+    );
+
+    let app = test::init_service(
+        App::new()
+            .wrap(
+                Verity::new(client_for(&server, Some("signup"), None))
+                    .require_assurance(3),
+            )
+            .route("/protected", web::post().to(protected)),
+    )
+    .await;
+    let req = test::TestRequest::post()
+        .uri("/protected")
+        .insert_header(("X-Verity-Token", "vfy_good"))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    let bytes = test::read_body(resp).await;
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["error"]["code"],
+        "insufficient_assurance"
+    );
+}

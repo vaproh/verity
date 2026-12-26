@@ -1,15 +1,54 @@
 package verity
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 )
 
+// MiddlewareOption configures optional verification enforcement.
+type MiddlewareOption func(*middlewareOptions)
+
+type middlewareOptions struct {
+	requireAssurance int
+	allowLimited     bool
+}
+
+// WithRequireAssurance rejects successful responses whose assurance is lower
+// than level with 403 insufficient_assurance.
+func WithRequireAssurance(level int) MiddlewareOption {
+	return func(o *middlewareOptions) { o.requireAssurance = level }
+}
+
+// WithAllowLimited permits agent tokens with access="limited". By default
+// limited tokens are rejected with 403 limited_access.
+func WithAllowLimited(allow bool) MiddlewareOption {
+	return func(o *middlewareOptions) { o.allowLimited = allow }
+}
+
+type resultContextKey struct{}
+
+// ResultFromContext returns the verified siteverify response stored by
+// Middleware, or nil when the request was not verified by it.
+func ResultFromContext(ctx context.Context) *SiteVerifyResponse {
+	if ctx == nil {
+		return nil
+	}
+	resp, _ := ctx.Value(resultContextKey{}).(*SiteVerifyResponse)
+	return resp
+}
+
 // Middleware verifies the Verity token on every request before calling next.
 // Failures are written as JSON {"error":{"code":...,"message":...}} with
 // Cache-Control: no-store; next is never called on failure.
-func Middleware(cfg Config, next http.Handler) http.Handler {
+func Middleware(cfg Config, next http.Handler, opts ...MiddlewareOption) http.Handler {
+	options := middlewareOptions{}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&options)
+		}
+	}
 	client, err := NewClient(cfg)
 	if err != nil {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -25,7 +64,7 @@ func Middleware(cfg Config, next http.Handler) http.Handler {
 			writeError(w, r, cfg, &Error{Code: CodeMissingToken, Message: "missing verification token"}, http.StatusForbidden)
 			return
 		}
-		resp, err := client.SiteVerify(r.Context(), token, RemoteIP(r, cfg))
+		resp, err := client.SiteVerifyAction(r.Context(), token, RemoteIP(r, cfg), cfg.Action)
 		if err != nil {
 			var verr *Error
 			if !errors.As(err, &verr) {
@@ -38,13 +77,25 @@ func Middleware(cfg Config, next http.Handler) http.Handler {
 			writeError(w, r, cfg, &Error{Code: CodeActionMismatch, Message: "verification token was issued for a different action"}, http.StatusForbidden)
 			return
 		}
+		if resp.Access == "limited" && !options.allowLimited {
+			writeError(w, r, cfg, &Error{Code: CodeLimitedAccess, Message: "limited access token is not allowed"}, http.StatusForbidden)
+			return
+		}
+		if options.requireAssurance > 0 && resp.Assurance < options.requireAssurance {
+			writeError(w, r, cfg, &Error{Code: CodeInsufficientAssurance, Message: "verification assurance is below the required level"}, http.StatusForbidden)
+			return
+		}
+		if r.Context() != nil {
+			r = r.WithContext(context.WithValue(r.Context(), resultContextKey{}, resp))
+		}
 		next.ServeHTTP(w, r)
 	})
 }
 
 func statusForCode(code string) int {
 	switch code {
-	case CodeMissingToken, CodeInvalidToken, CodeTokenExpiredOrUsed, CodeActionMismatch, CodeVerificationFailed:
+	case CodeMissingToken, CodeInvalidToken, CodeTokenExpiredOrUsed, CodeActionMismatch,
+		CodeIPMismatch, CodeMissingRemoteIP, CodeInsufficientAssurance, CodeLimitedAccess, CodeVerificationFailed:
 		return http.StatusForbidden
 	case CodeRateLimited:
 		return http.StatusTooManyRequests

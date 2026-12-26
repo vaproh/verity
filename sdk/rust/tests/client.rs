@@ -6,8 +6,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use verity::{
-    Client, Error, SiteVerifyResponse, CODE_INVALID_SECRET, CODE_INVALID_SERVER_RESPONSE,
-    CODE_INVALID_TOKEN, CODE_MISSING_TOKEN, CODE_RATE_LIMITED, CODE_SERVER_UNREACHABLE,
+    check_response_with_options, AgentInfo, Client, Error, SiteVerifyResponse,
+    CODE_ACTION_MISMATCH, CODE_INSUFFICIENT_ASSURANCE, CODE_INVALID_SECRET,
+    CODE_INVALID_SERVER_RESPONSE, CODE_INVALID_TOKEN, CODE_IP_MISMATCH, CODE_LIMITED_ACCESS,
+    CODE_MISSING_REMOTE_IP, CODE_MISSING_TOKEN, CODE_RATE_LIMITED, CODE_SERVER_UNREACHABLE,
     CODE_TOKEN_EXPIRED_OR_USED, CODE_VERIFICATION_FAILED,
 };
 
@@ -79,6 +81,9 @@ fn siteverify_maps_error_codes() {
         ("missing-input-response", CODE_MISSING_TOKEN),
         ("invalid-input-response", CODE_INVALID_TOKEN),
         ("timeout-or-duplicate", CODE_TOKEN_EXPIRED_OR_USED),
+        ("action-mismatch", CODE_ACTION_MISMATCH),
+        ("ip-mismatch", CODE_IP_MISMATCH),
+        ("missing-input-remoteip", CODE_MISSING_REMOTE_IP),
         ("something-else", CODE_VERIFICATION_FAILED),
     ];
     for (server_code, want_code) in cases {
@@ -226,4 +231,84 @@ fn response_deserializes_minimal_failure() {
     let response: SiteVerifyResponse = serde_json::from_str(r#"{"success":false}"#).unwrap();
     assert!(!response.success);
     assert!(response.error_codes.is_empty());
+}
+
+
+#[test]
+fn siteverify_with_action_sends_action_and_omits_empty() {
+    let server = StubServer::start(|_| StubResponse::json(200, success_body("signup")));
+    let client = Client::builder()
+        .secret_key("vsk_secret")
+        .server_url(&server.url)
+        .action("signup")
+        .build()
+        .unwrap();
+    client.siteverify("vfy_token", None).unwrap();
+    client
+        .siteverify_with_action("vfy_token", None, "login")
+        .unwrap();
+    client.siteverify_with_action("vfy_token", None, "").unwrap();
+    let requests = server.requests();
+    assert_eq!(requests[0].json()["action"], "signup");
+    assert_eq!(requests[1].json()["action"], "login");
+    assert!(requests[2].json().get("action").is_none());
+}
+
+#[test]
+fn siteverify_parses_assurance_access_and_agent() {
+    let server = StubServer::start(|_| {
+        StubResponse::json(
+            200,
+            serde_json::json!({
+                "success": true,
+                "action": "signup",
+                "challenge_type": "agent_policy",
+                "assurance": 1,
+                "access": "limited",
+                "agent": {"class": "ai_search", "crawler": "PerplexityBot", "verified": true}
+            }),
+        )
+    });
+    let client = Client::new("vsk_secret", &server.url).unwrap();
+    let response = client.siteverify("vfy_token", None).unwrap();
+    assert_eq!(response.assurance, Some(1));
+    assert_eq!(response.access, "limited");
+    assert_eq!(
+        response.agent,
+        Some(AgentInfo {
+            class: "ai_search".to_string(),
+            crawler: "PerplexityBot".to_string(),
+            verified: true,
+        })
+    );
+}
+
+#[test]
+fn check_response_enforces_access_and_assurance() {
+    let limited = SiteVerifyResponse {
+        success: true,
+        action: "signup".to_string(),
+        assurance: Some(1),
+        access: "limited".to_string(),
+        ..Default::default()
+    };
+    let error = check_response_with_options(&limited, Some("signup"), None, None, false)
+        .unwrap_err();
+    assert_eq!(error.code(), CODE_LIMITED_ACCESS);
+    assert_eq!(error.status_code(), 0);
+    check_response_with_options(&limited, Some("signup"), None, None, true).unwrap();
+    let error = check_response_with_options(&limited, Some("signup"), None, Some(2), true)
+        .unwrap_err();
+    assert_eq!(error.code(), CODE_INSUFFICIENT_ASSURANCE);
+    check_response_with_options(&limited, Some("signup"), None, Some(1), true).unwrap();
+    let human = SiteVerifyResponse {
+        success: true,
+        action: "signup".to_string(),
+        assurance: Some(2),
+        ..Default::default()
+    };
+    check_response_with_options(&human, Some("signup"), None, Some(2), false).unwrap();
+    let error = check_response_with_options(&human, Some("signup"), None, Some(3), false)
+        .unwrap_err();
+    assert_eq!(error.code(), CODE_INSUFFICIENT_ASSURANCE);
 }

@@ -129,10 +129,109 @@ export interface RiskConfig {
   weight_overrides: Record<string, number>;
 }
 
+export type MinAssurance = "any" | "pow" | "interactive" | "strong";
+export type BindRemoteIp = "off" | "exact" | "subnet";
+
+export interface ActionPolicy {
+  min_assurance: MinAssurance;
+  token_ttl_seconds: number;
+  bind_remoteip: BindRemoteIp;
+  max_per_minute: number;
+  max_per_hour: number;
+  max_per_day: number;
+}
+
+export interface ActionPolicies {
+  default: ActionPolicy;
+  actions: Record<string, ActionPolicy>;
+}
+
+export type AgentAction = "allow" | "limited" | "challenge" | "block";
+export type ChallengeProvider = "pow" | "auto";
+
+export interface AgentRule {
+  match: { category?: string; crawler?: string; verified?: boolean | null };
+  action: AgentAction;
+  limits?: { per_minute?: number; per_day?: number };
+  challenge_provider?: ChallengeProvider;
+}
+
+export interface AgentPolicy {
+  enabled: boolean;
+  default_action: AgentAction;
+  default_challenge_provider: ChallengeProvider;
+  rules: AgentRule[];
+}
+
+export const MIN_ASSURANCE_OPTIONS: { value: MinAssurance; label: string }[] = [
+  { value: "any", label: "Any" },
+  { value: "pow", label: "Proof of work" },
+  { value: "interactive", label: "Interactive" },
+  { value: "strong", label: "Strong" },
+];
+export const BIND_REMOTEIP_OPTIONS: { value: BindRemoteIp; label: string }[] = [
+  { value: "off", label: "Off" },
+  { value: "exact", label: "Exact" },
+  { value: "subnet", label: "Subnet" },
+];
+export const AGENT_CATEGORIES = [
+  "ai_search",
+  "ai_training",
+  "ai_crawler_other",
+  "search_engine",
+  "browser_automation",
+  "scanner",
+  "http_library",
+  "unknown_agent",
+] as const;
+export const AGENT_ACTIONS: { value: AgentAction; label: string }[] = [
+  { value: "allow", label: "Allow" },
+  { value: "limited", label: "Limited" },
+  { value: "challenge", label: "Challenge" },
+  { value: "block", label: "Block" },
+];
+export const CHALLENGE_PROVIDERS: { value: ChallengeProvider; label: string }[] = [
+  { value: "pow", label: "Proof of work" },
+  { value: "auto", label: "Auto" },
+];
+
+export type TrafficMode = "normal" | "guarded" | "under_attack" | "block_new";
+export const TRAFFIC_MODES: { value: TrafficMode; label: string }[] = [
+  { value: "normal", label: "Normal" },
+  { value: "guarded", label: "Guarded" },
+  { value: "under_attack", label: "Under attack" },
+  { value: "block_new", label: "Block new" },
+];
+
+export interface TrafficState {
+  mode: TrafficMode;
+  auto: boolean;
+}
+
+export type IntegrityKind = "field" | "link" | "marker";
+export const INTEGRITY_KINDS: { value: IntegrityKind; label: string }[] = [
+  { value: "field", label: "Field" },
+  { value: "link", label: "Link" },
+  { value: "marker", label: "Marker" },
+];
+
+export interface IntegrityItem {
+  id: string;
+  label: string;
+  kind: IntegrityKind;
+  token: string;
+  url: string;
+  hits: number;
+  created_at: string;
+  expires_at: string | null;
+}
+
 export interface SiteConfig {
   widget: WidgetConfig;
   challenge: ChallengeConfig;
   risk: RiskConfig;
+  action_policy: ActionPolicies;
+  agent_policy: AgentPolicy;
   origins: string[];
   hostnames: string[];
 }
@@ -252,11 +351,35 @@ export function defaultRiskConfig(): RiskConfig {
   };
 }
 
+export function defaultActionPolicy(): ActionPolicy {
+  return { min_assurance: "pow", token_ttl_seconds: 120, bind_remoteip: "off", max_per_minute: 60, max_per_hour: 1000, max_per_day: 10000 };
+}
+
+export function defaultActionPolicies(): ActionPolicies {
+  return { default: defaultActionPolicy(), actions: {} };
+}
+
+export function defaultAgentPolicy(): AgentPolicy {
+  return {
+    enabled: true,
+    default_action: "challenge",
+    default_challenge_provider: "pow",
+    rules: [
+      { match: { category: "ai_training" }, action: "block" },
+      { match: { category: "ai_search", verified: true }, action: "limited", limits: { per_minute: 60, per_day: 10000 } },
+      { match: { category: "search_engine", verified: true }, action: "limited", limits: { per_minute: 60, per_day: 10000 } },
+      { match: { category: "ai_search", verified: false }, action: "challenge", challenge_provider: "pow" },
+    ],
+  };
+}
+
 export function defaultSiteConfig(): SiteConfig {
   return {
     widget: defaultWidgetConfig(),
     challenge: defaultChallengeConfig(),
     risk: defaultRiskConfig(),
+    action_policy: defaultActionPolicies(),
+    agent_policy: defaultAgentPolicy(),
     origins: [],
     hostnames: [],
   };
@@ -351,6 +474,91 @@ export function normalizeRiskConfig(raw: unknown): RiskConfig {
   };
 }
 
+function pickEnum<T extends string>(o: Obj, key: string, allowed: readonly { value: T }[], fallback: T): T {
+  const v = o[key];
+  return typeof v === "string" && allowed.some((x) => x.value === v) ? (v as T) : fallback;
+}
+
+export function normalizeActionPolicy(raw: unknown, fallback: ActionPolicy = defaultActionPolicy()): ActionPolicy {
+  const o = asObj(raw);
+  return {
+    min_assurance: pickEnum(o, "min_assurance", MIN_ASSURANCE_OPTIONS, fallback.min_assurance),
+    token_ttl_seconds: pickNum(o, "token_ttl_seconds", fallback.token_ttl_seconds),
+    bind_remoteip: pickEnum(o, "bind_remoteip", BIND_REMOTEIP_OPTIONS, fallback.bind_remoteip),
+    max_per_minute: pickNum(o, "max_per_minute", fallback.max_per_minute),
+    max_per_hour: pickNum(o, "max_per_hour", fallback.max_per_hour),
+    max_per_day: pickNum(o, "max_per_day", fallback.max_per_day),
+  };
+}
+
+export function normalizeActionPolicies(raw: unknown): ActionPolicies {
+  const o = asObj(raw);
+  const d = defaultActionPolicies();
+  const actions: Record<string, ActionPolicy> = {};
+  for (const [name, p] of Object.entries(asObj(o.actions))) {
+    if (name) actions[name] = normalizeActionPolicy(p, d.default);
+  }
+  return { default: normalizeActionPolicy(o.default, d.default), actions };
+}
+
+export function normalizeAgentRule(raw: unknown): AgentRule {
+  const o = asObj(raw);
+  const m = asObj(o.match);
+  const match: AgentRule["match"] = {};
+  if (typeof m.category === "string" && m.category) match.category = m.category;
+  if (typeof m.crawler === "string" && m.crawler) match.crawler = m.crawler;
+  if (typeof m.verified === "boolean") match.verified = m.verified;
+  const action = pickEnum<AgentAction>(o, "action", AGENT_ACTIONS, "challenge");
+  const rule: AgentRule = { match, action };
+  const lim = asObj(o.limits);
+  const limits: { per_minute?: number; per_day?: number } = {};
+  if (typeof lim.per_minute === "number" && Number.isFinite(lim.per_minute)) limits.per_minute = lim.per_minute;
+  if (typeof lim.per_day === "number" && Number.isFinite(lim.per_day)) limits.per_day = lim.per_day;
+  if (Object.keys(limits).length > 0) rule.limits = limits;
+  if (o.challenge_provider !== undefined) {
+    rule.challenge_provider = pickEnum<ChallengeProvider>(o, "challenge_provider", CHALLENGE_PROVIDERS, "pow");
+  }
+  return rule;
+}
+
+export function normalizeAgentPolicy(raw: unknown): AgentPolicy {
+  const o = asObj(raw);
+  const d = defaultAgentPolicy();
+  return {
+    enabled: pickBool(o, "enabled", d.enabled),
+    default_action: pickEnum<AgentAction>(o, "default_action", AGENT_ACTIONS, d.default_action),
+    default_challenge_provider: pickEnum<ChallengeProvider>(o, "default_challenge_provider", CHALLENGE_PROVIDERS, d.default_challenge_provider),
+    rules: Array.isArray(o.rules) ? o.rules.map(normalizeAgentRule) : d.rules.map(normalizeAgentRule),
+  };
+}
+
+export function normalizeTraffic(raw: unknown): TrafficState {
+  const o = asObj(raw);
+  const mode = pickEnum<TrafficMode>(o, "mode", TRAFFIC_MODES, "normal");
+  return { mode, auto: pickBool(o, "auto", true) };
+}
+
+export function normalizeIntegrityItem(raw: unknown): IntegrityItem {
+  const o = asObj(raw);
+  const expires = o.expires_at;
+  return {
+    id: pickStr(o, "id"),
+    label: pickStr(o, "label"),
+    kind: pickEnum<IntegrityKind>(o, "kind", INTEGRITY_KINDS, "field"),
+    token: pickStr(o, "token"),
+    url: pickStr(o, "url"),
+    hits: pickNum(o, "hits", 0),
+    created_at: pickStr(o, "created_at"),
+    expires_at: typeof expires === "string" && expires ? expires : null,
+  };
+}
+
+export function normalizeIntegrityList(raw: unknown): IntegrityItem[] {
+  const o = asObj(raw);
+  const list = Array.isArray(raw) ? raw : asArr(o.items ?? o.data);
+  return list.map(normalizeIntegrityItem).filter((item) => item.id !== "");
+}
+
 export function normalizeConfig(raw: unknown): SiteConfig {
   const o = asObj(raw);
   const d = defaultSiteConfig();
@@ -358,6 +566,8 @@ export function normalizeConfig(raw: unknown): SiteConfig {
     widget: normalizeWidgetConfig(o.widget),
     challenge: normalizeChallengeConfig(o.challenge),
     risk: normalizeRiskConfig(o.risk),
+    action_policy: normalizeActionPolicies(o.action_policy ?? d.action_policy),
+    agent_policy: normalizeAgentPolicy(o.agent_policy ?? d.agent_policy),
     origins: pickStrArr(o, "origins", d.origins),
     hostnames: pickStrArr(o, "hostnames", d.hostnames),
   };
@@ -395,6 +605,7 @@ export interface KeyItem {
 export interface SiteDetail extends SiteItem {
   keys: KeyItem[];
   config: SiteConfig;
+  traffic: TrafficState;
   /** Asset pack names available to this site (built-in packs plus its uploads). */
   packs: string[];
 }
@@ -493,12 +704,16 @@ export function normalizeSiteDetail(raw: unknown): SiteDetail {
   const keys = normalizeKeys(outer.keys ? outer : base.keys ? base : { keys: [] });
   const item = normalizeSiteItem(merged, keys);
   const cfgRaw = outer.config ?? base.config ?? outer.site_config ?? null;
+  const trafficRaw = outer.traffic ?? base.traffic ?? null;
   const rawPacks = Array.isArray(outer.packs) ? outer.packs : Array.isArray(base.packs) ? base.packs : [];
+  const cfgObj = asObj(cfgRaw);
+  const hasCfg = Object.keys(cfgObj).length > 0;
   return {
     ...item,
     keys,
     packs: rawPacks.filter((p): p is string => typeof p === "string" && p.length > 0),
-    config: normalizeConfig(cfgRaw && Object.keys(asObj(cfgRaw)).length > 0 ? cfgRaw : defaultSiteConfig()),
+    config: normalizeConfig(hasCfg ? cfgRaw : defaultSiteConfig()),
+    traffic: normalizeTraffic(trafficRaw ?? undefined),
   };
 }
 

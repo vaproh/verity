@@ -35,6 +35,7 @@ test("every console page passes an axe scan", async ({ page }) => {
     ["#/appearance", "[data-preview-mount][data-rendered='1']"],
     ["#/intelligence", ".decision-row"],
     ["#/assets", ".asset-card"],
+    ["#/access", ".traffic-current"],
     ["#/security", ".audit-row"],
   ];
   for (const [hash, ready] of pages) {

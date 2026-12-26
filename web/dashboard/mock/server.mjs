@@ -205,9 +205,94 @@ function defaultConfig() {
       collectors: { useragent: true, headers: true, browser: true, session: true, behavior: true, network: false },
       weight_overrides: {},
     },
+    action_policy: {
+      default: { min_assurance: "pow", token_ttl_seconds: 120, bind_remoteip: "off", max_per_minute: 60, max_per_hour: 1000, max_per_day: 10000 },
+      actions: {},
+    },
+    agent_policy: {
+      enabled: true,
+      default_action: "challenge",
+      default_challenge_provider: "pow",
+      rules: [
+        { match: { category: "ai_training" }, action: "block" },
+        { match: { category: "ai_search", verified: true }, action: "limited", limits: { per_minute: 60, per_day: 10000 } },
+        { match: { category: "search_engine", verified: true }, action: "limited", limits: { per_minute: 60, per_day: 10000 } },
+        { match: { category: "ai_search", verified: false }, action: "challenge", challenge_provider: "pow" },
+      ],
+    },
     origins: [],
     hostnames: [],
   };
+}
+
+const ACTION_MIN_ASSURANCE = ["any", "pow", "interactive", "strong"];
+const BIND_REMOTEIP = ["off", "exact", "subnet"];
+const AGENT_ACTIONS = ["allow", "limited", "challenge", "block"];
+const AGENT_CATEGORIES = ["ai_search", "ai_training", "ai_crawler_other", "search_engine", "browser_automation", "scanner", "http_library", "unknown_agent"];
+const CHALLENGE_PROVIDERS = ["pow", "auto"];
+const TRAFFIC_MODES = ["normal", "guarded", "under_attack", "block_new"];
+const INTEGRITY_KINDS = ["field", "link", "marker"];
+const ACTION_POLICY_KEYS = ["min_assurance", "token_ttl_seconds", "bind_remoteip", "max_per_minute", "max_per_hour", "max_per_day"];
+
+function validateActionPolicy(p, path) {
+  if (!isPlainObject(p)) return `${path} must be an object`;
+  for (const k of Object.keys(p)) if (!ACTION_POLICY_KEYS.includes(k)) return `invalid config: unknown field ${path}.${k}`;
+  for (const k of ACTION_POLICY_KEYS) if (p[k] === undefined) return `${path}.${k} is required`;
+  if (!ACTION_MIN_ASSURANCE.includes(p.min_assurance)) return `${path}.min_assurance must be any, pow, interactive or strong`;
+  if (!Number.isInteger(p.token_ttl_seconds) || p.token_ttl_seconds < 5 || p.token_ttl_seconds > 900) return `${path}.token_ttl_seconds must be between 5 and 900`;
+  if (!BIND_REMOTEIP.includes(p.bind_remoteip)) return `${path}.bind_remoteip must be off, exact or subnet`;
+  for (const k of ["max_per_minute", "max_per_hour", "max_per_day"]) {
+    if (!Number.isInteger(p[k]) || p[k] < 0 || p[k] > 1000000) return `${path}.${k} must be between 0 and 1000000`;
+  }
+  return null;
+}
+
+function validateActionPolicies(ap) {
+  if (!isPlainObject(ap)) return "action_policy must be an object";
+  for (const k of Object.keys(ap)) if (!["default", "actions"].includes(k)) return `invalid config: unknown field action_policy.${k}`;
+  if (ap.default === undefined) return "action_policy.default is required";
+  const defErr = validateActionPolicy(ap.default, "action_policy.default");
+  if (defErr) return defErr;
+  if (!isPlainObject(ap.actions)) return "action_policy.actions must be an object";
+  for (const [name, policy] of Object.entries(ap.actions)) {
+    if (!/^[A-Za-z0-9_.:-]{1,64}$/.test(name)) return `action_policy.actions key "${name}" must match [A-Za-z0-9_.:-]{1,64}`;
+    const err = validateActionPolicy(policy, `action_policy.actions.${name}`);
+    if (err) return err;
+  }
+  return null;
+}
+
+function validateAgentPolicy(ap) {
+  if (!isPlainObject(ap)) return "agent_policy must be an object";
+  for (const k of Object.keys(ap)) if (!["enabled", "default_action", "default_challenge_provider", "rules"].includes(k)) return `invalid config: unknown field agent_policy.${k}`;
+  if (typeof ap.enabled !== "boolean") return "agent_policy.enabled must be a boolean";
+  if (!AGENT_ACTIONS.includes(ap.default_action)) return "agent_policy.default_action must be allow, limited, challenge or block";
+  if (!CHALLENGE_PROVIDERS.includes(ap.default_challenge_provider)) return "agent_policy.default_challenge_provider must be pow or auto";
+  if (!Array.isArray(ap.rules)) return "agent_policy.rules must be an array";
+  if (ap.rules.length > 50) return "agent_policy.rules must contain at most 50 rules";
+  for (let i = 0; i < ap.rules.length; i++) {
+    const r = ap.rules[i];
+    const path = `agent_policy.rules[${i}]`;
+    if (!isPlainObject(r)) return `${path} must be an object`;
+    for (const k of Object.keys(r)) if (!["match", "action", "limits", "challenge_provider"].includes(k)) return `invalid config: unknown field ${path}.${k}`;
+    const m = r.match;
+    if (!isPlainObject(m)) return `${path}.match must be an object`;
+    for (const k of Object.keys(m)) if (!["category", "crawler", "verified"].includes(k)) return `invalid config: unknown field ${path}.match.${k}`;
+    if (m.category !== undefined && !AGENT_CATEGORIES.includes(m.category)) return `${path}.match.category is not supported`;
+    if (m.crawler !== undefined && (typeof m.crawler !== "string" || m.crawler.length === 0 || m.crawler.length > 120)) return `${path}.match.crawler must be 1–120 characters`;
+    if (m.verified !== undefined && m.verified !== null && typeof m.verified !== "boolean") return `${path}.match.verified must be a boolean`;
+    if (!AGENT_ACTIONS.includes(r.action)) return `${path}.action must be allow, limited, challenge or block`;
+    if (r.limits !== undefined) {
+      if (!isPlainObject(r.limits)) return `${path}.limits must be an object`;
+      for (const k of Object.keys(r.limits)) if (!["per_minute", "per_day"].includes(k)) return `invalid config: unknown field ${path}.limits.${k}`;
+      for (const k of ["per_minute", "per_day"]) {
+        if (r.limits[k] === undefined) continue;
+        if (!Number.isInteger(r.limits[k]) || r.limits[k] < 0 || r.limits[k] > 1000000) return `${path}.limits.${k} must be between 0 and 1000000`;
+      }
+    }
+    if (r.challenge_provider !== undefined && !CHALLENGE_PROVIDERS.includes(r.challenge_provider)) return `${path}.challenge_provider must be pow or auto`;
+  }
+  return null;
 }
 const cloneJson = (v) => JSON.parse(JSON.stringify(v));
 
@@ -250,6 +335,11 @@ function applyConfigPatch(current, patch, defaults = defaultConfig()) {
         const childPath = path ? `${path}.${k}` : k;
         // weight_overrides is a free-form map keyed by signal names (which contain dots).
         // Merge-patch semantics: null removes that override.
+        // action overrides are replaced as a whole map so deleting a key sticks.
+        if (childPath === "action_policy.actions") {
+          dst[k] = cloneJson(v);
+          continue;
+        }
         if (childPath === "risk.weight_overrides") {
           const base = isPlainObject(dst[k]) ? dst[k] : {};
           for (const [wk, wv] of Object.entries(v)) {
@@ -324,6 +414,10 @@ function validateConfig(c) {
     if (typeof n !== "number" || !Number.isFinite(n) || n < 0 || n > 10) return `risk.weight_overrides.${k} must be between 0 and 10`;
     if (!k || k.length > 64) return "risk.weight_overrides contains an invalid signal name";
   }
+  const apErr = validateActionPolicies(c.action_policy);
+  if (apErr) return apErr;
+  const agErr = validateAgentPolicy(c.agent_policy);
+  if (agErr) return agErr;
   if (!Array.isArray(c.origins)) return "origins must be an array";
   if (c.origins.length > 50) return "origins must contain at most 50 entries";
   for (const o of c.origins) {
@@ -362,6 +456,9 @@ const state = {
   uploads: new Map(), // asset id → { buffer, mime }
   audit: [],
   decisions: new Map(), // site id → RiskDecision[]
+  traffic: new Map(), // site id → { mode, auto }
+  integrity: new Map(), // site id → IntegrityItem[]
+  integritySeq: 1,
   auditSeq: 1,
   auditBaseMs: Date.now(),
 };
@@ -384,6 +481,18 @@ function audit(event, level, message, extra = {}) {
 
 const activeKey = (siteId) => state.keys.find((k) => k.site_id === siteId && !k.revoked_at);
 const findSite = (id) => state.sites.find((s) => s.id === id);
+const trafficFor = (siteId) => state.traffic.get(siteId) ?? { mode: "normal", auto: true };
+const markerBase = () => `http://localhost:${PORT}`;
+const integrityView = (item) => ({
+  id: item.id,
+  label: item.label,
+  kind: item.kind,
+  token: item.token,
+  url: `${markerBase()}/c/${item.token}`,
+  hits: item.hits,
+  created_at: item.created_at,
+  expires_at: item.expires_at,
+});
 const sitePacks = (siteId) => Array.from(new Set(state.assets.filter((a) => a.builtin || a.site_id === siteId).map((a) => a.pack).filter(Boolean))).sort();
 const findAsset = (id) => state.assets.find((a) => a.id === id);
 
@@ -790,10 +899,19 @@ function seedAudit() {
   state.auditSeq = state.audit.length + 1;
 }
 
+function seedIntegrity() {
+  state.integrity.set("site_nimbus", [
+    { id: "int_seed01", label: "Support footer field", kind: "field", token: "vc_9f2a6c41d8b3e507", hits: 3, created_at: "2026-12-10T09:15:00Z", expires_at: null },
+    { id: "int_seed02", label: "Pricing page link", kind: "link", token: "vc_4b7d1e93a0c6f285", hits: 0, created_at: "2026-12-14T12:30:00Z", expires_at: "2027-03-14T12:30:00Z" },
+  ]);
+  state.integritySeq = 3;
+}
+
 function seed() {
   seedSites();
   seedAssets();
   seedDecisions();
+  seedIntegrity();
   seedAudit();
 }
 
@@ -810,12 +928,17 @@ function resetState(empty = false) {
   state.uploads.clear();
   state.audit = [];
   state.decisions.clear();
+  state.traffic.clear();
+  state.integrity.clear();
+  state.integritySeq = 1;
   state.auditSeq = 1;
   seed();
   if (empty) {
     state.sites = [];
     state.keys = [];
     state.decisions.clear();
+    state.integrity.clear();
+    state.traffic.clear();
   }
 }
 
@@ -1023,6 +1146,7 @@ async function handleAdmin(req, res, url) {
         public_key: k ? k.public_key : "",
         keys: publicSiteKeys(site.id).map(keyView),
         config: site.config,
+        traffic: trafficFor(site.id),
         packs: sitePacks(site.id),
         stats_24h: stats24h(site.id),
       });
@@ -1054,6 +1178,7 @@ async function handleAdmin(req, res, url) {
         public_key: k ? k.public_key : "",
         keys: publicSiteKeys(site.id).map(keyView),
         config: site.config,
+        traffic: trafficFor(site.id),
         packs: sitePacks(site.id),
         stats_24h: stats24h(site.id),
       });
@@ -1065,7 +1190,69 @@ async function handleAdmin(req, res, url) {
       for (const a of state.assets.filter((a) => a.site_id === site.id)) state.uploads.delete(a.id);
       state.assets = state.assets.filter((a) => a.site_id !== site.id);
       state.decisions.delete(site.id);
+      state.traffic.delete(site.id);
+      state.integrity.delete(site.id);
       audit("site.deleted", "warn", `Site “${name}” deleted`, { actor: sess.username, site_id: site.id, data: { site_id: site.id, name } });
+      res.writeHead(204, { "Cache-Control": "no-store" });
+      return res.end();
+    }
+    return apiError(res, 405, "method_not_allowed", "method not allowed");
+  }
+
+  // ---- Traffic mode ----
+  if (seg[0] === "sites" && seg[1] && seg[2] === "traffic" && seg.length === 3 && method === "PUT") {
+    const site = findSite(seg[1]);
+    if (!site) return apiError(res, 404, "not_found", "site not found");
+    const { body } = await readJson(req);
+    if (!isPlainObject(body)) return apiError(res, 400, "invalid_request", "body must be a JSON object");
+    if (!("mode" in body)) return apiError(res, 422, "invalid_request", "mode is required");
+    const mode = body.mode;
+    let next;
+    if (mode === "" || mode === null) next = { mode: "normal", auto: true };
+    else if (TRAFFIC_MODES.includes(mode)) next = { mode, auto: false };
+    else return apiError(res, 422, "invalid_request", "mode must be normal, guarded, under_attack, block_new or empty");
+    state.traffic.set(site.id, next);
+    audit("site.traffic_updated", "info", `Traffic mode updated for “${site.name}”`, { actor: sess.username, site_id: site.id, data: { site_id: site.id, mode: next.mode, auto: next.auto } });
+    return json(res, 200, { traffic: next });
+  }
+
+  // ---- Integrity checks ----
+  if (seg[0] === "sites" && seg[1] && seg[2] === "integrity") {
+    const site = findSite(seg[1]);
+    if (!site) return apiError(res, 404, "not_found", "site not found");
+    const items = state.integrity.get(site.id) ?? [];
+    if (seg.length === 3 && method === "GET") {
+      return json(res, 200, { items: items.map(integrityView) });
+    }
+    if (seg.length === 3 && method === "POST") {
+      const { body } = await readJson(req);
+      if (!isPlainObject(body)) return apiError(res, 400, "invalid_request", "body must be a JSON object");
+      const label = typeof body.label === "string" ? body.label.trim() : "";
+      if (!label) return apiError(res, 422, "invalid_request", "label is required");
+      if (label.length > 60) return apiError(res, 422, "invalid_request", "label must be at most 60 characters");
+      const kind = body.kind === undefined ? "field" : body.kind;
+      if (!INTEGRITY_KINDS.includes(kind)) return apiError(res, 422, "invalid_request", "kind must be field, link or marker");
+      if (items.length >= 100) return apiError(res, 422, "invalid_request", "a site can have at most 100 integrity checks");
+      const item = {
+        id: `int_${randHex(6)}`,
+        label,
+        kind,
+        token: `vc_${randHex(12)}`,
+        hits: 0,
+        created_at: nowIso(),
+        expires_at: null,
+      };
+      items.push(item);
+      state.integrity.set(site.id, items);
+      audit("site.integrity_created", "info", `Integrity check “${label}” created for “${site.name}”`, { actor: sess.username, site_id: site.id, data: { site_id: site.id, integrity_id: item.id, kind } });
+      return json(res, 201, { item: integrityView(item) });
+    }
+    if (seg.length === 4 && method === "DELETE") {
+      const idx = items.findIndex((it) => it.id === seg[3]);
+      if (idx < 0) return apiError(res, 404, "not_found", "integrity check not found");
+      const [removed] = items.splice(idx, 1);
+      state.integrity.set(site.id, items);
+      audit("site.integrity_deleted", "info", `Integrity check “${removed.label}” deleted for “${site.name}”`, { actor: sess.username, site_id: site.id, data: { site_id: site.id, integrity_id: removed.id } });
       res.writeHead(204, { "Cache-Control": "no-store" });
       return res.end();
     }

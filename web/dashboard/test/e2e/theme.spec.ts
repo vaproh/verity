@@ -141,6 +141,12 @@ async function scanCorePages(page: Page, label: string): Promise<void> {
   await page.waitForTimeout(100);
   await expectNoA11yViolations(page, `${label}: security`);
 
+  await page.goto("/admin/#/access");
+  await expect(page.locator(".traffic-current")).toBeVisible();
+  await expect(page.locator(".integrity-actions").first()).toBeVisible();
+  await page.waitForTimeout(100);
+  await expectNoA11yViolations(page, `${label}: access`);
+
   await page.goto("/admin/#/sites");
   await expect(page.locator(".site-name-btn").first()).toBeVisible();
   await page.locator("#top-action").getByRole("button", { name: "Create site" }).click();

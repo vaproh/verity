@@ -9,6 +9,7 @@ export const CONSOLE_PAGES = [
   "appearance",
   "intelligence",
   "assets",
+  "access",
   "security",
 ] as const;
 
@@ -53,6 +54,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { page: "appearance", label: "Appearance", icon: "appearance", scoped: true },
       { page: "intelligence", label: "Browser intelligence", icon: "intelligence", scoped: true },
       { page: "assets", label: "Assets", icon: "assets", scoped: false },
+      { page: "access", label: "Access", icon: "lock", scoped: true },
     ],
   },
   {
@@ -71,6 +73,7 @@ export const PAGE_META: Record<RouteName, { title: string; group: string }> = {
   appearance: { title: "Appearance", group: "Configure" },
   intelligence: { title: "Browser intelligence", group: "Configure" },
   assets: { title: "Assets", group: "Configure" },
+  access: { title: "Access", group: "Configure" },
   security: { title: "Security", group: "System" },
 };
 

@@ -128,6 +128,7 @@ func registerPublic(mux *http.ServeMux, pub *public.Handler, prefix string) {
 	mux.HandleFunc("GET "+prefix+"/health", pub.Health)
 	mux.HandleFunc("GET "+prefix+"/api/v1/health", pub.Health)
 	mux.HandleFunc("GET "+prefix+"/.well-known/security.txt", pub.SecurityTxt)
+	mux.HandleFunc("GET "+prefix+"/api/v1/arena/stats", pub.ArenaStats)
 	mux.HandleFunc("GET "+prefix+"/api/v1/sites/{key}/config", pub.SiteConfig)
 	mux.HandleFunc("POST "+prefix+"/api/v1/challenges", pub.CreateChallenge)
 	mux.HandleFunc("POST "+prefix+"/api/v1/challenges/{id}/verify", pub.VerifyChallenge)

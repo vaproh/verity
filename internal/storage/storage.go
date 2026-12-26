@@ -50,6 +50,28 @@ type SiteStats24h struct {
 	Passive24h  int `json:"passive_24h"`
 }
 
+// ArenaStats are the coarse, anonymised aggregate counters returned by the
+// public Arena stats endpoint. Counts cover one time window and exclude the
+// internal admin sign-in site.
+//
+// Definitions (see sqlite.PublicArenaStats):
+//   - ChallengesCreated: challenges created in the window (all providers).
+//   - ChallengesVerified: non-passive challenges verified in the window.
+//   - TokensVerified: verification tokens consumed in the window.
+//   - Blocked: risk.blocked audit events in the window.
+//   - AgentBlocked: agent.blocked audit events in the window.
+//   - AgentLimited: agent.policy_decision events with access=limited.
+//   - IntegrityHits: integrity.canary_hit audit events in the window.
+type ArenaStats struct {
+	ChallengesCreated  int
+	ChallengesVerified int
+	TokensVerified     int
+	Blocked            int
+	AgentBlocked       int
+	AgentLimited       int
+	IntegrityHits      int
+}
+
 // Store is the full persistence contract. Implementations must be safe for
 // concurrent use and must enforce the atomic semantics documented per method.
 type Store interface {
@@ -215,6 +237,9 @@ type Store interface {
 	Analytics(ctx context.Context, siteID string, fromMs, toMs int64, interval string) (*domain.Analytics, error)
 	// SiteStats24h returns the 24-hour counters for the sites page.
 	SiteStats24h(ctx context.Context, siteID string, now time.Time) (SiteStats24h, error)
+	// PublicArenaStats returns coarse aggregate counters at or after since
+	// (Unix-ms timestamps, no per-site or visitor detail).
+	PublicArenaStats(ctx context.Context, since time.Time) (ArenaStats, error)
 	// Cleanup removes expired data older than the retention window: challenges
 	// older than retentionDays, unreferenced expired sessions, verification
 	// tokens that expired more than 24h ago, audit logs older than retentionDays,

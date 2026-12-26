@@ -16,7 +16,7 @@ Timestamps on the wire are Unix seconds unless stated. IDs are opaque strings.
 
 ### Per-install route prefix
 
-Every public route below is also available under `/v/<alias>/...` (for example `GET /v/<alias>/widget.js`, `GET /v/<alias>/api/v1/sites/{public_key}/config`, `POST /v/<alias>/api/v1/challenges`, `POST /v/<alias>/api/v1/siteverify`, `GET /v/<alias>/c/{token}`, `GET /v/<alias>/health`). `<alias>` is the installation's 12-character lowercase base32 route alias derived from its server secret; root paths stay unchanged for compatibility. Admin endpoints (`/admin/`, `/api/v1/admin/...`) are never exposed under the alias prefix. The widget derives `apiBase` as `<origin>/v/<alias>` when its script URL is `/v/<alias>/widget.js` and no explicit `apiBase` is passed.
+Every public route below is also available under `/v/<alias>/...` (for example `GET /v/<alias>/widget.js`, `GET /v/<alias>/api/v1/sites/{public_key}/config`, `GET /v/<alias>/api/v1/arena/stats`, `POST /v/<alias>/api/v1/challenges`, `POST /v/<alias>/api/v1/siteverify`, `GET /v/<alias>/c/{token}`, `GET /v/<alias>/health`). `<alias>` is the installation's 12-character lowercase base32 route alias derived from its server secret; root paths stay unchanged for compatibility. Admin endpoints (`/admin/`, `/api/v1/admin/...`) are never exposed under the alias prefix. The widget derives `apiBase` as `<origin>/v/<alias>` when its script URL is `/v/<alias>/widget.js` and no explicit `apiBase` is passed.
 
 ### `GET /health` and `GET /api/v1/health`
 
@@ -29,6 +29,36 @@ A minimal liveness/readiness probe (`Cache-Control: no-store`). It deliberately 
 ### `GET /.well-known/security.txt`
 
 RFC 9116 security contact information (`text/plain`): the GitHub private security advisory URL, an `Expires` date one year out, `Preferred-Languages` and a canonical link to the security docs.
+
+### `GET /api/v1/arena/stats`
+
+Unauthenticated, coarse 24-hour aggregate counters used by the showcase Arena. No site, user, session or IP detail is returned, and the hidden internal admin sign-in site is excluded.
+
+```json
+{
+  "window": "24h",
+  "challenges_created": 123,
+  "challenges_verified": 100,
+  "tokens_verified": 87,
+  "blocked": 12,
+  "agent_blocked": 2,
+  "agent_limited": 5,
+  "integrity_hits": 1,
+  "generated_at": "2026-12-26T08:00:00Z"
+}
+```
+
+Field meanings (counts are at or after `generated_at` minus 24 hours):
+
+- `challenges_created`: challenges created in the window, all providers.
+- `challenges_verified`: non-passive challenges verified in the window (passive approvals are excluded; they are reflected in `tokens_verified` when redeemed).
+- `tokens_verified`: verification tokens consumed by siteverify in the window.
+- `blocked`: `risk.blocked` audit events in the window.
+- `agent_blocked`: `agent.blocked` audit events in the window.
+- `agent_limited`: `agent.policy_decision` audit events whose `access` is `limited`, in the window.
+- `integrity_hits`: `integrity.canary_hit` audit events in the window.
+
+Response headers: `Cache-Control: public, max-age=30` and `Access-Control-Allow-Origin: *`. `OPTIONS` preflight allows `GET`. Counts are computed by SQL aggregate queries and no raw audit rows are returned.
 
 ### `GET /api/v1/sites/{public_key}/config`
 

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Verity — a self-hosted CAPTCHA that usually shows real people nothing at all</title>
 <meta name="description" content="Verity is a self-hosted, adaptive CAPTCHA platform in one 16.9 MB Go binary: an explainable risk engine, five challenge providers, a 25 KiB Shadow DOM widget, an admin dashboard and SQLite. No external services.">
+<meta name="verity-arena-endpoint" content="https://verity.vaproh.space/api/v1/arena/stats">
 <meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101114" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
@@ -885,6 +886,28 @@ app = VerityWSGIMiddleware(
           </article>
         </div>
       </div>
+
+      <article class="arena-live" id="arena-live" aria-labelledby="arena-live-title" hidden>
+        <div class="arena-live-head">
+          <div>
+            <p class="arena-kicker">Public aggregate · last 24 hours</p>
+            <h3 id="arena-live-title">What this deployment saw</h3>
+          </div>
+          <div class="arena-live-meta">
+            <span class="arena-badge mono" id="arena-live-badge">Sample data</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="arena-live-refresh" hidden>Refresh</button>
+          </div>
+        </div>
+        <dl class="arena-live-tiles" id="arena-live-tiles" hidden>
+          <div class="arena-live-tile"><dt>Challenges verified</dt><dd class="mono" data-arena-field="challenges_verified">—</dd></div>
+          <div class="arena-live-tile"><dt>Tokens verified</dt><dd class="mono" data-arena-field="tokens_verified">—</dd></div>
+          <div class="arena-live-tile"><dt>Blocked</dt><dd class="mono" data-arena-field="blocked">—</dd></div>
+          <div class="arena-live-tile"><dt>Agents blocked</dt><dd class="mono" data-arena-field="agent_blocked">—</dd></div>
+          <div class="arena-live-tile"><dt>Agents limited</dt><dd class="mono" data-arena-field="agent_limited">—</dd></div>
+          <div class="arena-live-tile"><dt>Integrity hits</dt><dd class="mono" data-arena-field="integrity_hits">—</dd></div>
+        </dl>
+        <p class="arena-live-note" id="arena-live-note" role="status" aria-live="polite" aria-atomic="true">Sample data only — live stats are not reachable from this page right now.</p>
+      </article>
 
       <div class="arena-table-head">
         <div>

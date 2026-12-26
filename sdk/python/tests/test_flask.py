@@ -215,3 +215,49 @@ def test_flask_config_from_env(monkeypatch, stub_server):
     resp = app.test_client().post("/env", headers={"X-Verity-Token": "vfy_good"})
     assert resp.status_code == 200
     assert resp.get_json()["action"] == "signup"
+
+
+def test_flask_sends_action_and_enforces_assurance_access(stub_server):
+    standard_mock_verity(stub_server, action="signup")
+    app, _ = make_app(stub_server, verity_action="signup")
+    client = app.test_client()
+    resp = client.post("/protected", headers={"X-Verity-Token": "vfy_good"})
+    assert resp.status_code == 200
+    assert stub_server.requests[-1]["json"]["action"] == "signup"
+
+    resp_limited = client.post("/protected", headers={"X-Verity-Token": "vfy_limited"})
+    assert resp_limited.status_code == 403
+    assert resp_limited.get_json()["error"]["code"] == "limited_access"
+
+    app_allow, _ = make_app(
+        stub_server,
+        verity_action="signup",
+        init_kwargs={"allow_limited": True},
+    )
+    resp_allow = app_allow.test_client().post(
+        "/protected", headers={"X-Verity-Token": "vfy_limited"}
+    )
+    assert resp_allow.status_code == 200
+    assert resp_allow.get_json()["action"] == "signup"
+
+    app_high, _ = make_app(
+        stub_server,
+        verity_action="signup",
+        init_kwargs={"allow_limited": True, "require_assurance": 2},
+    )
+    resp_high = app_high.test_client().post(
+        "/protected", headers={"X-Verity-Token": "vfy_limited"}
+    )
+    assert resp_high.status_code == 403
+    assert resp_high.get_json()["error"]["code"] == "insufficient_assurance"
+
+    app_human, _ = make_app(
+        stub_server,
+        verity_action="signup",
+        init_kwargs={"require_assurance": 3},
+    )
+    resp_human = app_human.test_client().post(
+        "/protected", headers={"X-Verity-Token": "vfy_good"}
+    )
+    assert resp_human.status_code == 403
+    assert resp_human.get_json()["error"]["code"] == "insufficient_assurance"

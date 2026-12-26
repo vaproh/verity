@@ -28,6 +28,10 @@ const (
 	CodeInvalidToken          = "invalid_token"
 	CodeTokenExpiredOrUsed    = "token_expired_or_used"
 	CodeActionMismatch        = "action_mismatch"
+	CodeIPMismatch            = "ip_mismatch"
+	CodeMissingRemoteIP       = "missing_remoteip"
+	CodeInsufficientAssurance = "insufficient_assurance"
+	CodeLimitedAccess         = "limited_access"
 	CodeInvalidSecret         = "invalid_secret"
 	CodeVerificationFailed    = "verification_failed"
 	CodeRateLimited           = "rate_limited"
@@ -38,14 +42,18 @@ const (
 
 // Sentinel errors for use with errors.Is.
 var (
-	ErrMissingToken       = errors.New("verity: missing token")
-	ErrInvalidToken       = errors.New("verity: invalid token")
-	ErrTokenExpiredOrUsed = errors.New("verity: token expired or already used")
-	ErrActionMismatch     = errors.New("verity: action mismatch")
-	ErrInvalidSecret      = errors.New("verity: invalid site secret")
-	ErrServerUnreachable  = errors.New("verity: server unreachable")
-	ErrRateLimited        = errors.New("verity: rate limited")
-	ErrVerificationFailed = errors.New("verity: verification failed")
+	ErrMissingToken          = errors.New("verity: missing token")
+	ErrInvalidToken          = errors.New("verity: invalid token")
+	ErrTokenExpiredOrUsed    = errors.New("verity: token expired or already used")
+	ErrActionMismatch        = errors.New("verity: action mismatch")
+	ErrIPMismatch            = errors.New("verity: ip mismatch")
+	ErrMissingRemoteIP       = errors.New("verity: missing remote IP")
+	ErrInsufficientAssurance = errors.New("verity: insufficient assurance")
+	ErrLimitedAccess         = errors.New("verity: limited access")
+	ErrInvalidSecret         = errors.New("verity: invalid site secret")
+	ErrServerUnreachable     = errors.New("verity: server unreachable")
+	ErrRateLimited           = errors.New("verity: rate limited")
+	ErrVerificationFailed    = errors.New("verity: verification failed")
 )
 
 // Error is the typed error returned by SiteVerify and used by the middleware.
@@ -75,6 +83,14 @@ func (e *Error) Unwrap() error {
 		return ErrTokenExpiredOrUsed
 	case CodeActionMismatch:
 		return ErrActionMismatch
+	case CodeIPMismatch:
+		return ErrIPMismatch
+	case CodeMissingRemoteIP:
+		return ErrMissingRemoteIP
+	case CodeInsufficientAssurance:
+		return ErrInsufficientAssurance
+	case CodeLimitedAccess:
+		return ErrLimitedAccess
 	case CodeInvalidSecret:
 		return ErrInvalidSecret
 	case CodeRateLimited:
@@ -133,21 +149,32 @@ func NewClient(cfg Config) (*Client, error) {
 	return &Client{cfg: cfg, serverURL: raw, httpClient: hc, timeout: timeout}, nil
 }
 
+// AgentInfo describes the verified agent for agent_policy tokens.
+type AgentInfo struct {
+	Class    string `json:"class"`
+	Crawler  string `json:"crawler"`
+	Verified bool   `json:"verified"`
+}
+
 // SiteVerifyResponse is the response of POST /api/v1/siteverify.
 type SiteVerifyResponse struct {
-	Success       bool      `json:"success"`
-	SiteKey       string    `json:"sitekey"`
-	Action        string    `json:"action"`
-	Hostname      string    `json:"hostname"`
-	ChallengeTS   time.Time `json:"challenge_ts"`
-	ChallengeType string    `json:"challenge_type"`
-	ErrorCodes    []string  `json:"error-codes"`
+	Success       bool       `json:"success"`
+	SiteKey       string     `json:"sitekey"`
+	Action        string     `json:"action"`
+	Hostname      string     `json:"hostname"`
+	ChallengeTS   time.Time  `json:"challenge_ts"`
+	ChallengeType string     `json:"challenge_type"`
+	ErrorCodes    []string   `json:"error-codes"`
+	Assurance     int        `json:"assurance"`
+	Access        string     `json:"access,omitempty"`
+	Agent         *AgentInfo `json:"agent,omitempty"`
 }
 
 type siteVerifyRequest struct {
 	Secret   string `json:"secret"`
 	Response string `json:"response"`
 	RemoteIP string `json:"remoteip,omitempty"`
+	Action   string `json:"action,omitempty"`
 }
 
 type apiErrorEnvelope struct {
@@ -160,6 +187,16 @@ type apiErrorEnvelope struct {
 // SiteVerify redeems a token with the Verity server. When the server reports
 // success=false, the parsed response is returned together with a *Error.
 func (c *Client) SiteVerify(ctx context.Context, token, remoteIP string) (*SiteVerifyResponse, error) {
+	return c.siteVerify(ctx, token, remoteIP, c.cfg.Action)
+}
+
+// SiteVerifyAction redeems a token while sending an explicit expected action to
+// siteverify. An empty action omits the field.
+func (c *Client) SiteVerifyAction(ctx context.Context, token, remoteIP, action string) (*SiteVerifyResponse, error) {
+	return c.siteVerify(ctx, token, remoteIP, action)
+}
+
+func (c *Client) siteVerify(ctx context.Context, token, remoteIP, action string) (*SiteVerifyResponse, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -170,7 +207,7 @@ func (c *Client) SiteVerify(ctx context.Context, token, remoteIP string) (*SiteV
 		defer cancel()
 	}
 
-	payload, err := json.Marshal(siteVerifyRequest{Secret: c.cfg.SecretKey, Response: token, RemoteIP: remoteIP})
+	payload, err := json.Marshal(siteVerifyRequest{Secret: c.cfg.SecretKey, Response: token, RemoteIP: remoteIP, Action: action})
 	if err != nil {
 		return nil, &Error{Code: CodeInvalidConfig, Message: "failed to encode request"}
 	}
@@ -247,6 +284,12 @@ func mapErrorCodes(codes []string) (string, string) {
 		return CodeInvalidToken, "invalid verification token"
 	case "timeout-or-duplicate":
 		return CodeTokenExpiredOrUsed, "verification token expired or was already used"
+	case "action-mismatch":
+		return CodeActionMismatch, "verification token was issued for a different action"
+	case "ip-mismatch":
+		return CodeIPMismatch, "verification token was issued for a different IP address"
+	case "missing-input-remoteip":
+		return CodeMissingRemoteIP, "remoteip is required for this verification"
 	default:
 		if first != "" {
 			return CodeVerificationFailed, "verification failed: " + first

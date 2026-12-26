@@ -56,8 +56,10 @@ trailing slashes are trimmed. Invalid configuration returns
 `siteverify(token, remote_ip: Option<&str>) -> Result<SiteVerifyResponse, Error>`:
 
 - Sends `POST {server_url}/api/v1/siteverify` with
-  `{"secret":"vsk_...","response":"vfy_...","remoteip":"..."}`; `remoteip` is
-  omitted when `None` or empty.
+  `{"secret":"vsk_...","response":"vfy_...","remoteip":"...","action":"..."}`;
+  `remoteip` is omitted when `None` or empty, and the configured client
+  `action` is sent when set. Use `siteverify_with_action(token, remote_ip,
+  action)` to send an explicit action (an empty action is omitted).
 - `success: true` or `success: false` both return `Ok(response)`. Check
   `response.is_success()` / `response.error_codes`, or call
   `response.to_error()`.
@@ -74,10 +76,14 @@ trailing slashes are trimmed. Invalid configuration returns
 
 `SiteVerifyResponse` fields: `success`, `sitekey`, `action`, `hostname`,
 `challenge_ts: Option<String>`, `challenge_type`, `error_codes` (renamed from
-`error-codes`).
+`error-codes`), `assurance: Option<u8>`, `access: String`, and
+`agent: Option<AgentInfo>` (`class`, `crawler`, `verified`).
 
 `verity::check_response(&response, action, hostname) -> Result<(), Error>`
 applies the same success/action/hostname checks used by the middleware.
+`check_response_with_options(&response, action, hostname, require_assurance,
+allow_limited)` additionally enforces assurance and rejects `access="limited"`
+unless `allow_limited` is true.
 
 ## Token extraction
 
@@ -106,8 +112,12 @@ Helpers: `token_from_headers`, `token_from_form_body`, `token_from_query`,
 | `missing_token` | No token on request, or `missing-input-response` | 403 |
 | `invalid_token` | `invalid-input-response` | 403 |
 | `token_expired_or_used` | `timeout-or-duplicate` | 403 |
-| `action_mismatch` | Configured `action` differs from response | 403 |
+| `action_mismatch` | `action-mismatch` or configured `action` differs from response | 403 |
 | `hostname_mismatch` | Configured `hostname` differs from response | 403 |
+| `ip_mismatch` | `ip-mismatch` | 403 |
+| `missing_remoteip` | `missing-input-remoteip` | 403 |
+| `insufficient_assurance` | Response assurance below `require_assurance` | 403 |
+| `limited_access` | `access == "limited"` and `allow_limited == false` | 403 |
 | `invalid_secret` | `missing-input-secret` / `invalid-input-secret` | 502 |
 | `verification_failed` | Other/missing `error-codes` | 403 |
 | `rate_limited` | HTTP 429 from siteverify | 429 |
@@ -155,8 +165,10 @@ forms fail closed) and inserts the `SiteVerifyResponse` into request
 extensions on success. Options: `.token_field("captcha")`,
 `.max_form_bytes(...)`, `.on_error(|err| Response)` /
 `.error_handler(...)` (custom failure response). The default error helper is
-`verity::axum::error_response(&Error)`. JSON bodies are never read. Handler
-extensions can also be read with `verity::axum::verified(&Request)`.
+`verity::axum::error_response(&Error)`, `.require_assurance(level)`,
+`.allow_limited(true)`. Limited tokens are rejected by default. JSON bodies are
+never read. Handler extensions can also be read with
+`verity::axum::verified(&Request)`.
 
 ## actix-web (feature `actix-web`, actix-web 4)
 
@@ -187,7 +199,8 @@ blocking siteverify call is offloaded with `web::block` so actix-web workers
 are not stalled.
 Request peering address (`peer_addr`) is used for `remoteip`. Options:
 `.token_field(...)`, `.max_form_bytes(...)`, `.on_error(|err| HttpResponse)` /
-`.error_handler(...)`. Default JSON error helper:
+`.error_handler(...)`, `.require_assurance(level)`, `.allow_limited(true)`.
+Limited tokens are rejected by default. Default JSON error helper:
 `verity::actix::error_response(&Error)`. Form bodies are restored to the
 request payload for downstream handlers.
 

@@ -111,6 +111,26 @@ def standard_mock_verity(stub, action="signup", want_secret="vsk_secret", want_r
                     "challenge_ts": "2026-01-01T00:00:00Z",
                     "challenge_type": "image",
                     "error-codes": [],
+                    "assurance": 2,
+                }
+            )
+        if token == "vfy_limited":
+            return json_response(
+                {
+                    "success": True,
+                    "sitekey": "pub_test",
+                    "action": action,
+                    "hostname": "app.example.com",
+                    "challenge_ts": "2026-01-01T00:00:00Z",
+                    "challenge_type": "agent_policy",
+                    "error-codes": [],
+                    "assurance": 1,
+                    "access": "limited",
+                    "agent": {
+                        "class": "ai_search",
+                        "crawler": "PerplexityBot",
+                        "verified": True,
+                    },
                 }
             )
         if token == "vfy_used":

@@ -32,12 +32,33 @@ def _cfg(app: Any, explicit: Any, key: str, env_key: Optional[str] = None) -> An
     return None
 
 
+def _optional_int(value: Any) -> Optional[int]:
+    if value is None or value == "":
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _bool_value(value: Any, default: bool = False) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    return bool(value)
+
+
 @dataclass
 class _AppState:
     client: Optional[VerityClient]
     config_error: Optional[VerityError]
     action: Optional[str]
     hostname: Optional[str]
+    require_assurance: Optional[int]
+    allow_limited: bool
     token_field: str
     token_extractor: Optional[Callable]
     remote_ip: Optional[Callable]
@@ -63,6 +84,8 @@ class Verity:
         server_url: Optional[str] = None,
         action: Optional[str] = None,
         hostname: Optional[str] = None,
+        require_assurance: Optional[int] = None,
+        allow_limited: Optional[bool] = None,
         timeout: Optional[float] = None,
         token_field: Optional[str] = None,
         token_extractor: Optional[Callable] = None,
@@ -80,6 +103,12 @@ class Verity:
         )
         act = _cfg(app, action, "VERITY_ACTION", "VERITY_ACTION")
         host = _cfg(app, hostname, "VERITY_HOSTNAME", "VERITY_HOSTNAME")
+        req_assurance = _cfg(
+            app, require_assurance, "VERITY_REQUIRE_ASSURANCE", "VERITY_REQUIRE_ASSURANCE"
+        )
+        allow_limited_value = _cfg(
+            app, allow_limited, "VERITY_ALLOW_LIMITED", "VERITY_ALLOW_LIMITED"
+        )
         timeout_value = _cfg(app, timeout, "VERITY_TIMEOUT", "VERITY_TIMEOUT")
         try:
             timeout_value = 5.0 if timeout_value is None else float(timeout_value)
@@ -115,6 +144,8 @@ class Verity:
             config_error=config_error,
             action=act or None,
             hostname=host or None,
+            require_assurance=_optional_int(req_assurance),
+            allow_limited=_bool_value(allow_limited_value, False),
             token_field=field,
             token_extractor=extractor,
             remote_ip=remote,
@@ -203,6 +234,8 @@ def _decorate(func: Callable, action: Optional[str], hostname: Optional[str], on
             remote,
             action=action if action is not None else state.action,
             hostname=hostname if hostname is not None else state.hostname,
+            require_assurance=state.require_assurance,
+            allow_limited=state.allow_limited,
         )
         if error is not None:
             return _fail(state, request, error, status_for_code(error.code), on_error)

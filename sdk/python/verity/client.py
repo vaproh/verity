@@ -14,8 +14,10 @@ from typing import Any, Dict, Optional, Sequence, Tuple, List
 from .errors import (
     ActionMismatchError,
     HostnameMismatchError,
+    InsufficientAssuranceError,
     InvalidConfigError,
     InvalidServerResponseError,
+    LimitedAccessError,
     RateLimitedError,
     ServerUnreachableError,
     VerityError,
@@ -39,6 +41,9 @@ class SiteVerifyResponse:
     challenge_ts: Optional[str] = None
     challenge_type: str = ""
     error_codes: List[str] = field(default_factory=list)
+    assurance: int = 0
+    access: str = ""
+    agent: Optional[Dict[str, Any]] = None
     raw: Dict[str, Any] = field(default_factory=dict, repr=False)
 
     def is_success(self) -> bool:
@@ -137,6 +142,7 @@ class VerityClient:
         self,
         token: str,
         remote_ip: Optional[str] = None,
+        action: Optional[str] = None,
     ) -> SiteVerifyResponse:
         """Redeem ``token`` with the Verity server.
 
@@ -147,6 +153,9 @@ class VerityClient:
         payload: Dict[str, Any] = {"secret": self.secret_key, "response": token}
         if remote_ip:
             payload["remoteip"] = remote_ip
+        resolved_action = self.action if action is None else action
+        if resolved_action:
+            payload["action"] = resolved_action
         data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
         parsed_url = urllib.parse.urlsplit(self.server_url)
         path = (parsed_url.path.rstrip("/") or "") + SITEVERIFY_PATH
@@ -260,6 +269,25 @@ def _parse_response(status: int, body: bytes) -> SiteVerifyResponse:
         raise InvalidServerResponseError(
             "malformed siteverify response", status_code=status
         )
+    assurance = parsed.get("assurance", 0)
+    if assurance is None:
+        assurance = 0
+    if not isinstance(assurance, int) or isinstance(assurance, bool):
+        raise InvalidServerResponseError(
+            "malformed siteverify response", status_code=status
+        )
+    access = parsed.get("access", "")
+    if access is None:
+        access = ""
+    if not isinstance(access, str):
+        raise InvalidServerResponseError(
+            "malformed siteverify response", status_code=status
+        )
+    agent = parsed.get("agent")
+    if agent is not None and not isinstance(agent, dict):
+        raise InvalidServerResponseError(
+            "malformed siteverify response", status_code=status
+        )
     strings = {}
     for key in ("sitekey", "action", "hostname", "challenge_type"):
         value = parsed.get(key, "")
@@ -278,6 +306,9 @@ def _parse_response(status: int, body: bytes) -> SiteVerifyResponse:
         challenge_ts=challenge_ts,
         challenge_type=strings["challenge_type"],
         error_codes=list(error_codes),
+        assurance=assurance,
+        access=access,
+        agent=dict(agent) if agent is not None else None,
         raw=parsed,
     )
 
@@ -318,8 +349,10 @@ def check_response(
     *,
     action: Optional[str] = None,
     hostname: Optional[str] = None,
+    require_assurance: Optional[int] = None,
+    allow_limited: bool = False,
 ) -> Optional[VerityError]:
-    """Enforce success, action and hostname; return None when accepted."""
+    """Enforce success, action, hostname, access and assurance; return None when accepted."""
     if not response.success:
         return response.to_error()
     if action and response.action != action:
@@ -332,6 +365,16 @@ def check_response(
             "verification token was issued for a different hostname",
             status_code=403,
         )
+    if response.access == "limited" and not allow_limited:
+        return LimitedAccessError(
+            "limited access token is not allowed",
+            status_code=403,
+        )
+    if require_assurance is not None and response.assurance < require_assurance:
+        return InsufficientAssuranceError(
+            "verification assurance is below the required level",
+            status_code=403,
+        )
     return None
 
 
@@ -342,15 +385,23 @@ def verify_token(
     *,
     action: Optional[str] = None,
     hostname: Optional[str] = None,
+    require_assurance: Optional[int] = None,
+    allow_limited: bool = False,
 ) -> Tuple[Optional[SiteVerifyResponse], Optional[VerityError]]:
-    """Call siteverify and enforce success/action/hostname.
+    """Call siteverify and enforce success/action/hostname/access/assurance.
 
     Returns ``(response_or_None, error_or_None)``; middleware integrations use
     this shared flow so behaviour stays identical across frameworks.
     """
     try:
-        response = client.siteverify(token, remote_ip)
+        response = client.siteverify(token, remote_ip, action=action)
     except VerityError as exc:
         return None, exc
-    error = check_response(response, action=action, hostname=hostname)
+    error = check_response(
+        response,
+        action=action,
+        hostname=hostname,
+        require_assurance=require_assurance,
+        allow_limited=allow_limited,
+    )
     return response, error

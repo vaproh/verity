@@ -7,12 +7,24 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{
-    Error, CODE_ACTION_MISMATCH, CODE_HOSTNAME_MISMATCH,
+    Error, CODE_ACTION_MISMATCH, CODE_HOSTNAME_MISMATCH, CODE_INSUFFICIENT_ASSURANCE,
+    CODE_LIMITED_ACCESS,
 };
 
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(5);
 pub const SITEVERIFY_PATH: &str = "/api/v1/siteverify";
 pub const MAX_RESPONSE_BYTES: usize = 1 << 20;
+
+/// Verified agent details for `agent_policy` tokens.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct AgentInfo {
+    #[serde(default)]
+    pub class: String,
+    #[serde(default)]
+    pub crawler: String,
+    #[serde(default)]
+    pub verified: bool,
+}
 
 /// Response of `POST /api/v1/siteverify`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -31,6 +43,12 @@ pub struct SiteVerifyResponse {
     pub challenge_type: String,
     #[serde(default, rename = "error-codes")]
     pub error_codes: Vec<String>,
+    #[serde(default)]
+    pub assurance: Option<u8>,
+    #[serde(default)]
+    pub access: String,
+    #[serde(default)]
+    pub agent: Option<AgentInfo>,
 }
 
 impl SiteVerifyResponse {
@@ -54,6 +72,8 @@ struct SiteVerifyRequest<'a> {
     response: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     remoteip: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    action: Option<&'a str>,
 }
 
 fn validate_server_url(server_url: &str) -> Result<String, Error> {
@@ -237,10 +257,22 @@ impl Client {
         token: &str,
         remote_ip: Option<&str>,
     ) -> Result<SiteVerifyResponse, Error> {
+        self.siteverify_with_action(token, remote_ip, self.action.as_deref().unwrap_or(""))
+    }
+
+    /// Redeem a token while sending an explicit expected action to siteverify.
+    /// An empty action omits the field.
+    pub fn siteverify_with_action(
+        &self,
+        token: &str,
+        remote_ip: Option<&str>,
+        action: &str,
+    ) -> Result<SiteVerifyResponse, Error> {
         let payload = SiteVerifyRequest {
             secret: &self.secret_key,
             response: token,
             remoteip: remote_ip.filter(|value| !value.is_empty()),
+            action: Some(action).filter(|value| !value.is_empty()),
         };
         let url = format!("{}{}", self.server_url, SITEVERIFY_PATH);
         let result = self
@@ -300,6 +332,18 @@ pub fn check_response(
     action: Option<&str>,
     hostname: Option<&str>,
 ) -> Result<(), Error> {
+    check_response_with_options(response, action, hostname, None, false)
+}
+
+/// Enforce success, action, hostname, limited access and assurance on a parsed
+/// response.
+pub fn check_response_with_options(
+    response: &SiteVerifyResponse,
+    action: Option<&str>,
+    hostname: Option<&str>,
+    require_assurance: Option<u8>,
+    allow_limited: bool,
+) -> Result<(), Error> {
     if !response.success {
         return Err(response.to_error().unwrap_or_else(|| {
             Error::from_codes(&response.error_codes, 200)
@@ -318,6 +362,20 @@ pub fn check_response(
             return Err(Error::for_code(
                 CODE_HOSTNAME_MISMATCH,
                 "verification token was issued for a different hostname",
+            ));
+        }
+    }
+    if response.access == "limited" && !allow_limited {
+        return Err(Error::for_code(
+            CODE_LIMITED_ACCESS,
+            "limited access token is not allowed",
+        ));
+    }
+    if let Some(required) = require_assurance {
+        if response.assurance.unwrap_or(0) < required {
+            return Err(Error::for_code(
+                CODE_INSUFFICIENT_ASSURANCE,
+                "verification assurance is below the required level",
             ));
         }
     }

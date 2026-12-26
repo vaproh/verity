@@ -65,6 +65,7 @@ def test_wsgi_success(stub_server):
     assert bodies == [body]
     assert RESULT_ENVIRON_KEY in env
     assert env[RESULT_ENVIRON_KEY].action == "signup"
+    assert stub_server.requests[-1]["json"]["action"] == "signup"
 
 
 def test_wsgi_missing_token(stub_server):
@@ -333,3 +334,61 @@ def test_wsgi_chunked_oversized_form_fails_closed(stub_server):
     assert json.loads(body)["error"]["code"] == "missing_token"
     assert calls == []
     assert len(stub_server.requests) == 0
+
+
+def test_wsgi_assurance_access_enforcement(stub_server):
+    standard_mock_verity(stub_server, action="signup")
+    calls = []
+    app = VerityWSGIMiddleware(
+        make_handler(calls),
+        "vsk_secret",
+        server_url=stub_server.url,
+        action="signup",
+    )
+    environ = make_environ(headers={"X-Verity-Token": "vfy_limited"})
+    status, _, body, _ = call_wsgi(app, environ)
+    assert calls == []
+    assert status == 403
+    assert json.loads(body)["error"]["code"] == "limited_access"
+
+    app_allow = VerityWSGIMiddleware(
+        make_handler(calls),
+        "vsk_secret",
+        server_url=stub_server.url,
+        action="signup",
+        allow_limited=True,
+    )
+    environ_allow = make_environ(headers={"X-Verity-Token": "vfy_limited"})
+    status2, _, _, env2 = call_wsgi(app_allow, environ_allow)
+    assert status2 == 201
+    assert calls == ["/x"]
+    result = env2[RESULT_ENVIRON_KEY]
+    assert result.assurance == 1
+    assert result.access == "limited"
+    assert result.agent["crawler"] == "PerplexityBot"
+
+    app_high = VerityWSGIMiddleware(
+        make_handler(calls),
+        "vsk_secret",
+        server_url=stub_server.url,
+        action="signup",
+        allow_limited=True,
+        require_assurance=2,
+    )
+    status3, _, body3, _ = call_wsgi(
+        app_high, make_environ(headers={"X-Verity-Token": "vfy_limited"})
+    )
+    assert status3 == 403
+    assert json.loads(body3)["error"]["code"] == "insufficient_assurance"
+
+    app_human = VerityWSGIMiddleware(
+        make_handler(calls),
+        "vsk_secret",
+        server_url=stub_server.url,
+        action="signup",
+        require_assurance=2,
+    )
+    status4, _, _, _ = call_wsgi(
+        app_human, make_environ(headers={"X-Verity-Token": "vfy_good"})
+    )
+    assert status4 == 201

@@ -258,3 +258,46 @@ def test_django_settings_from_env(monkeypatch, stub_server):
         resp = make_middleware(seen)(factory.post("/x", HTTP_X_VERITY_TOKEN="vfy_good"))
     assert resp.status_code == 200
     assert json.loads(resp.content)["action"] == "signup"
+
+
+def test_django_sends_action_and_enforces_assurance_access(stub_server):
+    standard_mock_verity(stub_server, action="signup")
+    factory = RequestFactory()
+    seen = []
+    with settings_for(stub_server, VERITY_ACTION="signup"):
+        resp = make_middleware(seen)(factory.post("/x", HTTP_X_VERITY_TOKEN="vfy_good"))
+    assert resp.status_code == 200
+    assert stub_server.requests[-1]["json"]["action"] == "signup"
+
+    with settings_for(stub_server, VERITY_ACTION="signup"):
+        resp_limited = make_middleware(seen)(
+            factory.post("/x", HTTP_X_VERITY_TOKEN="vfy_limited")
+        )
+    assert resp_limited.status_code == 403
+    assert json.loads(resp_limited.content)["error"]["code"] == "limited_access"
+
+    with settings_for(stub_server, VERITY_ACTION="signup", VERITY_ALLOW_LIMITED=True):
+        resp_allow = make_middleware(seen)(
+            factory.post("/x", HTTP_X_VERITY_TOKEN="vfy_limited")
+        )
+    assert resp_allow.status_code == 200
+    assert json.loads(resp_allow.content)["action"] == "signup"
+
+    with settings_for(
+        stub_server,
+        VERITY_ACTION="signup",
+        VERITY_ALLOW_LIMITED=True,
+        VERITY_REQUIRE_ASSURANCE=2,
+    ):
+        resp_high = make_middleware(seen)(
+            factory.post("/x", HTTP_X_VERITY_TOKEN="vfy_limited")
+        )
+    assert resp_high.status_code == 403
+    assert json.loads(resp_high.content)["error"]["code"] == "insufficient_assurance"
+
+    with settings_for(stub_server, VERITY_ACTION="signup", VERITY_REQUIRE_ASSURANCE=3):
+        resp_human = make_middleware(seen)(
+            factory.post("/x", HTTP_X_VERITY_TOKEN="vfy_good")
+        )
+    assert resp_human.status_code == 403
+    assert json.loads(resp_human.content)["error"]["code"] == "insufficient_assurance"

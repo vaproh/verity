@@ -7,6 +7,10 @@ pub const CODE_INVALID_TOKEN: &str = "invalid_token";
 pub const CODE_TOKEN_EXPIRED_OR_USED: &str = "token_expired_or_used";
 pub const CODE_ACTION_MISMATCH: &str = "action_mismatch";
 pub const CODE_HOSTNAME_MISMATCH: &str = "hostname_mismatch";
+pub const CODE_IP_MISMATCH: &str = "ip_mismatch";
+pub const CODE_MISSING_REMOTE_IP: &str = "missing_remoteip";
+pub const CODE_INSUFFICIENT_ASSURANCE: &str = "insufficient_assurance";
+pub const CODE_LIMITED_ACCESS: &str = "limited_access";
 pub const CODE_INVALID_SECRET: &str = "invalid_secret";
 pub const CODE_VERIFICATION_FAILED: &str = "verification_failed";
 pub const CODE_RATE_LIMITED: &str = "rate_limited";
@@ -207,6 +211,18 @@ pub fn map_error_codes(codes: &[String]) -> (String, String) {
             CODE_TOKEN_EXPIRED_OR_USED.to_string(),
             "verification token expired or was already used".to_string(),
         ),
+        "action-mismatch" => (
+            CODE_ACTION_MISMATCH.to_string(),
+            "verification token was issued for a different action".to_string(),
+        ),
+        "ip-mismatch" => (
+            CODE_IP_MISMATCH.to_string(),
+            "verification token was issued for a different IP address".to_string(),
+        ),
+        "missing-input-remoteip" => (
+            CODE_MISSING_REMOTE_IP.to_string(),
+            "remoteip is required for this verification".to_string(),
+        ),
         other if !other.is_empty() => (
             CODE_VERIFICATION_FAILED.to_string(),
             format!("verification failed: {other}"),
@@ -226,6 +242,10 @@ pub fn status_for_code(code: &str) -> u16 {
         | CODE_TOKEN_EXPIRED_OR_USED
         | CODE_ACTION_MISMATCH
         | CODE_HOSTNAME_MISMATCH
+        | CODE_IP_MISMATCH
+        | CODE_MISSING_REMOTE_IP
+        | CODE_INSUFFICIENT_ASSURANCE
+        | CODE_LIMITED_ACCESS
         | CODE_VERIFICATION_FAILED => 403,
         CODE_RATE_LIMITED => 429,
         CODE_INVALID_CONFIG => 500,

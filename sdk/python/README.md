@@ -32,7 +32,7 @@ client = VerityClient(
     timeout=5.0,
 )
 
-resp = client.siteverify(token_from_browser, remote_ip="203.0.113.10")
+resp = client.siteverify(token_from_browser, remote_ip="203.0.113.10", action="signup")
 if not resp.success:
     # Error codes are returned even for HTTP 200 success=false responses.
     # resp.error_codes: ["timeout-or-duplicate"] etc.
@@ -55,7 +55,8 @@ VerityClient(
 )
 ```
 
-`siteverify(token, remote_ip=None)` returns a `SiteVerifyResponse`:
+`siteverify(token, remote_ip=None, action=None)` sends `action` when non-empty
+(defaults to the client's configured `action`) and returns a `SiteVerifyResponse`:
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -66,6 +67,9 @@ VerityClient(
 | `challenge_ts` | `str \| None` | Challenge completion timestamp |
 | `challenge_type` | `str` | Challenge type |
 | `error_codes` | `list[str]` | Raw siteverify `error-codes` |
+| `assurance` | `int` | 0 passive, 1 pow, 2 interactive, 3 strong (agent_policy = 1) |
+| `access` | `str` | Empty for humans, `"full"` or `"limited"` for agent_policy tokens |
+| `agent` | `dict \| None` | `{"class", "crawler", "verified"}` for agent tokens |
 | `raw` | `dict` | Full parsed JSON body |
 
 A `success: false` response is returned normally (no exception); call
@@ -82,7 +86,10 @@ Direct token checking with the shared middleware semantics:
 ```python
 from verity import verify_token
 
-resp, err = verify_token(client, token, remote_ip, action="signup", hostname="app.example.com")
+resp, err = verify_token(
+    client, token, remote_ip, action="signup", hostname="app.example.com",
+    require_assurance=2, allow_limited=False,
+)
 if err is not None:
     print(err.code, err.message, err.status_code)
 ```
@@ -131,7 +138,10 @@ Options: `secret_key`, `server_url`, `action`, `hostname`, `timeout=5.0`,
 `token_field="verity_token"`, `token_extractor(environ)`,
 `remote_ip(environ)`, `on_error(error, environ, start_response)`,
 `error_handler` (alias of `on_error`), `format_error(error) -> dict`,
-`attach_result=True`, `client=<VerityClient>`, `max_form_bytes=1<<20`.
+`attach_result=True`, `client=<VerityClient>`, `max_form_bytes=1<<20`,
+`require_assurance=None`, `allow_limited=False`. Limited tokens are rejected
+with 403 `limited_access` unless `allow_limited=True`; tokens below
+`require_assurance` are rejected with 403 `insufficient_assurance`.
 
 `on_error` may write the response via `start_response` and return an iterable
 of bytes, or return `True` if it already started/wrote the response. Returning
@@ -178,6 +188,8 @@ variables:
 | `token_extractor` / `VERITY_TOKEN_EXTRACTOR` | — | built-in order |
 | `remote_ip` / `VERITY_REMOTE_IP` | — | `request.remote_addr` |
 | `attach_result` / `VERITY_ATTACH_RESULT` | — | `True` |
+| `require_assurance` / `VERITY_REQUIRE_ASSURANCE` | `VERITY_REQUIRE_ASSURANCE` | off |
+| `allow_limited` / `VERITY_ALLOW_LIMITED` | `VERITY_ALLOW_LIMITED` | `False` |
 
 Hooks in Flask: `on_error(error, request)` returns a Flask response or `None`
 to fall back to the default/`format_error` response.
@@ -204,7 +216,8 @@ environment fallbacks): `VERITY_SECRET_KEY` (`VERITY_SECRET_KEY`),
 `VERITY_TOKEN_EXTRACTOR(request)`, `VERITY_REMOTE_IP(request)` (default
 `REMOTE_ADDR`), `VERITY_ON_ERROR(error, request)` / `VERITY_ERROR_HANDLER`
 (alias; return a Django response or `None`), `VERITY_FORMAT_ERROR(error)`,
-`VERITY_ATTACH_RESULT`, `VERITY_MAX_FORM_BYTES`.
+`VERITY_ATTACH_RESULT`, `VERITY_MAX_FORM_BYTES`, `VERITY_REQUIRE_ASSURANCE`,
+`VERITY_ALLOW_LIMITED`.
 
 To protect only selected views, either scope the middleware to routes your URL
 configuration chooses or use a path check in `VERITY_TOKEN_EXTRACTOR`; the
@@ -239,7 +252,7 @@ JSON bodies are never read. Options mirror the WSGI middleware, with
 `token_extractor(scope)`, `remote_ip(scope)`, `on_error(error, scope)`
 (return `(status, body)` or `(status, body, headers)`, an ASGI response
 callable such as `JSONResponse`, or `None`; may be async) and
-`format_error(error) -> dict`.
+`format_error(error) -> dict`, plus `require_assurance` and `allow_limited`.
 
 ## Error codes
 
@@ -248,8 +261,12 @@ callable such as `JSONResponse`, or `None`; may be async) and
 | `missing_token` | `MissingTokenError` | No token on request, or `missing-input-response` | 403 |
 | `invalid_token` | `InvalidTokenError` | `invalid-input-response` | 403 |
 | `token_expired_or_used` | `TokenExpiredOrUsedError` | `timeout-or-duplicate` | 403 |
-| `action_mismatch` | `ActionMismatchError` | Configured `action` differs from response | 403 |
+| `action_mismatch` | `ActionMismatchError` | `action-mismatch` or configured `action` differs from response | 403 |
 | `hostname_mismatch` | `HostnameMismatchError` | Configured `hostname` differs from response | 403 |
+| `ip_mismatch` | `IPMismatchError` | `ip-mismatch` | 403 |
+| `missing_remoteip` | `MissingRemoteIPError` | `missing-input-remoteip` | 403 |
+| `insufficient_assurance` | `InsufficientAssuranceError` | Response assurance below `require_assurance` | 403 |
+| `limited_access` | `LimitedAccessError` | `access == "limited"` and `allow_limited=False` | 403 |
 | `invalid_secret` | `InvalidSecretError` | `missing-input-secret` / `invalid-input-secret` | 502 |
 | `verification_failed` | `VerificationFailedError` | Other/missing `error-codes` | 403 |
 | `rate_limited` | `RateLimitedError` | HTTP 429 from siteverify | 429 |

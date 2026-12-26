@@ -31,12 +31,33 @@ def _setting(settings: Any, name: str, env_key: Optional[str] = None, default: A
     return default
 
 
+def _optional_int(value: Any) -> Optional[int]:
+    if value is None or value == "":
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _bool_value(value: Any, default: bool = False) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    return bool(value)
+
+
 @dataclass
 class _Settings:
     client: Optional[VerityClient]
     config_error: Optional[VerityError]
     action: Optional[str]
     hostname: Optional[str]
+    require_assurance: Optional[int]
+    allow_limited: bool
     token_field: str
     token_extractor: Optional[Callable]
     remote_ip: Optional[Callable]
@@ -55,6 +76,10 @@ def _load_settings() -> _Settings:
     )
     action = _setting(settings, "VERITY_ACTION", "VERITY_ACTION")
     hostname = _setting(settings, "VERITY_HOSTNAME", "VERITY_HOSTNAME")
+    require_assurance = _setting(
+        settings, "VERITY_REQUIRE_ASSURANCE", "VERITY_REQUIRE_ASSURANCE"
+    )
+    allow_limited = _setting(settings, "VERITY_ALLOW_LIMITED", "VERITY_ALLOW_LIMITED")
     timeout = _setting(settings, "VERITY_TIMEOUT", "VERITY_TIMEOUT", 5.0)
     try:
         timeout = float(timeout)
@@ -88,6 +113,8 @@ def _load_settings() -> _Settings:
         config_error=config_error,
         action=action or None,
         hostname=hostname or None,
+        require_assurance=_optional_int(require_assurance),
+        allow_limited=_bool_value(allow_limited, False),
         token_field=token_field or DEFAULT_TOKEN_FIELD,
         token_extractor=extractor,
         remote_ip=remote_ip,
@@ -221,6 +248,8 @@ class VerityMiddleware:
             remote,
             action=cfg.action,
             hostname=cfg.hostname,
+            require_assurance=cfg.require_assurance,
+            allow_limited=cfg.allow_limited,
         )
         if error is not None:
             return self._fail(request, error, status_for_code(error.code))

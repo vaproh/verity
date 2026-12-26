@@ -342,3 +342,63 @@ def test_asgi_invalid_config_and_non_http_passthrough():
     mw = VerityASGIMiddleware(ws_app, "vsk_secret", server_url="http://127.0.0.1:1")
     asyncio.run(mw({"type": "lifespan"}, None, None))
     assert called == ["lifespan"]
+
+
+def test_asgi_sends_action_and_enforces_assurance_access(stub_server):
+    standard_mock_verity(stub_server, action="signup")
+    seen = []
+    app = VerityASGIMiddleware(
+        make_asgi_app(seen),
+        "vsk_secret",
+        server_url=stub_server.url,
+        action="signup",
+    )
+    status, _, _, _, _ = run_asgi(
+        app,
+        make_scope(headers={"X-Verity-Token": "vfy_good"}),
+        body_messages(b""),
+    )
+    assert status == 200
+    assert stub_server.requests[-1]["json"]["action"] == "signup"
+
+    status_l, _, body_l, _, _ = run_asgi(
+        app,
+        make_scope(headers={"X-Verity-Token": "vfy_limited"}),
+        body_messages(b""),
+    )
+    assert status_l == 403
+    assert json.loads(body_l)["error"]["code"] == "limited_access"
+
+    app_allow = VerityASGIMiddleware(
+        make_asgi_app(seen),
+        "vsk_secret",
+        server_url=stub_server.url,
+        action="signup",
+        allow_limited=True,
+    )
+    status_a, _, _, _, scope_a = run_asgi(
+        app_allow,
+        make_scope(headers={"X-Verity-Token": "vfy_limited"}),
+        body_messages(b""),
+    )
+    assert status_a == 200
+    result = scope_a["state"]["verity"]
+    assert result.assurance == 1
+    assert result.access == "limited"
+    assert result.agent["class"] == "ai_search"
+
+    app_high = VerityASGIMiddleware(
+        make_asgi_app(seen),
+        "vsk_secret",
+        server_url=stub_server.url,
+        action="signup",
+        allow_limited=True,
+        require_assurance=2,
+    )
+    status_h, _, body_h, _, _ = run_asgi(
+        app_high,
+        make_scope(headers={"X-Verity-Token": "vfy_limited"}),
+        body_messages(b""),
+    )
+    assert status_h == 403
+    assert json.loads(body_h)["error"]["code"] == "insufficient_assurance"

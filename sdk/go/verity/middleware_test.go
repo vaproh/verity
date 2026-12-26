@@ -420,3 +420,92 @@ func TestMiddlewareCustomRemoteIPAndTimeout(t *testing.T) {
 		t.Fatalf("expected pass-through, status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestMiddlewareSendsConfiguredAction(t *testing.T) {
+	var gotAction string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Action string `json:"action"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		gotAction = in.Action
+		io.WriteString(w, `{"success":true,"sitekey":"pub_test","action":"signup","assurance":2,"error-codes":[]}`)
+	}))
+	defer srv.Close()
+	h := Middleware(Config{SecretKey: "vsk_secret", ServerURL: srv.URL, Action: "signup"}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	req := httptest.NewRequest(http.MethodPost, "/x", nil)
+	req.Header.Set("X-Verity-Token", "vfy_good")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
+	}
+	if gotAction != "signup" {
+		t.Fatalf("siteverify action = %q, want signup", gotAction)
+	}
+}
+
+func TestMiddlewareAssuranceAndLimitedAccess(t *testing.T) {
+	var response string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, response)
+	}))
+	defer srv.Close()
+
+	run := func(body string, opts ...MiddlewareOption) (*httptest.ResponseRecorder, *SiteVerifyResponse, bool) {
+		response = body
+		nextCalled := false
+		var seen *SiteVerifyResponse
+		h := Middleware(Config{SecretKey: "vsk_secret", ServerURL: srv.URL}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			nextCalled = true
+			seen = ResultFromContext(r.Context())
+		}), opts...)
+		req := httptest.NewRequest(http.MethodPost, "/x", nil)
+		req.Header.Set("X-Verity-Token", "vfy_good")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec, seen, nextCalled
+	}
+
+	low := `{"success":true,"action":"signup","assurance":1,"challenge_type":"pow","error-codes":[]}`
+	rec, _, next := run(low, WithRequireAssurance(2))
+	if next || rec.Code != http.StatusForbidden {
+		t.Fatalf("low assurance should be rejected: next=%v status=%d", next, rec.Code)
+	}
+	var body errorBody
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	if body.Error.Code != CodeInsufficientAssurance {
+		t.Fatalf("code = %q", body.Error.Code)
+	}
+
+	rec, seen, next := run(low, WithRequireAssurance(1))
+	if !next || rec.Code != http.StatusOK || seen == nil || seen.Assurance != 1 {
+		t.Fatalf("assurance meeting threshold should pass: next=%v status=%d seen=%+v", next, rec.Code, seen)
+	}
+
+	limited := `{"success":true,"action":"signup","assurance":1,"access":"limited","challenge_type":"agent_policy","error-codes":[],"agent":{"class":"ai_search","crawler":"PerplexityBot","verified":true}}`
+	rec, _, next = run(limited)
+	if next || rec.Code != http.StatusForbidden {
+		t.Fatalf("limited token should be rejected by default: next=%v status=%d", next, rec.Code)
+	}
+	body = errorBody{}
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	if body.Error.Code != CodeLimitedAccess {
+		t.Fatalf("code = %q", body.Error.Code)
+	}
+
+	rec, seen, next = run(limited, WithAllowLimited(true))
+	if !next || rec.Code != http.StatusOK || seen == nil || seen.Access != "limited" || seen.Agent == nil || seen.Agent.Class != "ai_search" {
+		t.Fatalf("limited token should pass when allowed: next=%v status=%d seen=%+v", next, rec.Code, seen)
+	}
+
+	rec, _, next = run(limited, WithAllowLimited(true), WithRequireAssurance(2))
+	if next || rec.Code != http.StatusForbidden {
+		t.Fatalf("limited token below required assurance should be rejected: next=%v status=%d", next, rec.Code)
+	}
+	body = errorBody{}
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	if body.Error.Code != CodeInsufficientAssurance {
+		t.Fatalf("code = %q", body.Error.Code)
+	}
+}

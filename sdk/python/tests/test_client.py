@@ -4,7 +4,12 @@ import pytest
 
 from conftest import json_response
 from verity import (
+    CODE_ACTION_MISMATCH,
+    CODE_INSUFFICIENT_ASSURANCE,
     CODE_INVALID_CONFIG,
+    CODE_IP_MISMATCH,
+    CODE_LIMITED_ACCESS,
+    CODE_MISSING_REMOTE_IP,
     CODE_INVALID_SECRET,
     CODE_INVALID_SERVER_RESPONSE,
     CODE_INVALID_TOKEN,
@@ -13,10 +18,15 @@ from verity import (
     CODE_SERVER_UNREACHABLE,
     CODE_TOKEN_EXPIRED_OR_USED,
     CODE_VERIFICATION_FAILED,
+    InsufficientAssuranceError,
+    ActionMismatchError,
     InvalidConfigError,
     InvalidSecretError,
     InvalidServerResponseError,
     InvalidTokenError,
+    IPMismatchError,
+    LimitedAccessError,
+    MissingRemoteIPError,
     MissingTokenError,
     RateLimitedError,
     ServerUnreachableError,
@@ -122,6 +132,9 @@ def test_siteverify_empty_remote_ip_omitted(stub_server):
         ("missing-input-response", CODE_MISSING_TOKEN, MissingTokenError),
         ("invalid-input-response", CODE_INVALID_TOKEN, InvalidTokenError),
         ("timeout-or-duplicate", CODE_TOKEN_EXPIRED_OR_USED, TokenExpiredOrUsedError),
+        ("action-mismatch", CODE_ACTION_MISMATCH, ActionMismatchError),
+        ("ip-mismatch", CODE_IP_MISMATCH, IPMismatchError),
+        ("missing-input-remoteip", CODE_MISSING_REMOTE_IP, MissingRemoteIPError),
         ("something-else", CODE_VERIFICATION_FAILED, VerificationFailedError),
     ],
 )
@@ -177,6 +190,18 @@ def test_map_siteverify_error_codes_messages():
     assert map_siteverify_error_codes(["timeout-or-duplicate"]) == (
         CODE_TOKEN_EXPIRED_OR_USED,
         "verification token expired or was already used",
+    )
+    assert map_siteverify_error_codes(["action-mismatch"]) == (
+        CODE_ACTION_MISMATCH,
+        "verification token was issued for a different action",
+    )
+    assert map_siteverify_error_codes(["ip-mismatch"]) == (
+        CODE_IP_MISMATCH,
+        "verification token was issued for a different IP address",
+    )
+    assert map_siteverify_error_codes(["missing-input-remoteip"]) == (
+        CODE_MISSING_REMOTE_IP,
+        "remoteip is required for this verification",
     )
     assert map_siteverify_error_codes(["something-else"]) == (
         CODE_VERIFICATION_FAILED,
@@ -296,3 +321,67 @@ def test_error_str_and_to_dict():
     assert status_for_code("rate_limited") == 429
     assert status_for_code("invalid_secret") == 502
     assert status_for_code("invalid_config") == 500
+
+
+def test_siteverify_sends_action_and_parses_metadata(stub_server):
+    stub_server.responder = lambda req: json_response(
+        {
+            "success": True,
+            "action": "signup",
+            "assurance": 1,
+            "access": "limited",
+            "agent": {"class": "ai_search", "crawler": "PerplexityBot", "verified": True},
+            "error-codes": [],
+        }
+    )
+    c = make_client(stub_server.url, action="signup")
+    resp = c.siteverify("vfy_token", "203.0.113.10")
+    assert stub_server.requests[0]["json"]["action"] == "signup"
+    assert resp.assurance == 1
+    assert resp.access == "limited"
+    assert resp.agent == {
+        "class": "ai_search",
+        "crawler": "PerplexityBot",
+        "verified": True,
+    }
+
+    resp2 = c.siteverify("vfy_token", action="login")
+    assert stub_server.requests[1]["json"]["action"] == "login"
+    c.siteverify("vfy_token", action="")
+    assert "action" not in stub_server.requests[2]["json"]
+    assert resp2.action == "signup"
+
+
+def test_siteverify_rejects_malformed_metadata(stub_server):
+    for body in (
+        {"success": True, "assurance": "2"},
+        {"success": True, "access": 1},
+        {"success": True, "agent": "bot"},
+    ):
+        stub_server.responder = lambda req, b=body: json_response(b)
+        c = make_client(stub_server.url)
+        with pytest.raises(InvalidServerResponseError):
+            c.siteverify("vfy_token")
+
+
+def test_check_response_assurance_and_limited_access():
+    limited = SiteVerifyResponse(
+        success=True,
+        action="signup",
+        assurance=1,
+        access="limited",
+        agent={"class": "ai_search", "crawler": "PerplexityBot", "verified": True},
+    )
+    err = check_response(limited)
+    assert isinstance(err, LimitedAccessError)
+    assert err.code == CODE_LIMITED_ACCESS and err.status_code == 403
+    err = check_response(limited, allow_limited=True)
+    assert err is None
+    err = check_response(limited, allow_limited=True, require_assurance=2)
+    assert isinstance(err, InsufficientAssuranceError)
+    assert err.code == CODE_INSUFFICIENT_ASSURANCE and err.status_code == 403
+    assert check_response(limited, allow_limited=True, require_assurance=1) is None
+    human = SiteVerifyResponse(success=True, action="signup", assurance=2)
+    assert check_response(human, require_assurance=2) is None
+    err = check_response(human, require_assurance=3)
+    assert isinstance(err, InsufficientAssuranceError)

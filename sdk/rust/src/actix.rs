@@ -30,7 +30,7 @@ use actix_web::{Error as ActixError, HttpMessage, HttpResponse};
 use futures_util::future::{ready, LocalBoxFuture, Ready};
 use futures_util::StreamExt;
 
-use crate::client::{check_response, Client, SiteVerifyResponse};
+use crate::client::{check_response_with_options, Client, SiteVerifyResponse};
 use crate::error::{status_for_code, Error, CODE_MISSING_TOKEN};
 use crate::extract::{
     extract_token, is_form_content_type, is_json_content_type, normalize_remote_ip,
@@ -59,6 +59,8 @@ pub struct Verity {
     client: Client,
     token_field: String,
     max_form_bytes: usize,
+    require_assurance: Option<u8>,
+    allow_limited: bool,
     on_error: Option<ErrorHandler>,
 }
 
@@ -70,6 +72,8 @@ impl Verity {
             client,
             token_field: DEFAULT_TOKEN_FIELD.to_string(),
             max_form_bytes: MAX_FORM_BODY_BYTES,
+            require_assurance: None,
+            allow_limited: false,
             on_error: None,
         }
     }
@@ -81,6 +85,20 @@ impl Verity {
 
     pub fn max_form_bytes(mut self, bytes: usize) -> Self {
         self.max_form_bytes = bytes;
+        self
+    }
+
+    /// Reject successful responses with assurance below `level` (403
+    /// `insufficient_assurance`).
+    pub fn require_assurance(mut self, level: impl Into<Option<u8>>) -> Self {
+        self.require_assurance = level.into();
+        self
+    }
+
+    /// Permit tokens with `access="limited"`. Limited tokens are rejected by
+    /// default with 403 `limited_access`.
+    pub fn allow_limited(mut self, allow: bool) -> Self {
+        self.allow_limited = allow;
         self
     }
 
@@ -273,9 +291,17 @@ where
             } else {
                 Some(remote_ip)
             };
+            let require_assurance = layer.require_assurance;
+            let allow_limited = layer.allow_limited;
             let verified = actix_web::web::block(move || {
                 let response = client.siteverify(&verify_token, verify_remote_ip.as_deref())?;
-                check_response(&response, client.action(), client.hostname())?;
+                check_response_with_options(
+                    &response,
+                    client.action(),
+                    client.hostname(),
+                    require_assurance,
+                    allow_limited,
+                )?;
                 Ok::<_, Error>(response)
             })
             .await;

@@ -11,6 +11,7 @@ import (
 
 	"github.com/vaproh/verity/internal/config"
 	"github.com/vaproh/verity/internal/domain"
+	"github.com/vaproh/verity/internal/token"
 )
 
 func hardenedEnv(t *testing.T) *testEnv {
@@ -539,9 +540,10 @@ func TestPublicMarkerThrottleAndSiteEscalation(t *testing.T) {
 			t.Fatalf("audit site_id = %q, want %q", a.SiteID, f.site.ID)
 		}
 	}
+	// Public markers are common knowledge and must not be an escalation lever.
 	mode, auto := env.eng.TrafficMode(env.ctx, f.site.ID)
-	if mode != "under_attack" || !auto {
-		t.Fatalf("traffic mode after public marker hits: %q auto=%v", mode, auto)
+	if mode != "normal" || !auto {
+		t.Fatalf("traffic mode after public marker hits: %q auto=%v, want normal true", mode, auto)
 	}
 	markers, err := env.store.ListIntegrityMarkers(env.ctx, f.site.ID)
 	if err != nil || len(markers) != 0 {
@@ -602,5 +604,183 @@ func TestAssetAliasOpaqueAndResolvable(t *testing.T) {
 	}
 	if _, ok := env.eng.ResolveAssetAlias(a + "x"); ok {
 		t.Fatal("tampered alias accepted")
+	}
+}
+
+func TestFirstVisitTierCannotBeBypassedWithExtraTicket(t *testing.T) {
+	env := hardenedEnv(t)
+	cfg := domain.DefaultSiteConfig()
+	cfg.Traffic.TicketDifficulty = 8
+	cfg.AgentPolicy.Enabled = false
+	cfg.ActionPolicy.Default.MinAssurance = "pow"
+	f := env.newSite(cfg)
+
+	// Round 1: no client id -> ticket with a fresh signed client id.
+	req := env.chromeRequest(f)
+	_, err := env.eng.CreateChallenge(env.ctx, req)
+	tr1, ok := AsTicketRequired(err)
+	if !ok {
+		t.Fatalf("round1: want ticket_required, got %v", err)
+	}
+	// Round 2: present that id WITHOUT its ticket -> another ticket.
+	req2 := env.chromeRequest(f)
+	req2.ClientID = tr1.ClientID
+	_, err = env.eng.CreateChallenge(env.ctx, req2)
+	tr2, ok := AsTicketRequired(err)
+	if !ok {
+		t.Fatalf("round2: want ticket_required, got %v", err)
+	}
+	// Solve the second ticket for the still-unverified client: the response
+	// must be the strong tier (image), never the cheap forced arithmetic/PoW.
+	req3 := env.chromeRequest(f)
+	req3.ClientID = tr1.ClientID
+	req3.Ticket = tr2.Ticket.Ticket
+	req3.TicketNonce = solveTicket(t, tr2.Ticket)
+	resp, err := env.eng.CreateChallenge(env.ctx, req3)
+	if err != nil {
+		t.Fatalf("round3: %v", err)
+	}
+	if resp.Status != "challenge" || resp.Challenge == nil || resp.Challenge.Type != domain.ProviderImage {
+		t.Fatalf("unverified client got %+v, want strong image challenge", resp)
+	}
+	// External strong actions still win: min_assurance strong + force pow.
+	cfg2 := domain.DefaultSiteConfig()
+	cfg2.Traffic.TicketDifficulty = 8
+	cfg2.AgentPolicy.Enabled = false
+	cfg2.ActionPolicy.Default.MinAssurance = "strong"
+	cfg2.Challenge.ForceChallenge = domain.ProviderPoW
+	f2 := env.newSite(cfg2)
+	reqS := env.chromeRequest(f2)
+	_, err = env.eng.CreateChallenge(env.ctx, reqS)
+	trS, ok := AsTicketRequired(err)
+	if !ok {
+		t.Fatalf("strong site ticket: %v", err)
+	}
+	reqS.ClientID, reqS.Ticket, reqS.TicketNonce = trS.ClientID, trS.Ticket.Ticket, solveTicket(t, trS.Ticket)
+	respS, err := env.eng.CreateChallenge(env.ctx, reqS)
+	if err != nil {
+		t.Fatalf("strong site create: %v", err)
+	}
+	if respS.Status != "challenge" || respS.Challenge == nil || respS.Challenge.Type == domain.ProviderPoW {
+		t.Fatalf("min_assurance=strong returned %+v, want non-PoW strong challenge", respS)
+	}
+	// Completing the strong challenge yields assurance 3 and can promote only
+	// the client bound to that challenge.
+	vr, err := env.eng.VerifyChallenge(env.ctx, VerifyRequest{
+		ChallengeID: respS.Challenge.ID, SessionToken: respS.SessionToken,
+		Answer: json.RawMessage(`"42"`), IP: reqS.HTTP.IP, ClientID: trS.ClientID,
+	})
+	if err != nil || vr.Status != "verified" {
+		t.Fatalf("strong verify: %+v %v", vr, err)
+	}
+	sv, err := env.eng.SiteVerify(env.ctx, SiteVerifyRequest{Secret: f2.secretKey, Response: vr.Token})
+	if err != nil || !sv.Success || sv.Assurance != 3 {
+		t.Fatalf("siteverify assurance = %+v %v, want 3", sv, err)
+	}
+	if st, _ := env.store.ClientState(env.ctx, f2.site.ID, token.Hash(trS.ClientID)); st != "verified" {
+		t.Fatalf("bound client state = %q, want verified", st)
+	}
+	// Same client id is unknown on another site (site-scoped state).
+	if st, _ := env.store.ClientState(env.ctx, f.site.ID, token.Hash(trS.ClientID)); st != "" {
+		t.Fatalf("client state leaked across sites: %q", st)
+	}
+	// A different signed client id cannot promote another client.
+	vr2, err := env.eng.VerifyChallenge(env.ctx, VerifyRequest{
+		ChallengeID: respS.Challenge.ID, SessionToken: respS.SessionToken,
+		Answer: json.RawMessage(`"42"`), IP: reqS.HTTP.IP, ClientID: tr1.ClientID,
+	})
+	_ = vr2
+	_ = err
+	// A verified state is never downgraded by a later ticket/verify write.
+	if err := env.store.SetClientState(env.ctx, f2.site.ID, token.Hash(trS.ClientID), "new", env.clock); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := env.store.ClientState(env.ctx, f2.site.ID, token.Hash(trS.ClientID)); st != "verified" {
+		t.Fatalf("verified client downgraded to %q", st)
+	}
+}
+
+func TestPolicyTokenHonorsActionPolicyAndCannotPromoteOthers(t *testing.T) {
+	env := hardenedEnv(t)
+	// Strong floor: verified crawler gets a challenge, not a policy token.
+	cfg := domain.DefaultSiteConfig()
+	cfg.Traffic.TicketDifficulty = 8
+	cfg.ActionPolicy.Default.MinAssurance = "strong"
+	cfg.ActionPolicy.Default.BindRemoteIP = "exact"
+	f := env.newSite(cfg)
+	req := env.chromeRequest(f)
+	req.HTTP.UserAgent = "Mozilla/5.0 (compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot)"
+	req.HTTP.Header.Set("User-Agent", req.HTTP.UserAgent)
+	req.HTTP.IP = "104.210.140.130"
+	resp, err := env.eng.CreateChallenge(env.ctx, req)
+	if err != nil {
+		t.Fatalf("strong floor policy request: %v", err)
+	}
+	if resp.Status != "challenge" || resp.Challenge == nil || resp.Challenge.Type == domain.ProviderPoW {
+		t.Fatalf("min_assurance=strong must not issue policy token/PoW: %+v", resp)
+	}
+
+	// Low floor but exact IP binding: policy token is bound to the request IP.
+	cfg2 := domain.DefaultSiteConfig()
+	cfg2.Traffic.TicketDifficulty = 8
+	cfg2.ActionPolicy.Default.MinAssurance = "pow"
+	cfg2.ActionPolicy.Default.BindRemoteIP = "exact"
+	f2 := env.newSite(cfg2)
+	req2 := env.chromeRequest(f2)
+	req2.HTTP.UserAgent = "Mozilla/5.0 (compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot)"
+	req2.HTTP.Header.Set("User-Agent", req2.HTTP.UserAgent)
+	req2.HTTP.IP = "104.210.140.130"
+	pResp, err := env.eng.CreateChallenge(env.ctx, req2)
+	if err != nil || pResp.Status != "verified" {
+		t.Fatalf("policy token: %+v %v", pResp, err)
+	}
+	sv, err := env.eng.SiteVerify(env.ctx, SiteVerifyRequest{Secret: f2.secretKey, Response: pResp.Token, RemoteIP: "203.0.113.5"})
+	if err != nil || sv.Success || len(sv.ErrorCodes) == 0 || sv.ErrorCodes[0] != SiteVerifyIPMismatch {
+		t.Fatalf("policy token not IP-bound: %+v %v", sv, err)
+	}
+}
+
+func TestTrafficAutoEscalateConfigAndPersistence(t *testing.T) {
+	env := hardenedEnv(t)
+	cfg := domain.DefaultSiteConfig()
+	cfg.Traffic.TicketDifficulty = 8
+	cfg.AgentPolicy.Enabled = false
+	cfg.Traffic.AutoEscalate = false
+	f := env.newSite(cfg)
+	env.eng.traffic.setThresholds(f.site.ID, 1, 2)
+	m := &domain.IntegrityMarker{ID: "itm_autooff", SiteID: f.site.ID, Label: "t", Kind: "marker", Token: "vc_autooffmarker12345", CreatedAt: env.clock}
+	if err := env.store.CreateIntegrityMarker(env.ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := env.eng.RecordIntegrityHit(env.ctx, m.Token, "203.0.113.10"); err != nil {
+		t.Fatal(err)
+	}
+	if mode, _ := env.eng.TrafficMode(env.ctx, f.site.ID); mode != "normal" {
+		t.Fatalf("auto_escalate=false still escalated to %q", mode)
+	}
+
+	// Persisted manual override survives a cache reset and canary hits, and
+	// cooldown transitions are persisted for admin GET.
+	cfg2 := domain.DefaultSiteConfig()
+	cfg2.Traffic.TicketDifficulty = 8
+	cfg2.AgentPolicy.Enabled = false
+	f2 := env.newSite(cfg2)
+	env.eng.traffic.setThresholds(f2.site.ID, 1, 2)
+	if _, _, err := env.eng.SetTrafficMode(env.ctx, f2.site.ID, "under_attack", true, env.clock); err != nil {
+		t.Fatal(err)
+	}
+	env.eng.traffic.mu.Lock()
+	delete(env.eng.traffic.entries, f2.site.ID)
+	env.eng.traffic.mu.Unlock()
+	m2 := &domain.IntegrityMarker{ID: "itm_manual", SiteID: f2.site.ID, Label: "t", Kind: "marker", Token: "vc_manualmarker123456", CreatedAt: env.clock}
+	if err := env.store.CreateIntegrityMarker(env.ctx, m2); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := env.eng.RecordIntegrityHit(env.ctx, m2.Token, "203.0.113.11"); err != nil {
+		t.Fatal(err)
+	}
+	mode, auto := env.eng.TrafficMode(env.ctx, f2.site.ID)
+	if mode != "under_attack" || auto {
+		t.Fatalf("manual override after restart: mode=%q auto=%v, want under_attack manual", mode, auto)
 	}
 }

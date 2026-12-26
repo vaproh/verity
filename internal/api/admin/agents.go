@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"encoding/json"
 	"net"
 	"net/http"
 	"strings"
@@ -61,37 +60,11 @@ func (h *Handler) AgentSummary(w http.ResponseWriter, r *http.Request, _ *adminS
 	}
 	ctx := r.Context()
 	since := h.now().UTC().Add(-24 * time.Hour)
-	counts := map[string]int{"blocked": 0, "limited": 0, "challenged": 0, "allowed": 0}
-	for _, event := range []string{"agent.policy_decision", "agent.blocked"} {
-		rows, err := h.Store.ListAudit(ctx, site.ID, event, 5000)
-		if err != nil {
-			continue
-		}
-		for _, row := range rows {
-			if row.TS.Before(since) {
-				continue
-			}
-			if event == "agent.blocked" {
-				counts["blocked"]++
-				continue
-			}
-			var data map[string]any
-			if json.Unmarshal(row.Data, &data) != nil {
-				continue
-			}
-			switch data["action"] {
-			case "block":
-				counts["blocked"]++
-			case "limited", "allow":
-				if data["access"] == "limited" || data["action"] == "limited" {
-					counts["limited"]++
-				} else {
-					counts["allowed"]++
-				}
-			case "challenge":
-				counts["challenged"]++
-			}
-		}
+	counts, err := h.Store.AgentOutcomeCounts(ctx, site.ID, since)
+	if err != nil {
+		h.Log.Error("agent outcome counts failed", "error", err)
+		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
 	}
 	middleware.WriteJSON(w, http.StatusOK, counts)
 }

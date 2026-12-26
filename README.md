@@ -341,11 +341,14 @@ headless/markdown browsers (Moli, Lightpanda), accessibility-tree agents
 (Playwright MCP, Browser Use), stealth browsers (Camoufox/Camoucat) and proxy
 farms. In `production` mode every site gets:
 
-- **Browser evidence + first-visit tier**: production challenge creation needs
-  the widget's browser report/fingerprint (`browser_required` otherwise); new
-  signed client identities pay a single-use ticket PoW and then a strong
-  interactive challenge, while returning clients follow the site's action
-  policy. Direct API scripts can no longer mint tokens with a cheap PoW alone.
+- **Browser evidence + first-visit tier**: production challenge creation for
+  non-policy callers expects the widget's browser report/fingerprint
+  (`browser_required` otherwise) — a friction/schema check, not a proof of
+  humanity. New signed client identities pay a single-use ticket PoW and then
+  a strong interactive challenge (unlabeled odd-one-out for mixed sites);
+  verified returning clients follow the site's action policy within a
+  cheap-token quota (3/min, 10/hour per client), and state is scoped per site
+  and bound to the client that solved the challenge.
 - **Action policies**: minimum assurance (`pow` by default for verified returning
   clients; first visits and clients past the cheap-token quota get a strong
   visual challenge), short token TTLs,

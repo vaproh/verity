@@ -453,7 +453,7 @@ used for per-action mint budgets and subnet budgets).
 | Field | Description |
 |---|---|
 | `secret`, `response` | Unchanged. |
-| `action` | Optional expected action. When present and different from the token's action → `action-mismatch`. SDK middleware sends this automatically. |
+| `action` | Optional expected action (`^[A-Za-z0-9_.:-]{1,64}$`; malformed or longer returns `400 invalid_request`). When present and different from the token's action → `action-mismatch`. SDK middleware sends this automatically. |
 | `remoteip` | End-user IP used only for tokens with IP binding enabled (`exact` or `subnet`). Falls back to the socket IP when omitted. |
 
 Successful responses keep every existing field and may include:
@@ -473,7 +473,7 @@ Successful responses keep every existing field and may include:
 }
 ```
 
-- `assurance`: `0` passive, `1` proof of work / policy token, `2` interactive (arithmetic, image, text, audio), `3` strong.
+- `assurance`: `0` passive, `1` proof of work / policy token, `2` interactive (arithmetic, image, text, audio), `3` strong-band or strong-forced challenge.
 - `access`: omitted for normal tokens, `full` for policy-`allow`, `limited` for policy-`limited`.
 - `agent`: present on crawler/agent policy tokens.
 - New failure codes: `action-mismatch`, `ip-mismatch`, `missing-input-remoteip`.
@@ -547,6 +547,13 @@ item and always return the same generic 404.
 }
 ```
 
+`traffic.auto_escalate: false` disables automatic escalation for the site;
+automatic transitions and the five-minute cool-down persist in SQLite.
+Integrity marker hits are throttled per marker/IP (5/min) and `/c/{token}` is
+rate-limited per IP (30/min); public repo markers are audited but never
+escalate traffic modes. `GET /api/v1/arena/stats` is cached server-side for
+30 seconds and limited to 60 requests/minute/IP.
+
 Validation bounds: assurance `any|pow|interactive|strong`; TTL 5–900 s; IP
 binding `off|exact|subnet`; quotas 0–1,000,000 (0 = unlimited); up to 50 action
 overrides and 50 agent rules; rule categories `ai_search`, `ai_training`,
@@ -582,23 +589,35 @@ visits in production get the strong image challenge (unlabeled odd-one-out for
 
 ### Browser evidence and first-visit tier (production)
 
-In `production` mode, challenge creation for non-policy callers requires
-widget browser evidence: a `browser` report with JS enabled and a `fingerprint`
-object with at least three fields (including `v`). Direct API calls without
-evidence receive `403 browser_required`. The widget always supplies this.
+In `production` mode, challenge creation for non-policy callers requires a
+browser-shaped request body: a `browser` report with JS enabled and a
+`fingerprint` object with at least three fields (including `v`). Requests
+without that shape receive `403 browser_required`. This is a friction/schema
+check, not a proof of humanity — a script can forge the JSON; the enforced
+layers are the signed client state machine, ticket PoW, strong challenge and
+budgets below. The widget always supplies the fields.
 
 A brand-new client identity must:
 1. solve a signed, single-use pre-challenge ticket PoW (difficulty is raised
    for automation classes and during escalated traffic modes), then
 2. clear a strong interactive challenge (the site's `strong_order`, default
-   image then text) on its first token.
+   image then text; for `mixed` image sites the first visit uses unlabeled
+   odd-one-out) on its first token.
 
-Returning clients with a valid signed `client_id` follow the site's
-`action_policy` (default minimum assurance `pow`). Known crawler/agent traffic
-handled by an `allow`/`limited`/`block` policy rule skips the browser gate;
-agent `challenge` rules still pay a ticket first, and scripted/automation
-classes (`http_library`, `browser_automation`, `scanner`) are escalated to the
-strong visual challenge rather than a cheap PoW.
+Client state is tracked per site (`client_states`): consuming a ticket marks
+the identity `new` (never downgrading `verified`), and verification promotes
+it to `verified` only when the request carries the matching `client_id` bound
+to that challenge and the challenge assurance is at least 2 (strong challenges
+issue `assurance: 3`). Returning `verified` clients follow the site's
+`action_policy` (default minimum assurance `pow`) within a cheap-token quota of
+3/min and 10/hour per client; past the quota they must clear another strong
+challenge. Known crawler/agent traffic handled by an `allow`/`limited`/`block`
+rule that matches a verified crawler skips the browser check (verified
+`allow`/`limited` skips the ticket, except during `under_attack`); policy
+tokens honor the action floor (a floor of `interactive` or `strong`
+turns the rule into a strong challenge), TTL and remote-IP binding. Unverified
+`allow`/`limited` matches, `challenge` rules and scripted/automation classes
+get a ticket and strong visual challenge.
 
 Verification requests may include `client_id` (the signed id stored by the
 widget). After a successful challenge verification the server marks that

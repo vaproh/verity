@@ -171,13 +171,13 @@ func (s *Store) RecordIntegrityHit(ctx context.Context, id string, now time.Time
 	return hits, nil
 }
 
-// ClientState returns "", "new" or "verified" for a client id hash.
-func (s *Store) ClientState(ctx context.Context, clientHash string) (string, error) {
-	if clientHash == "" {
+// ClientState returns "", "new" or "verified" for a site-scoped client hash.
+func (s *Store) ClientState(ctx context.Context, siteID, clientHash string) (string, error) {
+	if clientHash == "" || siteID == "" {
 		return "", nil
 	}
 	var state string
-	err := s.db.QueryRowContext(ctx, "SELECT state FROM client_states WHERE client_hash = ?", clientHash).Scan(&state)
+	err := s.db.QueryRowContext(ctx, "SELECT state FROM client_states WHERE site_id = ? AND client_hash = ?", siteID, clientHash).Scan(&state)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -187,17 +187,40 @@ func (s *Store) ClientState(ctx context.Context, clientHash string) (string, err
 	return state, nil
 }
 
-// SetClientState upserts a client identity state.
-func (s *Store) SetClientState(ctx context.Context, clientHash, state string, now time.Time) error {
-	if clientHash == "" {
-		return errors.New("sqlite: client hash required")
+// SetClientState upserts a site-scoped client identity state. A verified
+// client is never downgraded back to new.
+func (s *Store) SetClientState(ctx context.Context, siteID, clientHash, state string, now time.Time) error {
+	if clientHash == "" || siteID == "" {
+		return errors.New("sqlite: client site and hash required")
 	}
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO client_states(client_hash, state, created_at, updated_at) VALUES(?, ?, ?, ?)
-		 ON CONFLICT(client_hash) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at`,
-		clientHash, state, ms(now), ms(now))
+		`INSERT INTO client_states(site_id, client_hash, state, created_at, updated_at) VALUES(?, ?, ?, ?, ?)
+		 ON CONFLICT(site_id, client_hash) DO UPDATE SET
+		   state = CASE WHEN client_states.state = 'verified' THEN 'verified' ELSE excluded.state END,
+		   updated_at = excluded.updated_at`,
+		siteID, clientHash, state, ms(now), ms(now))
 	if err != nil {
 		return fmt.Errorf("sqlite: set client state: %w", err)
 	}
 	return nil
+}
+
+// AgentOutcomeCounts aggregates agent policy audit outcomes for a site.
+func (s *Store) AgentOutcomeCounts(ctx context.Context, siteID string, since time.Time) (map[string]int, error) {
+	out := map[string]int{"blocked": 0, "limited": 0, "challenged": 0, "allowed": 0}
+	row := s.db.QueryRowContext(ctx,
+		`SELECT
+		   COALESCE(SUM(CASE WHEN event = 'agent.blocked' THEN 1 ELSE 0 END), 0),
+		   COALESCE(SUM(CASE WHEN event = 'agent.policy_decision' AND json_extract(data, '$.action') = 'limited' THEN 1 ELSE 0 END), 0),
+		   COALESCE(SUM(CASE WHEN event = 'agent.policy_decision' AND json_extract(data, '$.action') = 'challenge' THEN 1 ELSE 0 END), 0),
+		   COALESCE(SUM(CASE WHEN event = 'agent.policy_decision' AND json_extract(data, '$.action') = 'allow' THEN 1 ELSE 0 END), 0)
+		 FROM audit_logs
+		 WHERE site_id = ? AND ts >= ? AND event IN ('agent.blocked', 'agent.policy_decision')`,
+		siteID, ms(since))
+	var blocked, limited, challenged, allowed int
+	if err := row.Scan(&blocked, &limited, &challenged, &allowed); err != nil {
+		return nil, fmt.Errorf("sqlite: agent outcome counts: %w", err)
+	}
+	out["blocked"], out["limited"], out["challenged"], out["allowed"] = blocked, limited, challenged, allowed
+	return out, nil
 }

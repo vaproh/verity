@@ -7,8 +7,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vaproh/verity/internal/config"
+	"github.com/vaproh/verity/internal/domain"
 	"github.com/vaproh/verity/internal/engine"
 )
 
@@ -225,14 +227,36 @@ func TestAdminAgentSimulatorAndCatalog(t *testing.T) {
 	}, auth)
 	expectStatus(t, resp, data, 422)
 
+	// Audit rows for every outcome shape feed the SQL summary.
+	now := time.Now().UTC()
+	for _, ev := range []struct {
+		event, data string
+	}{
+		{"agent.blocked", `{"class":"ai_training"}`},
+		{"agent.policy_decision", `{"action":"limited","access":"limited"}`},
+		{"agent.policy_decision", `{"action":"challenge"}`},
+		{"agent.policy_decision", `{"action":"allow","access":"full"}`},
+	} {
+		if err := a.store.InsertAudit(context.Background(), &domain.AuditLog{
+			TS: now, SiteID: site.ID, Actor: "system", Event: ev.event, Level: "info", Data: []byte(ev.data),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	resp, data = a.json("GET", "/api/v1/admin/sites/"+site.ID+"/agents/summary", nil, nil)
 	expectStatus(t, resp, data, 200)
 	sum := decode(t, data)
-	for _, k := range []string{"blocked", "limited", "challenged", "allowed"} {
-		if _, ok := sum[k]; !ok {
-			t.Fatalf("summary missing %q: %s", k, data)
+	for k, want := range map[string]float64{"blocked": 1, "limited": 1, "challenged": 1, "allowed": 1} {
+		if sum[k] != want {
+			t.Fatalf("summary[%s] = %v, want %v (%s)", k, sum[k], want, data)
 		}
 	}
+
+	// siteverify rejects an over-long/invalid action instead of ignoring it.
+	resp, data = a.pubJSON("POST", "/api/v1/siteverify", map[string]any{
+		"secret": "x", "response": "vfy_x", "action": strings.Repeat("a", 65),
+	}, nil)
+	expectStatus(t, resp, data, 400)
 }
 
 func TestPublicMarkerCanaryEndpoint(t *testing.T) {

@@ -237,7 +237,7 @@ func prefixBucket(ip string) string {
 	return "v6:" + p.String()
 }
 
-func (e *Engine) chargeNewClient(ctx context.Context, siteID, ip string, now time.Time) *Error {
+func (e *Engine) chargeNewClient(ctx context.Context, siteID, ip string, autoEscalate bool, now time.Time) *Error {
 	pfx := prefixBucket(ip)
 	checks := []struct {
 		key    string
@@ -256,7 +256,7 @@ func (e *Engine) chargeNewClient(ctx context.Context, siteID, ip string, now tim
 			return internalErr(err)
 		}
 		if !ok {
-			e.noteAbuse(siteID, now)
+			e.noteAbuse(ctx, siteID, now, autoEscalate)
 			return &Error{Code: CodeRateLimited, Message: "too many requests", Status: http.StatusTooManyRequests, RetryAfter: 60}
 		}
 	}
@@ -294,7 +294,7 @@ func assuranceFromPolicy(s string) int {
 	}
 }
 
-func (e *Engine) enforceMintBudgets(ctx context.Context, siteID, action, ip string, ap domain.ActionPolicy, now time.Time) *Error {
+func (e *Engine) enforceMintBudgets(ctx context.Context, siteID, action, ip string, autoEscalate bool, ap domain.ActionPolicy, now time.Time) *Error {
 	if !e.Hardened() {
 		return nil
 	}
@@ -324,7 +324,7 @@ func (e *Engine) enforceMintBudgets(ctx context.Context, siteID, action, ip stri
 			return internalErr(err)
 		}
 		if !ok {
-			e.noteAbuse(siteID, now)
+			e.noteAbuse(ctx, siteID, now, autoEscalate)
 			return &Error{Code: CodeRateLimited, Message: "too many requests", Status: http.StatusTooManyRequests, RetryAfter: c.retry}
 		}
 	}
@@ -519,7 +519,6 @@ func (t *trafficTracker) setThresholds(siteID string, guarded, attack int) {
 
 func (t *trafficTracker) get(ctx context.Context, st storage.Store, siteID string, now time.Time) trafficEntry {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	ent := t.entries[siteID]
 	if ent == nil {
 		ent = &trafficEntry{}
@@ -536,9 +535,9 @@ func (t *trafficTracker) get(ctx context.Context, st storage.Store, siteID strin
 		}
 		ent.loaded = true
 	}
-	if !ent.manual && ent.mode != "normal" && now.Sub(ent.updated) > 5*time.Minute {
-		// Auto-escalated modes cool down to normal after 5 minutes without
-		// new abuse signals.
+	cooldown := false
+	if !ent.manual && ent.mode != "normal" && !ent.updated.IsZero() && now.Sub(ent.updated) > 5*time.Minute {
+		// Auto-escalated modes cool back to normal after five quiet minutes.
 		cut := now.Add(-5 * time.Minute)
 		recent := ent.abuse[:0]
 		for _, a := range ent.abuse {
@@ -550,9 +549,15 @@ func (t *trafficTracker) get(ctx context.Context, st storage.Store, siteID strin
 		if len(ent.abuse) == 0 {
 			ent.mode = "normal"
 			ent.updated = now
+			cooldown = true
 		}
 	}
-	return *ent
+	out := *ent
+	t.mu.Unlock()
+	if cooldown {
+		_ = st.SetSiteTraffic(ctx, siteID, "normal", false, now)
+	}
+	return out
 }
 
 // TrafficMode returns the current traffic mode for a site.
@@ -592,10 +597,12 @@ func (e *Engine) SetTrafficMode(ctx context.Context, siteID, mode string, manual
 	return mode, !manual, nil
 }
 
-func (e *Engine) noteAbuse(siteID string, now time.Time) {
+func (e *Engine) noteAbuse(ctx context.Context, siteID string, now time.Time, autoEscalate bool) {
 	if !e.Hardened() || siteID == "" {
 		return
 	}
+	// Ensure persisted manual overrides are loaded before deciding anything.
+	_ = e.traffic.get(ctx, e.store, siteID, now)
 	e.traffic.mu.Lock()
 	ent := e.traffic.entries[siteID]
 	if ent == nil {
@@ -611,7 +618,7 @@ func (e *Engine) noteAbuse(siteID string, now time.Time) {
 		}
 	}
 	ent.abuse = keep
-	if ent.manual {
+	if ent.manual || !autoEscalate {
 		e.traffic.mu.Unlock()
 		return
 	}
@@ -637,8 +644,8 @@ func (e *Engine) noteAbuse(siteID string, now time.Time) {
 	mode := ent.mode
 	e.traffic.mu.Unlock()
 	if changed && mode != "normal" {
-		_ = e.store.SetSiteTraffic(context.Background(), siteID, mode, false, now)
-		e.audit(context.Background(), siteID, "system", "traffic.mode_changed", "warn", "traffic mode escalated automatically", map[string]any{"mode": mode, "abuse_per_min": n})
+		_ = e.store.SetSiteTraffic(ctx, siteID, mode, false, now)
+		e.audit(ctx, siteID, "system", "traffic.mode_changed", "warn", "traffic mode escalated automatically", map[string]any{"mode": mode, "abuse_per_min": n})
 	}
 }
 
@@ -650,28 +657,44 @@ func (e *Engine) trafficRequirement(ctx context.Context, siteID string, now time
 
 // --- integrity markers ---
 
+// AllowCanaryHit applies a per-IP rate limit to the public marker endpoint.
+func (e *Engine) AllowCanaryHit(ip string, now time.Time) bool {
+	ok, _ := e.limiter.Allow("canary:ip:"+e.HashIP(ip), 30, now)
+	return ok
+}
+
 // RecordIntegrityHit records a canary hit and escalates site traffic state.
+// Repeated hits from the same IP for the same marker are throttled so an
+// unauthenticated flood cannot grow the audit log or force escalation.
 func (e *Engine) RecordIntegrityHit(ctx context.Context, tokenStr, ip string) (*domain.IntegrityMarker, int, error) {
 	m, err := e.store.GetIntegrityByToken(ctx, tokenStr)
 	if err != nil {
 		return nil, 0, err
 	}
-	if m.ExpiresAt != nil && m.ExpiresAt.Before(e.nowUTC()) {
+	now := e.nowUTC()
+	if m.ExpiresAt != nil && m.ExpiresAt.Before(now) {
 		return nil, 0, storage.ErrNotFound
 	}
-	hits, err := e.store.RecordIntegrityHit(ctx, m.ID, e.nowUTC())
+	ipHash := e.HashIP(ip)
+	if ok, _ := e.limiter.Allow("canary:hit:"+m.ID+":"+ipHash, 5, now); !ok {
+		return m, m.Hits, nil
+	}
+	hits, err := e.store.RecordIntegrityHit(ctx, m.ID, now)
 	if err != nil {
 		return nil, 0, err
 	}
 	m.Hits = hits
 	siteID := m.SiteID
-	now := e.nowUTC()
-	e.noteAbuse(siteID, now)
-	e.noteAbuse(siteID, now)
-	e.noteAbuse(siteID, now)
-	e.event(ctx, "integrity_hit", e.HashIP(ip), siteID, "marker="+m.ID)
+	autoEscalate := true
+	if _, cfg, cerr := e.store.GetSiteWithConfig(ctx, siteID); cerr == nil {
+		autoEscalate = cfg.Traffic.AutoEscalate
+	}
+	e.noteAbuse(ctx, siteID, now, autoEscalate)
+	e.noteAbuse(ctx, siteID, now, autoEscalate)
+	e.noteAbuse(ctx, siteID, now, autoEscalate)
+	e.event(ctx, "integrity_hit", ipHash, siteID, "marker="+m.ID)
 	e.audit(ctx, siteID, "system", "integrity.canary_hit", "warn", "integrity marker accessed", map[string]any{
-		"marker_id": m.ID, "kind": m.Kind, "hits": hits, "ip_hash": e.HashIP(ip),
+		"marker_id": m.ID, "kind": m.Kind, "hits": hits, "ip_hash": ipHash,
 	})
 	return m, hits, nil
 }
@@ -882,7 +905,7 @@ func (e *Engine) SimulateAgent(ctx context.Context, siteID string, cfg *domain.S
 
 // issuePolicyToken issues a policy token (allow/limited) for a matched agent
 // rule without presenting a challenge. Limited tokens also consume quotas.
-func (e *Engine) issuePolicyToken(ctx context.Context, site *domain.Site, cfg *domain.SiteConfig, ag agentDecision, action, hostname string, session *domain.Session, newSession *domain.Session, newToken string, report domain.RiskReport, now time.Time, fpHash string) (*CreateResponse, error) {
+func (e *Engine) issuePolicyToken(ctx context.Context, site *domain.Site, cfg *domain.SiteConfig, ag agentDecision, action, hostname string, session *domain.Session, newSession *domain.Session, newToken string, report domain.RiskReport, now time.Time, fpHash, clientHash, ip string) (*CreateResponse, error) {
 	access := "full"
 	if ag.Action == "limited" {
 		access = "limited"
@@ -912,7 +935,7 @@ func (e *Engine) issuePolicyToken(ctx context.Context, site *domain.Site, cfg *d
 				return nil, internalErr(err)
 			}
 			if !ok {
-				e.noteAbuse(site.ID, now)
+				e.noteAbuse(ctx, site.ID, now, cfg.Traffic.AutoEscalate)
 				return nil, &Error{Code: CodeAgentQuota, Message: "agent quota exceeded", Status: http.StatusTooManyRequests, RetryAfter: 60}
 			}
 		}
@@ -927,6 +950,7 @@ func (e *Engine) issuePolicyToken(ctx context.Context, site *domain.Site, cfg *d
 		State: domain.StateCreated, Action: action, Hostname: hostname,
 		Payload: json.RawMessage(`{}`), PublicPayload: json.RawMessage(`{}`),
 		MaxAttempts: 1, RiskScore: report.Score, RiskBand: report.Band,
+		ClientHash: clientHash, Assurance: 1,
 		CreatedAt: now, ExpiresAt: now.Add(e.challengeTTL), UpdatedAt: now,
 	}
 	ttl := e.tokenTTL
@@ -936,10 +960,11 @@ func (e *Engine) issuePolicyToken(ctx context.Context, site *domain.Site, cfg *d
 	if ttl > 300*time.Second {
 		ttl = 300 * time.Second
 	}
+	bindMode, bindHash := e.bindRemoteIPFor(cfg, action, ip)
 	tok := &domain.VerificationToken{
 		ID: token.NewID(token.PrefixTokenID, 12), TokenHash: tokHash, SiteID: site.ID,
 		ChallengeID: chID, SessionID: session.ID, Action: action, Hostname: hostname,
-		CreatedAt: now, ExpiresAt: now.Add(ttl), Assurance: 1, BindRemoteIP: "off",
+		CreatedAt: now, ExpiresAt: now.Add(ttl), Assurance: 1, BindRemoteIP: bindMode, RemoteIPHash: bindHash,
 		Access: access, AgentClass: ag.Class, AgentCrawler: ag.Crawler, AgentVerified: ag.Verified,
 	}
 	decision := e.decisionData(session.ID, chID, report)
@@ -967,7 +992,9 @@ func (e *Engine) issuePolicyToken(ctx context.Context, site *domain.Site, cfg *d
 // asset id so public challenges never expose raw asset identifiers.
 func (e *Engine) SignAssetAlias(assetID string) string {
 	var nonce [9]byte
-	_, _ = rand.Read(nonce[:])
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return ""
+	}
 	body := assetID + "|" + base64.RawURLEncoding.EncodeToString(nonce[:])
 	enc := base64.RawURLEncoding.EncodeToString([]byte(body))
 	sig := token.HMAC(e.seed.Key("asset-alias/v1"), enc)[:24]
@@ -998,4 +1025,10 @@ func (e *Engine) ResolveAssetAlias(alias string) (string, bool) {
 		return "", false
 	}
 	return parts[0], true
+}
+
+// AllowArenaStats rate-limits the public stats endpoint per IP.
+func (e *Engine) AllowArenaStats(ip string, now time.Time) bool {
+	ok, _ := e.limiter.Allow("arena:ip:"+e.HashIP(ip), 60, now)
+	return ok
 }

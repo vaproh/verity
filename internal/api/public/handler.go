@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/vaproh/verity/internal/api/middleware"
@@ -32,8 +33,9 @@ const (
 )
 
 var (
-	challengeIDRe = regexp.MustCompile(`^chl_[A-Za-z0-9_-]{16,48}$`)
-	assetIDRe     = regexp.MustCompile(`^ast_[A-Za-z0-9_-]{8,48}$`)
+	challengeIDRe      = regexp.MustCompile(`^chl_[A-Za-z0-9_-]{16,48}$`)
+	assetIDRe          = regexp.MustCompile(`^ast_[A-Za-z0-9_-]{8,48}$`)
+	siteVerifyActionRe = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,64}$`)
 )
 
 // Handler serves the public API.
@@ -50,6 +52,10 @@ type Handler struct {
 	WidgetCSSBytes     []byte
 	WidgetCSSGzipBytes []byte
 	WidgetCSSEtag      string
+
+	arenaMu    sync.Mutex
+	arenaCache *storage.ArenaStats
+	arenaAt    time.Time
 }
 
 // --- health ---
@@ -376,8 +382,9 @@ func (h *Handler) SiteVerify(w http.ResponseWriter, r *http.Request) {
 		secret, response = values.Get("secret"), values.Get("response")
 		action, remoteIP = values.Get("action"), values.Get("remoteip")
 	}
-	if len(action) > 64 {
-		action = ""
+	if len(action) > 64 || (action != "" && !siteVerifyActionRe.MatchString(action)) {
+		middleware.WriteError(w, http.StatusBadRequest, "invalid_request", "invalid action")
+		return
 	}
 	if len(remoteIP) > 64 {
 		remoteIP = ""

@@ -158,3 +158,19 @@ Public endpoints stay neutral (`/api/v1/challenges`, `/api/v1/siteverify`,
 The engine uses purpose-separated subkeys instead of the raw master for IP hashing (`ip-hash/v1`), fingerprint hashing (`fingerprint/v1`), client-id signatures (`client-id/v1`), ticket signatures (`ticket/v1`) and remote-IP binding (`remoteip-bind/v1`); wire formats and the `server_secret` storage key are unchanged. From the same seed it derives a 12-character lowercase base32 `InstallAlias()` (`route-alias/v1`) and an 8-character `StorageTag()` (`storage/v1`).
 
 All public routes are registered both at their original root paths and under `/v/<alias>/...` (widget JS/CSS, config, arena stats, challenges, verify, siteverify, assets, canary, health, security.txt). Admin routes stay at the root only. The public `GET /api/v1/arena/stats` endpoint exposes coarse 24-hour aggregate counters (challenges created/verified, tokens verified, blocked, agents blocked/limited, integrity hits) with no per-site or visitor detail and excludes the internal admin sign-in site; the showcase Arena fetches it when an endpoint is configured and otherwise keeps its sample table. Public site config includes `storage_tag`; the widget namespaces its client-id `localStorage` key as `<storage_tag>.client.<sitekey>` and, when `apiBase` is not supplied, infers `/v/<alias>` from a script loaded at `/v/<alias>/widget.js`. Root `/widget.js` keeps using the page origin.
+
+### Review-hardening details
+
+- Client state is stored per `(site_id, client_hash)` and only moves
+  forward (unknown → `new` on ticket use → `verified` on a successful bound
+  verification of assurance ≥ 2); tickets never downgrade a verified client.
+- Challenges store their bound `client_hash` and computed `assurance`;
+  `siteverify` reports the assurance recorded at verification time (`3` for
+  strong challenges, `1` for policy/PoW tokens, `2` interactive).
+- Traffic modes reload persisted manual overrides before recording abuse,
+  respect `traffic.auto_escalate`, persist cool-down transitions and are
+  reported from the engine to the admin API.
+- Integrity markers are rate-limited per IP and per marker/IP; public repo
+  markers record audit rows but do not escalate traffic modes.
+- Agent summary outcomes are aggregated in SQL from audit events; challenge
+  decisions are audited as `agent.policy_decision` as well as allow/limited.

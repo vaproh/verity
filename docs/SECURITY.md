@@ -49,7 +49,7 @@ Development mode (`env: development`) prints a warning and allows plain HTTP on 
 - **Password policy:** 12–200 characters (runes), at least two of four character classes (lower case, upper case, digits, symbols/other), must not contain the admin username (case-insensitive, when the username is ≥3 characters), and must not be a common/placeholder password. Enforced for production config plaintext passwords/env overrides and for `POST /api/v1/admin/password`; the dashboard Security form mirrors the same checks and shows server errors. Login request bodies are capped (`4 KiB`) and passwords over 200 characters are rejected as `401 invalid_credentials` before PBKDF2 runs.
 - **Lockout:** after 10 consecutive failed password attempts from the same trusted-proxy-aware client IP hash, sign-in for that IP is locked for 15 minutes. While locked, login returns `429 rate_limited` with `Retry-After`; the lock event is audited as `auth.login_locked` at most once per minute per IP so repeated attempts cannot flood the audit log. A successful sign-in resets the failure counter. The per-minute login rate limiter stays in place. State is in memory (bounded, pruned) and resets on restart.
 - **Idle sessions:** admin sessions have a 12 hour absolute lifetime and a sliding 30 minute inactivity timeout. Every authenticated request refreshes the idle deadline; expired or idle sessions return `401 unauthorized` and are removed.
-- **Optional Verity challenge on admin sign-in:** opt-in (disabled by default), toggled from Security → Sign-in protection. When enabled, the login form renders the real Verity widget for a hidden internal site and requires a valid `admin_login` verification token **before** the password is checked. The token is bound server-side to the internal site and action, stored hashed, single-use and consumed atomically; missing/invalid/expired/replayed/wrong-site/wrong-action tokens return `403 challenge_required` / `403 invalid_challenge` and never issue a cookie. A wrong password after a valid token still consumes that token (the next attempt needs a fresh challenge). The hidden internal site is pinned to a stricter risk policy (`thresholds: {passive_approve: 1, monitor: 2, challenge: 9, strong: 90}`, empty origins so the same-origin dashboard works): only a score of 0 (a returning verified session) is passive, a score of 1 gets silent PoW, a fresh browser-shaped visitor (typically score 8) gets an **interactive challenge** from the interactive order (arithmetic/image/text), higher scores get a strong challenge, and 90+ is blocked. A script cannot just spoof browser headers to collect a passive token — it must solve the same challenge a human does. The internal site is excluded from site listings, analytics totals, audit views, asset routes and normal admin site routes (`404`); only its public key is exposed via `GET /api/v1/admin/login/config` for the widget. The challenge is not a substitute for a strong password, per-IP rate limiting, lockout and TLS. The setting applies to the next sign-in.
+- **Optional Verity challenge on admin sign-in:** opt-in (disabled by default), toggled from Security → Sign-in protection. When enabled, the login form renders the real Verity widget for a hidden internal site and requires a valid `admin_login` verification token **before** the password is checked. The token is bound server-side to the internal site and action, stored hashed, single-use and consumed atomically; missing/invalid/expired/replayed/wrong-site/wrong-action tokens return `403 challenge_required` / `403 invalid_challenge` and never issue a cookie. A wrong password after a valid token still consumes that token (the next attempt needs a fresh challenge). The hidden internal site is pinned to a stricter risk policy (`thresholds: {passive_approve: 1, monitor: 2, challenge: 9, strong: 90}`, empty origins so the same-origin dashboard works) and inherits the agent-hardened profile: a first-time sign-in (new client identity) pays the ticket PoW and clears a strong interactive challenge, a verified returning browser follows the action policy (quota-limited PoW), and 90+ is blocked. The internal site is excluded from site listings, analytics totals, audit views, asset routes and normal admin site routes (`404`); only its public key is exposed via `GET /api/v1/admin/login/config` for the widget. The challenge is not a substitute for a strong password, per-IP rate limiting, lockout and TLS. The setting applies to the next sign-in.
 
 ## Tokens and cryptography
 
@@ -115,20 +115,24 @@ Active by default in production (`env: production`) on all sites:
   fingerprints and `under_attack` sites. Client identities (`vcid_…`) are
   server-signed opaque tokens; creating a new one consumes IP, /24-/64-prefix
   and site budgets.
-- **Action policy** floors assurance (`strong` default, so every token needs a
-  visual strong challenge and passive approval is off unless an owner relaxes
-  it), shortens token TTLs, optionally
-  binds a token to the client IP (`exact` or subnet /24-ish /64), and enforces
-  per-action mint quotas (minute, hour, day) plus prefix budgets in SQLite.
+- **Action policy** floors assurance (`pow` default for verified returning
+  clients within a small per-client cheap-token quota of 3/min and 10/hour;
+  first visits, the quota step-up and any `interactive`/`strong` floor require
+  a visual strong challenge, and passive approval is off), shortens token
+  TTLs, optionally binds a token to the client IP (`exact` or subnet /24-ish
+  /64), and enforces per-action mint quotas (minute, hour, day) plus prefix
+  budgets in SQLite.
 - **Datacenter/hosting reputation** from embedded offline CIDR feeds
   (`internal/netrep`): hosting IPs are raised to the strong band (with an
   explained `network.hosting` signal) and combined with `webdriver` are
   blocked. Tor exits and proxy ranges raise network reputation. No external
   DNS or network lookup happens on the request path.
 - **Automatic traffic modes** per site: `normal → guarded → under_attack`
-  driven by measured abuse (rate limits, budget denials, canary hits) with
-  cool-down, plus admin manual override and a `block_new` freeze. Transitions
-  are audited (`traffic.mode_changed`).
+  driven by measured abuse (rate limits, budget denials, admin canary hits)
+  with a persisted five-minute cool-down, plus admin manual override (survives
+  restarts) and a `block_new` freeze. `traffic.auto_escalate: false` disables
+  automatic escalation per site. Transitions are audited
+  (`traffic.mode_changed`).
 - **Crawler/agent policy**: generated UA catalogue plus embedded verified
   crawler IP ranges. Balanced preset: AI-training crawlers blocked; verified
   AI search and search engines get short-lived `limited` tokens with
@@ -139,19 +143,23 @@ Active by default in production (`env: production`) on all sites:
   cross-site identifiers. `webdriver`/headless signals are additive only —
   they raise friction, never lower risk or grant passive approval.
 - **Integrity markers (canaries)**: randomized `vc_…` links served under
-  `/c/{token}`. Hitting one records `integrity.canary_hit`, counts five abuse
-  events, can escalate the traffic mode, and always returns a generic 404.
+  `/c/{token}`. The endpoint is rate-limited per IP, per-marker processing is
+  throttled (5 hits/minute/IP), and a processed hit records
+  `integrity.canary_hit`, counts three abuse events and can escalate the
+  traffic mode. It always returns a generic 404.
 - **Public documentation markers**: repository files may contain harmless
   public marker links (`vc_pub_…`) with legacy-looking verifier keys. These
   are not real credentials and need no admin registration or server-side
   state. Detection only fires when an agent actually follows one: the hit is
   audited as `integrity.public_marker_hit` (at most five rows per minute per
-  IP hash), adds three abuse events per unthrottled hit to the first non-internal
-  site so automatic traffic escalation still works, and always returns the same generic 404.
-  Anyone who reads the source or docs can recognize them, so they catch
-  automated repo-scraping agents that act on documentation rather than
-  passive readers. The token string is the version: rotating a decoy means
-  shipping a new `vc_pub_…` constant and updating the documentation URLs.
+  IP hash) against the first non-internal site when one exists, and always
+  returns the same generic 404. Because their tokens are public, they **do
+  not** auto-escalate traffic modes; otherwise anyone could force
+  `under_attack` at will. Anyone who reads the source or docs can recognize
+  them, so they catch automated repo-scraping agents that act on
+  documentation rather than passive readers. The token string is the
+  version: rotating a decoy means shipping a new `vc_pub_…` constant and
+  updating the documentation URLs.
 - **Solver-farm resistance**: single-use short-lived action-scoped tokens,
   optional action/IP binding enforced on `siteverify`, persistent budgets by
   IP / prefix / action / site, and audit visibility. Verified checks are
@@ -159,16 +167,23 @@ Active by default in production (`env: production`) on all sites:
 
 ### Browser evidence and first-visit tier
 
-Production challenge creation for browser callers requires a browser report
-and privacy fingerprint; bare API callers get `403 browser_required`. New
-client identities solve a single-use ticket PoW and then a strong interactive
-challenge on first use. Verified returning clients keep the site's action
-policy but only within a small per-client cheap-token quota (3/min, 10/hour);
-past it they must clear another strong visual challenge, so an agent cannot
-amortize one vision solve across many tokens. This closes the direct-protocol shortcut where a script fetched
-the widget script and solved only a cheap PoW challenge. Agent policy
-`allow`/`limited`/`block` rules remain authoritative for verified crawlers;
-agent `challenge` rules still require the ticket and scripted classes get the
+Production challenge creation for non-policy callers requires a browser
+report and privacy fingerprint; requests without that JSON shape get
+`403 browser_required`. This is a friction/schema check, not a proof of
+humans: a script can forge the fields. The enforced layers are server-side:
+client identities are signed, scoped per site and tracked as unknown → `new`
+(after a consumed ticket) → `verified` (only after solving a bound challenge
+of assurance ≥ 2 with the matching `client_id`). A new identity solves a
+single-use ticket PoW and then a strong interactive challenge (odd-one-out
+image for `mixed` sites) on first use. Verified returning clients get the
+site's action policy (`pow` default) only within a small per-client
+cheap-token quota (3/min, 10/hour); past it they must clear another strong
+visual challenge, so an agent cannot amortize one vision solve across many
+tokens or clone verified IDs. Agent policy `allow`/`limited` tokens require a
+verified match, honor the action assurance floor (above 1 falls back to a
+strong challenge), TTL and remote-IP binding, require a ticket during
+`under_attack`, and are throttled per crawler; `block` rules take precedence
+and `challenge` rules require a ticket with scripted classes escalated to the
 strong visual challenge. Interactivity still cannot stop a vision-capable
 browser agent or human solver — those are bounded by token economics, budgets
 and backend assurance.
@@ -206,7 +221,8 @@ The `/v/<alias>/...` route prefix and widget `storage_tag` are derived from the 
   tickets and canaries carry that tier.
 - Simple image/text CAPTCHAs are solvable by OCR/LLM solvers; treat them as
   cost raisers only. Proof of work and mint quotas are the primary toll.
-- Automatic traffic escalation is in-memory per process with a 5-minute
-  cool-down; manual overrides and the current mode persist in SQLite.
+- Automatic traffic escalation state is per process with a 5-minute cool-down;
+  manual overrides and mode transitions persist in SQLite and reload after
+  restart.
 - Canary links only detect parties that actually follow/use them; they cannot
   detect a passive reader of a public repository.

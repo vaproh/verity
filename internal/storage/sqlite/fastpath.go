@@ -30,12 +30,12 @@ func insertChallengeTx(ctx context.Context, tx *sql.Tx, ch *domain.Challenge) er
 	}
 	_, err := tx.ExecContext(ctx,
 		`INSERT INTO challenges(`+challengeCols+`)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		ch.ID, ch.SiteID, ch.SessionID, ch.Provider, string(ch.State), ch.Action, ch.Hostname,
 		jsonOrEmpty(ch.Payload), jsonOrEmpty(ch.PublicPayload),
 		ch.Attempts, ch.MaxAttempts, ch.Difficulty, ch.RiskScore, ch.RiskBand,
 		ms(ch.CreatedAt), timePtrMs(ch.IssuedAt), timePtrMs(ch.VerifiedAt), timePtrMs(ch.VerifyStartedAt), intPtrNull(ch.VerifyMS),
-		ms(ch.ExpiresAt), nowMs)
+		ms(ch.ExpiresAt), nowMs, ch.ClientHash, ch.Assurance)
 	if err != nil {
 		return fmt.Errorf("sqlite: insert challenge: %w", mapErr(err))
 	}

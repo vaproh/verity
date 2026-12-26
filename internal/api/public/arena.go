@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/vaproh/verity/internal/api/middleware"
+	"github.com/vaproh/verity/internal/storage"
 )
 
 type arenaStatsResponse struct {
@@ -25,6 +26,23 @@ type arenaStatsResponse struct {
 // detail; field definitions are documented in docs/API.md.
 func (h *Handler) ArenaStats(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
+	if h.Engine != nil && !h.Engine.AllowArenaStats(h.IP.Resolve(r), now) {
+		w.Header().Set("Retry-After", "60")
+		middleware.WriteError(w, http.StatusTooManyRequests, "rate_limited", "too many requests")
+		return
+	}
+	// Cache the aggregate for 30s server-side so unauthenticated bursts do not
+	// repeatedly scan SQLite (production only; tests need fresh counts).
+	cacheEnabled := h.Cfg != nil && h.Cfg.Env == "production"
+	h.arenaMu.Lock()
+	if cacheEnabled && h.arenaCache != nil && now.Sub(h.arenaAt) < 30*time.Second {
+		st := *h.arenaCache
+		at := h.arenaAt
+		h.arenaMu.Unlock()
+		h.writeArenaStats(w, st, at)
+		return
+	}
+	h.arenaMu.Unlock()
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 	st, err := h.Store.PublicArenaStats(ctx, now.Add(-24*time.Hour))
@@ -34,6 +52,16 @@ func (h *Handler) ArenaStats(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
 		return
 	}
+	if cacheEnabled {
+		h.arenaMu.Lock()
+		h.arenaCache = &st
+		h.arenaAt = now
+		h.arenaMu.Unlock()
+	}
+	h.writeArenaStats(w, st, now)
+}
+
+func (h *Handler) writeArenaStats(w http.ResponseWriter, st storage.ArenaStats, at time.Time) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Cache-Control", "public, max-age=30")
 	middleware.WriteJSON(w, http.StatusOK, arenaStatsResponse{
@@ -45,6 +73,6 @@ func (h *Handler) ArenaStats(w http.ResponseWriter, r *http.Request) {
 		AgentBlocked:       st.AgentBlocked,
 		AgentLimited:       st.AgentLimited,
 		IntegrityHits:      st.IntegrityHits,
-		GeneratedAt:        now.Format(time.RFC3339),
+		GeneratedAt:        at.Format(time.RFC3339),
 	})
 }

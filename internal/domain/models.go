@@ -63,6 +63,8 @@ type Challenge struct {
 	VerifyStartedAt *time.Time
 	VerifyMS        *int
 	UpdatedAt       time.Time
+	ClientHash      string // hash of the signed client id this challenge is bound to
+	Assurance       int    // assurance level the solved challenge will issue
 }
 
 // PublicChallenge is the challenge object returned by the public API.

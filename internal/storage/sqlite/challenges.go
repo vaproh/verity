@@ -14,7 +14,8 @@ import (
 
 const challengeCols = `id, site_id, session_id, provider, state, action, hostname, payload, public_payload,
 	attempts, max_attempts, difficulty, risk_score, risk_band,
-	created_at, issued_at, verified_at, verify_started_at, verify_ms, expires_at, updated_at`
+	created_at, issued_at, verified_at, verify_started_at, verify_ms, expires_at, updated_at,
+	client_hash, assurance`
 
 func jsonOrEmpty(raw json.RawMessage) string {
 	if len(raw) == 0 {
@@ -39,7 +40,8 @@ func scanChallenge(sc interface{ Scan(dest ...any) error }) (*domain.Challenge, 
 	var issued, verified, verifyStarted, verifyMS sql.NullInt64
 	if err := sc.Scan(&ch.ID, &ch.SiteID, &ch.SessionID, &ch.Provider, &state, &ch.Action, &ch.Hostname,
 		&payload, &publicPayload, &ch.Attempts, &ch.MaxAttempts, &ch.Difficulty, &ch.RiskScore, &ch.RiskBand,
-		&created, &issued, &verified, &verifyStarted, &verifyMS, &expires, &updated); err != nil {
+		&created, &issued, &verified, &verifyStarted, &verifyMS, &expires, &updated,
+		&ch.ClientHash, &ch.Assurance); err != nil {
 		return nil, err
 	}
 	ch.State = domain.ChallengeState(state)
@@ -62,12 +64,12 @@ func scanChallenge(sc interface{ Scan(dest ...any) error }) (*domain.Challenge, 
 func (s *Store) CreateChallenge(ctx context.Context, ch *domain.Challenge) error {
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO challenges(`+challengeCols+`)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		ch.ID, ch.SiteID, ch.SessionID, ch.Provider, string(ch.State), ch.Action, ch.Hostname,
 		jsonOrEmpty(ch.Payload), jsonOrEmpty(ch.PublicPayload),
 		ch.Attempts, ch.MaxAttempts, ch.Difficulty, ch.RiskScore, ch.RiskBand,
 		ms(ch.CreatedAt), timePtrMs(ch.IssuedAt), timePtrMs(ch.VerifiedAt), timePtrMs(ch.VerifyStartedAt), intPtrNull(ch.VerifyMS),
-		ms(ch.ExpiresAt), ms(ch.UpdatedAt))
+		ms(ch.ExpiresAt), ms(ch.UpdatedAt), ch.ClientHash, ch.Assurance)
 	if err != nil {
 		return fmt.Errorf("sqlite: create challenge: %w", mapErr(err))
 	}

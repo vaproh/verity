@@ -571,6 +571,7 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 	var fpHash string
 	newClientTier := false
 	trustedClientTier := false
+	clientHash := ""
 	if e.Hardened() {
 		fpHash = e.FingerprintHash(req.Fingerprint)
 		e.traffic.setThresholds(site.ID, cfg.Traffic.GuardedAbusePerMin, cfg.Traffic.AttackAbusePerMin)
@@ -582,7 +583,8 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 		validClient := e.ValidClientID(clientID)
 		clientState := ""
 		if validClient {
-			st, serr := e.store.ClientState(ctx, token.Hash(clientID))
+			clientHash = token.Hash(clientID)
+			st, serr := e.store.ClientState(ctx, site.ID, clientHash)
 			if serr != nil {
 				e.log.Error("client state lookup failed", "error", serr)
 				return nil, internalErr(serr)
@@ -596,10 +598,14 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 		}
 		suspicious := fingerprintSuspicious(req.Fingerprint)
 		ag := e.evaluateAgentPolicy(cfg, req.HTTP.UserAgent, req.HTTP.IP)
-		skipTicket := ag.Matched && (ag.Action == "allow" || ag.Action == "limited" || ag.Action == "block")
-		if !skipTicket {
-			// Normal browser verification requires a browser report and a
-			// privacy fingerprint. API-only scripts cannot mint tokens directly.
+		agentChallenge := ag.Matched && (ag.Action == "challenge" || ((ag.Action == "allow" || ag.Action == "limited") && !ag.Verified))
+		verifiedPolicy := ag.Matched && (ag.Action == "allow" || ag.Action == "limited") && ag.Verified
+		skipTicket := ag.Matched && (ag.Action == "block" || (verifiedPolicy && trafficMode != "under_attack"))
+		browserExempt := skipTicket || verifiedPolicy || agentChallenge
+		if !browserExempt {
+			// Friction/schema check (not a proof of humanity): browser callers
+			// must supply a report and fingerprint. Scripts can forge this
+			// JSON; the ticket/strong challenge and budgets do the real work.
 			hasBrowserEvidence := req.Browser.Present && req.Browser.JS &&
 				len(req.Fingerprint) >= 3 && req.Fingerprint["v"] != nil
 			if !hasBrowserEvidence {
@@ -608,11 +614,13 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 				})
 				return nil, errf(http.StatusForbidden, CodeBrowserRequired, "browser verification is required")
 			}
-			needTicket := !trustedClient && clientState != "new" || trafficMode == "under_attack" || suspicious || (ag.Matched && ag.Action == "challenge")
+		}
+		if !skipTicket {
+			needTicket := (!trustedClient && clientState != "new") || trafficMode == "under_attack" || suspicious || (ag.Matched && !skipTicket)
 			if needTicket {
 				ticketOK := false
 				if validClient && req.Ticket != "" && req.TicketNonce != "" {
-					tid, texp, _, fromNew, verr := e.verifyTicketDetailed(req.Ticket, req.TicketNonce, site.ID, clientID, now)
+					tid, texp, _, _, verr := e.verifyTicketDetailed(req.Ticket, req.TicketNonce, site.ID, clientID, now)
 					if verr == nil {
 						used, uerr := e.store.UseTicket(ctx, tid, texp, now)
 						if uerr != nil {
@@ -621,10 +629,12 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 						}
 						ticketOK = used
 						if used {
-							if fromNew {
+							// First-visit tier is based on current state, never on a
+							// ticket claim, so extra ticket rounds cannot bypass it.
+							if !trustedClient {
 								newClientTier = true
 							}
-							if serr := e.store.SetClientState(ctx, token.Hash(clientID), "new", now); serr != nil {
+							if serr := e.store.SetClientState(ctx, site.ID, clientHash, "new", now); serr != nil {
 								e.log.Error("client state update failed", "error", serr)
 								return nil, internalErr(serr)
 							}
@@ -633,10 +643,11 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 				}
 				if !ticketOK {
 					if !validClient {
-						if berr := e.chargeNewClient(ctx, site.ID, req.HTTP.IP, now); berr != nil {
+						if berr := e.chargeNewClient(ctx, site.ID, req.HTTP.IP, cfg.Traffic.AutoEscalate, now); berr != nil {
 							return nil, berr
 						}
 						clientID = e.newClientID()
+						clientHash = token.Hash(clientID)
 					}
 					diff := cfg.Traffic.TicketDifficulty
 					if diff < 8 {
@@ -788,17 +799,23 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 	policy := policies.FromSiteConfig(cfg.Risk)
 	report := riskengine.New(policy).Evaluate(riskIn)
 	if e.Hardened() && hosting {
-		points := 50
+		const points = 50
 		report.Signals = append(report.Signals, domain.Signal{
 			Name: "network.hosting", Category: "network", Value: hostingProvider, Confidence: 0.95,
 			Available: true, Explanation: "client IP is in a datacenter/hosting range", Disposition: "unknown", Points: points,
 		})
+		raiseRiskBand(&report, cfg, points)
 		if fingerprintSuspicious(req.Fingerprint) {
 			report.Band = domain.BandBlock
-		} else if report.Band != domain.BandBlock {
+			report.Action = domain.ActionBlock
+			report.Score = 100
+		} else if bandRank(domain.BandStrong) > bandRank(report.Band) {
 			report.Band = domain.BandStrong
+			report.Action = domain.ActionStrongChallenge
+			if minStrong := cfg.Risk.Thresholds.Strong - 1; report.Score < minStrong && minStrong > 0 {
+				report.Score = minStrong
+			}
 		}
-		report.Action = report.Band
 	}
 	if e.Hardened() {
 		if points, why := behaviorRisk(req.Fingerprint); points > 0 {
@@ -856,13 +873,18 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 			return nil, &Error{Code: CodeAgentBlocked, Message: "automated access blocked", Status: http.StatusForbidden}
 		}
 		ap := EffectiveActionPolicy(cfg, action)
-		if ag.Matched && (ag.Action == "allow" || ag.Action == "limited") {
-			if berr := e.enforceMintBudgets(ctx, site.ID, action, req.HTTP.IP, ap, now); berr != nil {
+		minAss := assuranceFromPolicy(ap.MinAssurance)
+		policyToken := ag.Matched && (ag.Action == "allow" || ag.Action == "limited") && ag.Verified && minAss <= 1 && !fingerprintSuspicious(req.Fingerprint)
+		if policyToken {
+			if berr := e.enforceMintBudgets(ctx, site.ID, action, req.HTTP.IP, cfg.Traffic.AutoEscalate, ap, now); berr != nil {
 				return nil, berr
 			}
-			return e.issuePolicyToken(ctx, site, cfg, ag, action, hostname, session, newSession, newToken, report, now, fpHash)
+			return e.issuePolicyToken(ctx, site, cfg, ag, action, hostname, session, newSession, newToken, report, now, fpHash, clientHash, req.HTTP.IP)
 		}
-		if ag.Matched && ag.Action == "challenge" {
+		if ag.Matched && (ag.Action == "challenge" || ((ag.Action == "allow" || ag.Action == "limited") && !policyToken)) {
+			e.audit(ctx, site.ID, "system", "agent.policy_decision", "info", "agent challenge required", map[string]any{
+				"class": ag.Class, "crawler": ag.Crawler, "verified": ag.Verified, "action": "challenge",
+			})
 			usePassive = false
 			if bandAction == domain.BandPassive || bandAction == domain.BandMonitor {
 				bandAction = domain.BandMonitor
@@ -878,21 +900,33 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 					forced = ""
 				}
 			default:
-				if ag.ChallengeProvider == "" || ag.ChallengeProvider == "pow" {
+				if minAss >= 2 || !policyToken && (ag.Action == "allow" || ag.Action == "limited") {
+					// An unverified allow/limited rule or an assurance floor above
+					// the policy-token level falls back to a strong challenge.
+					bandAction = domain.BandStrong
+					forced = ""
+				} else if ag.ChallengeProvider == "" || ag.ChallengeProvider == "pow" {
 					forced = domain.ProviderPoW
 				} else {
 					forced = ""
 				}
 			}
 		}
-		minAss := assuranceFromPolicy(ap.MinAssurance)
 		switch {
 		case minAss >= 3:
 			bandAction = domain.BandStrong
 			usePassive = false
-		case minAss == 2 && (bandAction == domain.BandPassive || bandAction == domain.BandMonitor):
-			bandAction = domain.BandChallenge
+			if forced == domain.ProviderPoW || forced == "auto" {
+				forced = ""
+			}
+		case minAss == 2:
 			usePassive = false
+			if bandAction == domain.BandPassive || bandAction == domain.BandMonitor || bandAction == domain.BandChallenge {
+				bandAction = domain.BandStrong
+			}
+			if forced == domain.ProviderPoW || forced == "auto" {
+				forced = ""
+			}
 		case minAss == 1 && bandAction == domain.BandPassive:
 			bandAction = domain.BandMonitor
 			usePassive = false
@@ -901,12 +935,11 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 			// Verified humans get low-friction PoW tokens, but only within a
 			// small per-client quota; beyond it they must clear another strong
 			// visual challenge (so agents cannot amortize one vision solve).
-			cidHash := token.Hash(strings.TrimSpace(req.ClientID))
-			okMin, merr := e.checkBudget(ctx, "client:trust:"+site.ID+":"+cidHash+":min", time.Minute, 3, now)
+			okMin, merr := e.checkBudget(ctx, "client:trust:"+site.ID+":"+clientHash+":min", time.Minute, 3, now)
 			if merr != nil {
 				return nil, internalErr(merr)
 			}
-			okHour, herr := e.checkBudget(ctx, "client:trust:"+site.ID+":"+cidHash+":hour", time.Hour, 10, now)
+			okHour, herr := e.checkBudget(ctx, "client:trust:"+site.ID+":"+clientHash+":hour", time.Hour, 10, now)
 			if herr != nil {
 				return nil, internalErr(herr)
 			}
@@ -931,7 +964,7 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 		if report.Band == domain.BandPassive && bandAction == domain.BandPassive && !cfg.Challenge.PassiveApproval {
 			usePassive = false
 		}
-		if berr := e.enforceMintBudgets(ctx, site.ID, action, req.HTTP.IP, ap, now); berr != nil {
+		if berr := e.enforceMintBudgets(ctx, site.ID, action, req.HTTP.IP, cfg.Traffic.AutoEscalate, ap, now); berr != nil {
 			return nil, berr
 		}
 	}
@@ -947,6 +980,7 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 			State: domain.StateCreated, Action: action, Hostname: hostname,
 			Payload: json.RawMessage(`{}`), PublicPayload: json.RawMessage(`{}`),
 			MaxAttempts: 1, RiskScore: report.Score, RiskBand: report.Band,
+			ClientHash: clientHash, Assurance: 0,
 			CreatedAt: now, ExpiresAt: now.Add(e.challengeTTL), UpdatedAt: now,
 		}
 		bindMode, bindHash := e.bindRemoteIPFor(cfg, action, req.HTTP.IP)
@@ -986,7 +1020,7 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 		perr     error
 	)
 	if forced != "" && forced != "auto" {
-		if fp, fs, ok := e.selectForcedProvider(cfg, forced, report.Band); ok {
+		if fp, fs, ok := e.selectForcedProvider(cfg, forced, bandAction); ok {
 			provider, strength = fp, fs
 		} else {
 			provider, strength, perr = e.selectProvider(cfg, bandAction, req.PreferredType)
@@ -1014,7 +1048,12 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 		ChallengeID: chID, SiteID: site.ID, SessionID: session.ID, Action: action,
 		Strength: strength, ExpiresAt: expiresAt, Now: now, Config: chCfg,
 		Assets: e, AssetBaseURL: assetBase,
-		AssetURL: func(id string) string { return assetBase + "/" + e.SignAssetAlias(id) + "/image" },
+		AssetURL: func(id string) string {
+			if alias := e.SignAssetAlias(id); alias != "" {
+				return assetBase + "/" + alias + "/image"
+			}
+			return assetBase + "/" + id + "/image"
+		},
 	}
 	created, cerr := provider.Create(ctx, createIn)
 	if cerr != nil && provider.Type() == domain.ProviderImage {
@@ -1044,12 +1083,19 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 	if created.MaxAttempts > maxAttSignedInt {
 		created.MaxAttempts = maxAttSignedInt
 	}
+	chAssurance := 2
+	if provider.Type() == domain.ProviderPoW || provider.Type() == "agent_policy" {
+		chAssurance = 1
+	} else if strength == providers.StrengthStrong {
+		chAssurance = 3
+	}
 	ch := &domain.Challenge{
 		ID: chID, SiteID: site.ID, SessionID: session.ID, Provider: provider.Type(),
 		State: domain.StateCreated, Action: action, Hostname: hostname,
 		Payload: secretJSON, PublicPayload: publicJSON,
 		MaxAttempts: created.MaxAttempts, Difficulty: created.Difficulty,
 		RiskScore: report.Score, RiskBand: report.Band,
+		ClientHash: clientHash, Assurance: chAssurance,
 		CreatedAt: now, ExpiresAt: expiresAt, UpdatedAt: now,
 	}
 	audits := []*domain.AuditLog{
@@ -1389,11 +1435,15 @@ func (e *Engine) VerifyChallenge(ctx context.Context, req VerifyRequest) (*Verif
 				bindMode, bindHash = e.bindRemoteIPFor(scfg, ch.Action, req.IP)
 			}
 		}
+		assurance := ch.Assurance
+		if assurance == 0 {
+			assurance = domain.AssuranceForProvider(ch.Provider)
+		}
 		tok := &domain.VerificationToken{
 			ID: token.NewID(token.PrefixTokenID, 12), TokenHash: hash, SiteID: ch.SiteID,
 			ChallengeID: ch.ID, SessionID: ch.SessionID, Action: ch.Action, Hostname: ch.Hostname,
 			CreatedAt: now, ExpiresAt: now.Add(ttl), Provider: ch.Provider,
-			Assurance: domain.AssuranceForProvider(ch.Provider), BindRemoteIP: bindMode, RemoteIPHash: bindHash,
+			Assurance: assurance, BindRemoteIP: bindMode, RemoteIPHash: bindHash,
 		}
 		verifyMS := int(now.Sub(started).Milliseconds())
 		if verifyMS < 0 {
@@ -1403,8 +1453,9 @@ func (e *Engine) VerifyChallenge(ctx context.Context, req VerifyRequest) (*Verif
 			e.log.Error("complete verify failed", "challenge_id", ch.ID, "error", err)
 			return nil, internalErr(err)
 		}
-		if e.Hardened() && req.ClientID != "" && e.ValidClientID(req.ClientID) {
-			if serr := e.store.SetClientState(workCtx, token.Hash(req.ClientID), "verified", now); serr != nil {
+		if e.Hardened() && ch.ClientHash != "" && req.ClientID != "" && e.ValidClientID(req.ClientID) &&
+			token.Hash(strings.TrimSpace(req.ClientID)) == ch.ClientHash && assurance >= 2 {
+			if serr := e.store.SetClientState(workCtx, ch.SiteID, ch.ClientHash, "verified", now); serr != nil {
 				e.log.Error("client state verify update failed", "error", serr)
 			}
 		}

@@ -365,11 +365,16 @@ pub fn check_response_with_options(
             ));
         }
     }
-    if response.access == "limited" && !allow_limited {
-        return Err(Error::for_code(
-            CODE_LIMITED_ACCESS,
-            "limited access token is not allowed",
-        ));
+    if response.access != ""
+        && response.access != "full"
+        && !(response.access == "limited" && allow_limited)
+    {
+        let message = if response.access == "limited" {
+            "limited access token is not allowed"
+        } else {
+            "access level is not allowed"
+        };
+        return Err(Error::for_code(CODE_LIMITED_ACCESS, message));
     }
     if let Some(required) = require_assurance {
         if response.assurance.unwrap_or(0) < required {

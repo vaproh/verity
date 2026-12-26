@@ -343,6 +343,18 @@ async fn actix_sends_action_and_enforces_assurance_and_limited_access() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), StatusCode::OK);
 
+    let req = test::TestRequest::post()
+        .uri("/protected")
+        .insert_header(("X-Verity-Token", "vfy_superadmin"))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    let bytes = test::read_body(resp).await;
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["error"]["code"],
+        "limited_access"
+    );
+
     let app = test::init_service(
         App::new()
             .wrap(

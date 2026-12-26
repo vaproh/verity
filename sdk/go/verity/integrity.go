@@ -69,6 +69,17 @@ type integrityWriter struct {
 	overflow  bool
 }
 
+func isNoBodyStatus(code int) bool {
+	return (code >= 100 && code < 200) || code == http.StatusNoContent || code == http.StatusNotModified
+}
+
+func shouldSkipIntegrity(code int, header http.Header) bool {
+	if isNoBodyStatus(code) {
+		return true
+	}
+	return strings.TrimSpace(header.Get("Content-Encoding")) != ""
+}
+
 func (w *integrityWriter) WriteHeader(code int) {
 	if w.wroteHead {
 		return
@@ -76,7 +87,7 @@ func (w *integrityWriter) WriteHeader(code int) {
 	w.wroteHead = true
 	w.status = code
 	ct := strings.ToLower(w.Header().Get("Content-Type"))
-	if !strings.Contains(ct, "text/html") {
+	if !strings.Contains(ct, "text/html") || shouldSkipIntegrity(code, w.Header()) {
 		w.pass = true
 		w.ResponseWriter.WriteHeader(code)
 	}
@@ -161,8 +172,9 @@ func injectMarkers(body []byte, markers []IntegrityMarker, opts IntegrityOptions
 	if directive != nil {
 		linkHTML = append(linkHTML, directive...)
 	}
-	out = injectBeforeTag(out, linkHTML, "</body>")
-	if len(out) == len(body) && len(linkHTML) > 0 {
+	var found bool
+	out, found = injectBeforeTag(out, linkHTML, "</body>")
+	if !found && len(linkHTML) > 0 {
 		out = append(out, linkHTML...)
 	}
 	return out
@@ -200,18 +212,18 @@ func injectBeforeTags(body, ins []byte, tag string) []byte {
 	return out.Bytes()
 }
 
-func injectBeforeTag(body, ins []byte, tag string) []byte {
+func injectBeforeTag(body, ins []byte, tag string) ([]byte, bool) {
 	if len(ins) == 0 {
-		return body
+		return body, false
 	}
 	idx := bytes.LastIndex(bytes.ToLower(body), []byte(strings.ToLower(tag)))
 	if idx < 0 {
-		return body
+		return body, false
 	}
 	var out bytes.Buffer
 	out.Grow(len(body) + len(ins))
 	out.Write(body[:idx])
 	out.Write(ins)
 	out.Write(body[idx:])
-	return out.Bytes()
+	return out.Bytes(), true
 }

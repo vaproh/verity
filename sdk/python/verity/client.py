@@ -365,11 +365,15 @@ def check_response(
             "verification token was issued for a different hostname",
             status_code=403,
         )
-    if response.access == "limited" and not allow_limited:
-        return LimitedAccessError(
-            "limited access token is not allowed",
-            status_code=403,
+    if response.access not in ("", "full") and not (
+        response.access == "limited" and allow_limited
+    ):
+        message = (
+            "limited access token is not allowed"
+            if response.access == "limited"
+            else "access level is not allowed"
         )
+        return LimitedAccessError(message, status_code=403)
     if require_assurance is not None and response.assurance < require_assurance:
         return InsufficientAssuranceError(
             "verification assurance is below the required level",

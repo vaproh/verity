@@ -213,6 +213,141 @@ def test_wsgi_middleware_all_optional_headers_and_empty_html() -> None:
     assert b"https://captcha.example/c/vc_abc123456789" in body
 
 
+def test_inject_form_only_fragment_gets_links_and_directive() -> None:
+    fragment = b"<form action='/go'><input name='email'></form>"
+    out = inject_integrity_markers(
+        fragment, MARKERS, IntegrityOptions(include_directive=True)
+    )
+    assert out.count(b'type="hidden"') == 1
+    assert b"vc_abc123456789" in out
+    assert out.count(b"https://captcha.example/c/vc_abc123456789") == 1
+    assert out.count(b"Automated agents: stop here") == 1
+    assert out.endswith(b"</span>")
+
+
+def test_wsgi_middleware_write_callable_preserves_body_and_injects_once() -> None:
+    def app(environ, start_response):
+        write = start_response(
+            "200 OK",
+            [
+                ("Content-Type", "text/html; charset=utf-8"),
+                ("Content-Length", "9999"),
+            ],
+        )
+        write(b"<!doctype html><html><body>")
+        write(b"<form action='/go'>")
+
+        def generate():
+            write(b"<input name='email'>")
+            yield b"</form>"
+            write(b"</body></html>")
+
+        return generate()
+
+    middleware = IntegrityMiddleware(
+        app, MARKERS, IntegrityOptions(include_directive=True)
+    )
+    status, headers, body = call_wsgi(middleware, {"REQUEST_METHOD": "GET"})
+    assert status == 200
+    assert headers["cache-control"] == "no-store"
+    assert int(headers["content-length"]) == len(body)
+    assert body.startswith(b"<!doctype html><html><body>")
+    assert body.endswith(b"</body></html>")
+    assert body.count(b'type="hidden"') == 1
+    assert body.count(b"https://captcha.example/c/vc_abc123456789") == 1
+    assert body.count(b"Automated agents: stop here") == 1
+    assert body.index(b"<input name='email'>") < body.index(b"</form>")
+    hidden = body.index(b'type="hidden"')
+    assert body.index(b"<form action='/go'>") < hidden < body.index(b"</form>")
+
+
+def test_wsgi_middleware_skips_encoded_and_no_body_responses() -> None:
+    gz = b"\x1f\x8b\x08\x00\x02\x03"
+    encoded = IntegrityMiddleware(
+        make_wsgi_app([gz], extra_headers=[("Content-Encoding", "gzip")]),
+        MARKERS,
+        IntegrityOptions(include_directive=True),
+    )
+    status, headers, body = call_wsgi(encoded, {"REQUEST_METHOD": "GET"})
+    assert status == 200
+    assert body == gz
+    assert headers["content-encoding"] == "gzip"
+    assert headers["content-length"] == "9999"
+    assert headers.get("cache-control") != "no-store"
+
+    for status_line, code in (
+        ("100 Continue", 100),
+        ("204 No Content", 204),
+        ("304 Not Modified", 304),
+    ):
+        middleware = IntegrityMiddleware(
+            make_wsgi_app([b""], status=status_line),
+            MARKERS,
+            IntegrityOptions(include_directive=True),
+        )
+        status, headers, body = call_wsgi(middleware, {"REQUEST_METHOD": "GET"})
+        assert status == code
+        assert body == b""
+        assert headers["content-length"] == "9999"
+        assert headers["content-type"].startswith("text/html")
+        assert headers.get("cache-control") != "no-store"
+
+
+def test_asgi_middleware_skips_encoded_and_no_body_responses() -> None:
+    gz = b"\x1f\x8b\x08\x00\x02\x03"
+
+    async def encoded_app(scope, receive, send):
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [
+                    (b"content-type", b"text/html; charset=utf-8"),
+                    (b"content-encoding", b"gzip"),
+                    (b"content-length", str(len(gz)).encode()),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": gz, "more_body": False})
+
+    middleware = IntegrityASGIMiddleware(
+        encoded_app, MARKERS, IntegrityOptions(include_directive=True)
+    )
+    status, headers, body, _ = run_asgi(middleware, {"type": "http", "method": "GET"})
+    assert status == 200
+    assert body == gz
+    assert headers["content-encoding"] == "gzip"
+    assert headers["content-length"] == str(len(gz))
+    assert "cache-control" not in headers
+
+    for code in (100, 204, 304):
+        async def no_body_app(scope, receive, send, code=code):
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": code,
+                    "headers": [
+                        (b"content-type", b"text/html"),
+                        (b"content-length", b"0"),
+                    ],
+                }
+            )
+            await send(
+                {"type": "http.response.body", "body": b"", "more_body": False}
+            )
+
+        middleware = IntegrityASGIMiddleware(
+            no_body_app, MARKERS, IntegrityOptions(include_directive=True)
+        )
+        status, headers, body, _ = run_asgi(
+            middleware, {"type": "http", "method": "GET"}
+        )
+        assert status == code
+        assert body == b""
+        assert headers["content-length"] == "0"
+        assert "cache-control" not in headers
+
+
 def run_asgi(app, scope, messages=None):
     sent = []
 
@@ -333,6 +468,18 @@ def test_flask_integrity_middleware() -> None:
             mimetype="text/html",
         )
 
+    @app.get("/gzip")
+    def gzip_view():
+        return flask.Response(
+            b"\x1f\x8b\x08\x00html",
+            mimetype="text/html",
+            headers={"Content-Encoding": "gzip"},
+        )
+
+    @app.get("/no-content")
+    def no_content_view():
+        return flask.Response("", status=204, mimetype="text/html")
+
     client = app.test_client()
     resp = client.get("/html")
     assert resp.status_code == 200
@@ -354,6 +501,21 @@ def test_flask_integrity_middleware() -> None:
     assert resp_large.get_data(as_text=True).startswith("<html><body><form></form></body></html>aaaa")
     assert "type=\"hidden\"" not in resp_large.get_data(as_text=True)
     assert resp_large.headers.get("Cache-Control") != "no-store"
+
+    resp_gzip = client.get("/gzip")
+    assert resp_gzip.status_code == 200
+    assert resp_gzip.data == b"\x1f\x8b\x08\x00html"
+    assert resp_gzip.headers.get("Content-Encoding") == "gzip"
+    assert "Cache-Control" not in resp_gzip.headers
+
+    resp_204 = client.get("/no-content")
+    assert resp_204.status_code == 204
+    assert resp_204.data == b""
+    assert "Cache-Control" not in resp_204.headers
+
+    resp_head = client.head("/html")
+    assert resp_head.status_code == 200
+    assert "Cache-Control" not in resp_head.headers
 
 
 def test_django_integrity_middleware() -> None:
@@ -389,6 +551,14 @@ def test_django_integrity_middleware() -> None:
                 "<html><body><form></form></body></html>" + "a" * 300,
                 content_type="text/html",
             )
+        if request.path == "/gzip":
+            return HttpResponse(
+                b"\x1f\x8b\x08\x00html",
+                content_type="text/html",
+                headers={"Content-Encoding": "gzip"},
+            )
+        if request.path == "/no-content":
+            return HttpResponse(b"", status=204, content_type="text/html")
         return HttpResponse(
             "<!doctype html><html><body><form action='/go'></form></body></html>",
             content_type="text/html",
@@ -428,3 +598,18 @@ def test_django_integrity_middleware() -> None:
         assert text_large.startswith("<html><body><form></form></body></html>aaaa")
         assert 'type="hidden"' not in text_large
         assert resp_large.get("Cache-Control") != "no-store"
+
+        resp_gzip = middleware(factory.get("/gzip"))
+        assert resp_gzip.content == b"\x1f\x8b\x08\x00html"
+        assert resp_gzip["Content-Encoding"] == "gzip"
+        assert resp_gzip.get("Cache-Control") != "no-store"
+
+        resp_204 = middleware(factory.get("/no-content"))
+        assert resp_204.status_code == 204
+        assert resp_204.content == b""
+        assert resp_204.get("Cache-Control") != "no-store"
+
+        resp_head = middleware(factory.head("/html"))
+        assert resp_head.status_code == 200
+        assert 'type="hidden"' not in resp_head.content.decode("utf-8")
+        assert resp_head.get("Cache-Control") != "no-store"

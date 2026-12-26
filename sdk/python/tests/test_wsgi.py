@@ -381,6 +381,12 @@ def test_wsgi_assurance_access_enforcement(stub_server):
     assert status3 == 403
     assert json.loads(body3)["error"]["code"] == "insufficient_assurance"
 
+    status_unknown, _, body_unknown, _ = call_wsgi(
+        app_allow, make_environ(headers={"X-Verity-Token": "vfy_superadmin"})
+    )
+    assert status_unknown == 403
+    assert json.loads(body_unknown)["error"]["code"] == "limited_access"
+
     app_human = VerityWSGIMiddleware(
         make_handler(calls),
         "vsk_secret",

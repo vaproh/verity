@@ -426,6 +426,19 @@ where
             if is_head || layer.markers.is_empty() {
                 return Ok(response.map_into_left_body::<BoxBody>());
             }
+            let status = response.response().status();
+            if status.is_informational()
+                || status == StatusCode::NO_CONTENT
+                || status == StatusCode::NOT_MODIFIED
+                || response
+                    .response()
+                    .headers()
+                    .get(header::CONTENT_ENCODING)
+                    .map(|value| !value.as_bytes().iter().all(u8::is_ascii_whitespace))
+                    .unwrap_or(false)
+            {
+                return Ok(response.map_into_left_body::<BoxBody>());
+            }
             let is_html = response
                 .response()
                 .headers()

@@ -508,4 +508,22 @@ func TestMiddlewareAssuranceAndLimitedAccess(t *testing.T) {
 	if body.Error.Code != CodeInsufficientAssurance {
 		t.Fatalf("code = %q", body.Error.Code)
 	}
+
+	unknown := `{"success":true,"action":"signup","assurance":2,"access":"superadmin","challenge_type":"agent_policy","error-codes":[]}`
+	for _, opts := range [][]MiddlewareOption{nil, {WithAllowLimited(true)}} {
+		rec, _, next = run(unknown, opts...)
+		if next || rec.Code != http.StatusForbidden {
+			t.Fatalf("unknown access should be rejected: opts=%v next=%v status=%d", opts, next, rec.Code)
+		}
+		body = errorBody{}
+		_ = json.Unmarshal(rec.Body.Bytes(), &body)
+		if body.Error.Code != CodeLimitedAccess {
+			t.Fatalf("unknown access code = %q", body.Error.Code)
+		}
+	}
+	full := `{"success":true,"action":"signup","assurance":2,"access":"full","challenge_type":"agent_policy","error-codes":[]}`
+	rec, seen, next = run(full)
+	if !next || rec.Code != http.StatusOK || seen == nil || seen.Access != "full" {
+		t.Fatalf("full access should pass: next=%v status=%d seen=%+v", next, rec.Code, seen)
+	}
 }

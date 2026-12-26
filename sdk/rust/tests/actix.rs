@@ -257,3 +257,35 @@ async fn actix_token_failures_and_server_errors() {
         "server_unreachable"
     );
 }
+
+#[actix_web::test]
+async fn actix_offloads_blocking_siteverify() {
+    let server = StubServer::start(|_| StubResponse::raw(500, b"unset".to_vec()));
+    standard_mock_verity(&server, "signup", "vsk_secret", None);
+    server.set_delay(std::time::Duration::from_millis(300));
+    let app = test::init_service(
+        App::new()
+            .wrap(Verity::new(client_for(&server, Some("signup"), None)))
+            .route("/protected", web::post().to(protected)),
+    )
+    .await;
+    let make_request = || {
+        test::TestRequest::post()
+            .uri("/protected")
+            .insert_header(("X-Verity-Token", "vfy_good"))
+            .to_request()
+    };
+    let started = std::time::Instant::now();
+    let (first, second) = futures_util::future::join(
+        test::call_service(&app, make_request()),
+        test::call_service(&app, make_request()),
+    )
+    .await;
+    let elapsed = started.elapsed();
+    assert_eq!(first.status(), StatusCode::OK);
+    assert_eq!(second.status(), StatusCode::OK);
+    assert!(
+        elapsed < std::time::Duration::from_millis(550),
+        "elapsed {elapsed:?}"
+    );
+}

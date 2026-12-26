@@ -234,17 +234,23 @@ where
                 .map(|info| normalize_remote_ip(Some(&info.0.ip().to_string())))
                 .filter(|value| !value.is_empty());
 
-            let response = match layer.client.siteverify(&token, remote_ip.as_deref()) {
-                Ok(response) => response,
-                Err(error) => return Ok(layer.fail(error)),
+            let client = layer.client.clone();
+            let verify_token = token.clone();
+            let verified = tokio::task::spawn_blocking(move || {
+                let response = client.siteverify(&verify_token, remote_ip.as_deref())?;
+                check_response(&response, client.action(), client.hostname())?;
+                Ok::<_, Error>(response)
+            })
+            .await;
+            let response = match verified {
+                Ok(Ok(response)) => response,
+                Ok(Err(error)) => return Ok(layer.fail(error)),
+                Err(error) => {
+                    return Ok(layer.fail(Error::server_unreachable(format!(
+                        "verification task failed: {error}"
+                    ))))
+                }
             };
-            if let Err(error) = check_response(
-                &response,
-                layer.client.action(),
-                layer.client.hostname(),
-            ) {
-                return Ok(layer.fail(error));
-            }
 
             parts.extensions.insert(response);
             let request = match buffered {

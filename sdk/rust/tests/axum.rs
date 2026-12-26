@@ -269,3 +269,32 @@ async fn axum_custom_token_field_and_error_handler() {
     assert_eq!(response.status(), StatusCode::IM_A_TEAPOT);
     assert_eq!(body_text(response).await, "custom:token_expired_or_used");
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn axum_offloads_blocking_siteverify() {
+    let server = StubServer::start(|_| StubResponse::raw(500, b"unset".to_vec()));
+    standard_mock_verity(&server, "signup", "vsk_secret", None);
+    server.set_delay(std::time::Duration::from_millis(300));
+    let app = test_router(client_for(&server, Some("signup"), None));
+    let make_request = || {
+        Request::builder()
+            .method("POST")
+            .uri("/protected")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("X-Verity-Token", "vfy_good")
+            .body(Body::empty())
+            .unwrap()
+    };
+    let started = std::time::Instant::now();
+    let (first, second) = tokio::join!(
+        app.clone().oneshot(make_request()),
+        app.clone().oneshot(make_request())
+    );
+    let elapsed = started.elapsed();
+    assert_eq!(first.unwrap().status(), StatusCode::OK);
+    assert_eq!(second.unwrap().status(), StatusCode::OK);
+    assert!(
+        elapsed < std::time::Duration::from_millis(550),
+        "elapsed {elapsed:?}"
+    );
+}

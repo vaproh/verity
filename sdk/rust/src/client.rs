@@ -87,13 +87,28 @@ fn validate_server_url(server_url: &str) -> Result<String, Error> {
 }
 
 /// Builder for [`Client`].
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct ClientBuilder {
     secret_key: Option<String>,
     server_url: Option<String>,
     timeout: Option<Duration>,
     action: Option<String>,
     hostname: Option<String>,
+}
+
+impl std::fmt::Debug for ClientBuilder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClientBuilder")
+            .field(
+                "secret_key",
+                &self.secret_key.as_ref().map(|_| "<redacted>"),
+            )
+            .field("server_url", &self.server_url)
+            .field("timeout", &self.timeout)
+            .field("action", &self.action)
+            .field("hostname", &self.hostname)
+            .finish()
+    }
 }
 
 impl ClientBuilder {
@@ -140,8 +155,7 @@ impl ClientBuilder {
         let hostname = self.hostname.filter(|value| !value.is_empty());
         let agent = ureq::AgentBuilder::new()
             .timeout_connect(timeout)
-            .timeout_read(timeout)
-            .timeout_write(timeout)
+            .timeout(timeout)
             .build();
         Ok(Client {
             secret_key,
@@ -313,6 +327,10 @@ pub fn check_response(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
+    use std::net::TcpListener;
+    use std::thread;
+    use std::time::Instant;
 
     #[test]
     fn validates_config() {
@@ -350,6 +368,70 @@ mod tests {
             .build()
             .unwrap();
         assert_eq!(defaulted.timeout(), DEFAULT_TIMEOUT);
+    }
+
+    #[test]
+    fn builder_and_client_debug_redact_secret_key() {
+        let builder = Client::builder()
+            .secret_key("vsk_super_secret_value")
+            .server_url("https://captcha.example.com")
+            .timeout(Duration::from_secs(2))
+            .action("signup")
+            .hostname("app.example.com");
+        let text = format!("{builder:?}");
+        assert!(!text.contains("vsk_"), "{text}");
+        assert!(!text.contains("super_secret"), "{text}");
+        assert!(text.contains("redacted"), "{text}");
+        assert!(text.contains("https://captcha.example.com"), "{text}");
+        assert!(text.contains("signup"), "{text}");
+        assert!(text.contains("app.example.com"), "{text}");
+        assert!(text.contains("timeout"), "{text}");
+        let client = builder.build().unwrap();
+        let client_text = format!("{client:?}");
+        assert!(!client_text.contains("vsk_"), "{client_text}");
+        assert!(!client_text.contains("super_secret"), "{client_text}");
+    }
+
+    #[test]
+    fn siteverify_total_deadline_rejects_trickling_body() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let body = br#"{"success":true,"action":"signup"}"#;
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0u8; 4096];
+            let _ = stream.read(&mut request);
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(head.as_bytes());
+            let started = Instant::now();
+            for byte in body {
+                if started.elapsed() > Duration::from_secs(1) {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(80));
+                if stream.write_all(&[*byte]).is_err() {
+                    break;
+                }
+            }
+        });
+        let client = Client::builder()
+            .secret_key("vsk_secret")
+            .server_url(format!("http://{addr}"))
+            .timeout(Duration::from_millis(200))
+            .build()
+            .unwrap();
+        let started = Instant::now();
+        let error = client.siteverify("vfy_token", None).unwrap_err();
+        let elapsed = started.elapsed();
+        assert!(
+            matches!(error, Error::ServerUnreachable { status_code: 0, .. }),
+            "{error:?}"
+        );
+        assert!(elapsed < Duration::from_millis(600), "elapsed {elapsed:?}");
+        let _ = server.join();
     }
 
     #[test]

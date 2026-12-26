@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import json
 from http import HTTPStatus
@@ -254,7 +255,8 @@ class VerityMiddleware:
 
         remote = self._remote_ip(scope)
         assert self.client is not None
-        response, error = verify_token(
+        response, error = await asyncio.to_thread(
+            verify_token,
             self.client,
             token,
             remote,

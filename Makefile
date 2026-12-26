@@ -103,9 +103,6 @@ assets: ## Regenerate the built-in illustration packs (needs rsvg-convert)
 audio: ## Regenerate eSpeak NG digit samples (needs espeak-ng, ffmpeg)
 	bash scripts/gen-audio.sh
 
-packs: ## Validate add-on asset packs under packs/ (needs packs/)
-	go run ./scripts/checkpacks
-
 docs: ## Build the documentation site into site/ (needs mkdocs installed)
 	$(MKDOCS) build --strict -d site
 
@@ -113,4 +110,4 @@ docs-serve: ## Serve the documentation site locally (needs mkdocs installed)
 	$(MKDOCS) serve
 
 clean: ## Remove build output and local data
-	rm -rf bin data
+	rm -rf bin data packs/dist site

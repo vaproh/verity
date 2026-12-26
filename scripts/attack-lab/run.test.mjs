@@ -7,9 +7,13 @@ import { Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
+import { mkdtemp, mkdir, chmod, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+
 import {
   allocateAttempts,
   classifyResponse,
+  findChromiumExecutable,
   findPlaywrightCore,
   main,
   parseArgs,
@@ -205,6 +209,49 @@ test("network errors are counted as errors, not successes", async () => {
 test("playwright-core lookup respects an explicit path", async () => {
   const repoRoot = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
   assert.equal(await findPlaywrightCore(repoRoot), repoRoot);
+});
+
+test("findChromiumExecutable picks the newest cached chromium build", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "attack-lab-pw-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  assert.equal(await findChromiumExecutable(root), null);
+
+  const older = path.join(root, "chromium-1200", "chrome-linux64");
+  const newer = path.join(root, "chromium-1260", "chrome-linux64");
+  await mkdir(older, { recursive: true });
+  await mkdir(newer, { recursive: true });
+  await chmod(path.join(older), 0o755);
+  await writeFile(path.join(older, "chrome"), "#!/bin/sh\n");
+  await chmod(path.join(older, "chrome"), 0o755);
+  await writeFile(path.join(newer, "chrome"), "#!/bin/sh\n");
+  await chmod(path.join(newer, "chrome"), 0o755);
+
+  assert.equal(await findChromiumExecutable(root), path.join(newer, "chrome"));
+});
+
+test("user-agent flag is validated and sent by the direct probe", async (t) => {
+  let seenUA = "";
+  const server = http.createServer((req, res) => {
+    seenUA = req.headers["user-agent"];
+    res.writeHead(428, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: { code: "ticket_required", message: "ticket" } }));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const { port } = server.address();
+
+  const cfg = cfgFrom([
+    "--url", `http://127.0.0.1:${port}`,
+    "--sitekey", "pub_test",
+    "--max-attempts", "1",
+    "--delay-ms", "0",
+    "--user-agent", "Mozilla/5.0 (compatible; GPTBot/1.0)",
+  ]);
+  assert.equal(cfg.userAgent, "Mozilla/5.0 (compatible; GPTBot/1.0)");
+  await runLab(cfg);
+  assert.match(seenUA, /GPTBot\/1\.0/);
+  assert.throws(() => cfgFrom(["--dry-run", "--user-agent", "bad\nua"]), /printable ASCII/);
 });
 
 function sink() {

@@ -10,7 +10,8 @@
 // concurrency and the script refuses budgets above 50.
 
 import { execFile } from "node:child_process";
-import { access, constants, writeFile } from "node:fs/promises";
+import { access, constants, readdir, writeFile } from "node:fs/promises";
+import os from "node:os";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,6 +43,8 @@ Options:
   --page <url>             Page loaded by browser/markdown backends (default: --url)
   --action <action>        Action sent with challenge requests (default: default)
   --playwright-module <p>  Path to a playwright-core package directory
+  --playwright-executable <p> Chromium/Chrome binary for the playwright backend
+  --user-agent <ua>        User-Agent for the direct backend (default: verity-attack-lab/${VERSION})
   --out <file>             Also write the JSON report to this file
   --json                   Print JSON instead of the markdown table
   --dry-run                Show the plan and backend availability; make no network requests
@@ -79,6 +82,8 @@ export function parseArgs(argv) {
     action: "default",
     out: "",
     playwrightModule: "",
+    playwrightExecutable: "",
+    userAgent: "",
     json: false,
     dryRun: false,
     help: false,
@@ -91,6 +96,8 @@ export function parseArgs(argv) {
     "--action": "action",
     "--out": "out",
     "--playwright-module": "playwrightModule",
+    "--playwright-executable": "playwrightExecutable",
+    "--user-agent": "userAgent",
   };
   const intFlags = {
     "--max-attempts": ["maxAttempts", 1, MAX_ATTEMPTS_CAP],
@@ -167,6 +174,10 @@ export function validateConfig(cfg) {
   cfg.url = cfg.url ? checkHTTPURL("--url", cfg.url.trim()) : "";
   cfg.sitekey = String(cfg.sitekey || "").trim();
   cfg.page = cfg.page ? checkHTTPURL("--page", cfg.page.trim()) : "";
+  cfg.userAgent = String(cfg.userAgent || "").trim();
+  if (cfg.userAgent && !/^[\x20-\x7e]{1,512}$/.test(cfg.userAgent)) {
+    throw new Error("--user-agent must be 1..512 printable ASCII characters");
+  }
   if (!cfg.dryRun) {
     if (!cfg.url) throw new Error("--url is required");
     if (!cfg.sitekey) throw new Error("--sitekey is required");
@@ -309,6 +320,47 @@ export async function findPlaywrightCore(explicit = "", scriptDir = SCRIPT_DIR) 
   return null;
 }
 
+// Looks for a Chromium build already present in a Playwright browser cache
+// (PLAYWRIGHT_BROWSERS_PATH or ~/.cache/ms-playwright), newest revision first.
+export async function findChromiumExecutable(cacheDir = "") {
+  const roots = [];
+  if (cacheDir) roots.push(cacheDir);
+  else {
+    if (process.env.PLAYWRIGHT_BROWSERS_PATH) roots.push(process.env.PLAYWRIGHT_BROWSERS_PATH);
+    roots.push(path.join(os.homedir(), ".cache", "ms-playwright"));
+  }
+  const rels = [
+    ["chrome-linux64", "chrome"],
+    ["chrome-linux", "chrome"],
+    ["chrome-headless-shell-linux64", "chrome-headless-shell"],
+    ["chrome-headless-shell-linux", "chrome-headless-shell"],
+  ];
+  for (const root of roots) {
+    let entries;
+    try {
+      entries = await readdir(root);
+    } catch {
+      continue;
+    }
+    const rev = (name) => Number((name.match(/-(\d+)$/) || [])[1] || 0);
+    entries.sort((a, b) => rev(b) - rev(a));
+    for (const name of entries) {
+      if (!/^(chromium|chromium_headless_shell)-\d+$/.test(name)) continue;
+      for (const rel of rels) {
+        const full = path.join(root, name, ...rel);
+        if (await isExecutable(full)) return full;
+      }
+    }
+  }
+  return null;
+}
+
+async function resolvePlaywrightExecutable(cfg) {
+  const explicit = cfg.playwrightExecutable || process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || "";
+  if (explicit) return explicit;
+  return (await findChromiumExecutable()) || "";
+}
+
 async function probeDirect(cfg) {
   const started = performance.now();
   try {
@@ -317,7 +369,7 @@ async function probeDirect(cfg) {
       headers: {
         "content-type": "application/json",
         accept: "application/json",
-        "user-agent": `verity-attack-lab/${VERSION}`,
+        "user-agent": cfg.userAgent || `verity-attack-lab/${VERSION}`,
       },
       body: JSON.stringify(challengeBody(cfg)),
       signal: AbortSignal.timeout(cfg.timeoutMs),
@@ -372,7 +424,10 @@ async function createPlaywrightProbe(cfg, modulePath) {
   const mod = require(modulePath);
   const chromium = (mod && mod.chromium) || (mod && mod.default && mod.default.chromium);
   if (!chromium) throw new Error("playwright-core module does not export chromium");
-  const browser = await chromium.launch({ headless: true });
+  const launchOpts = { headless: true };
+  const executablePath = await resolvePlaywrightExecutable(cfg);
+  if (executablePath) launchOpts.executablePath = executablePath;
+  const browser = await chromium.launch(launchOpts);
   return {
     async probe() {
       const started = performance.now();
@@ -529,11 +584,15 @@ export async function runLab(cfg) {
       });
     } else {
       const mod = await findPlaywrightCore(cfg.playwrightModule);
+      const executable = mod ? await resolvePlaywrightExecutable(cfg) : "";
       availability.push({
         name,
         available: Boolean(mod),
         resolved: mod || "",
-        detail: mod ? mod : "playwright-core not found (run npm ci at the repo root or pass --playwright-module)",
+        executable,
+        detail: mod
+          ? `${mod}${executable ? ` (chromium: ${executable})` : " (using bundled chromium)"}`
+          : "playwright-core not found (run npm ci at the repo root or pass --playwright-module)",
       });
     }
   }

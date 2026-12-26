@@ -104,8 +104,28 @@ test("checkbox mode: arithmetic, text, audio and pow open in popups too", async 
   await expect(dialog).toHaveCount(0);
   await expect(w.locator("[data-act=start]")).toHaveAttribute("aria-checked", "false");
 
-  // Proof of work (real worker; mock difficulty is low)
+  // Proof of work (real worker, delayed so the transient checking popup is observable)
   await openHarness(page);
+  await page.evaluate(() => {
+    const w = window as any;
+    const Orig = w.Worker;
+    w.Worker = class {
+      onmessage: any = null;
+      onerror: any = null;
+      inner: any;
+      constructor(...args: any[]) {
+        this.inner = new Orig(...args);
+        this.inner.onmessage = (e: any) => this.onmessage && this.onmessage(e);
+        this.inner.onerror = (e: any) => this.onerror && this.onerror(e);
+      }
+      postMessage(msg: any) {
+        setTimeout(() => this.inner.postMessage(msg), 800);
+      }
+      terminate() {
+        this.inner.terminate();
+      }
+    };
+  });
   await mount(page, "pub_pow", { verificationMode: "checkbox", theme: "light" });
   w = widget(page);
   await w.locator("[data-act=start]").click();

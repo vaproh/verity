@@ -491,10 +491,13 @@ internal/assets         image validation, uploads, ZIP import, pack seeding
 internal/token          CSPRNG tokens, hashing, PBKDF2 passwords
 internal/api            public + admin HTTP API, middleware, embedded dashboard
 sdk/go/verity           Go SDK: client + net/http middleware
+sdk/python              Python SDK: client + WSGI / Flask / Django / FastAPI middleware
+sdk/rust                Rust SDK: blocking client + axum / actix-web middleware
 integrations/           React, Vue 3 and Svelte wrappers
 web/widget              TypeScript widget (Shadow DOM) + tests
 web/dashboard           TypeScript admin console (no framework) + tests
 web/assets/packs        generated illustration packs + manifest
+packs/                  add-on packs (CC0 photos, Kenney CC0 sprites) + pack.json manifests
 web/e2e                 full-stack Playwright suite against the real binary
 examples/               Go server, plain HTML, React, Vue and Svelte apps
 scripts/                asset/audio generators, release binaries, load tester

@@ -42,6 +42,8 @@ Open `http://localhost:8080/admin/`, sign in, create a site and copy the embed s
 | `internal/ratelimit` | in-memory fixed-window limiter |
 | `internal/api` | router, public/admin handlers, middleware |
 | `sdk/go/verity` | standalone Go SDK: client + HTTP middleware |
+| `sdk/python` | Python SDK (`verity-captcha`): client + WSGI / Flask / Django / ASGI middleware, pytest suite |
+| `sdk/rust` | Rust SDK (`verity-captcha`): blocking client + optional axum / actix-web middleware |
 | `web/widget` | TypeScript widget (Shadow DOM), built with esbuild |
 | `web/dashboard` | TypeScript admin dashboard (no framework) |
 | `web/assets/packs` | generated built-in illustration packs (PNG) + manifest |

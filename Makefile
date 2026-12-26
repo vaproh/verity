@@ -71,8 +71,10 @@ check: lint test ## Lint + unit tests (what CI runs before e2e)
 bench: ## Run Go micro-benchmarks
 	go test -run '^$$' -bench . -benchmem ./internal/engine/ ./internal/api/ ./internal/risk/...
 
-load: build ## Run the HTTP load test (defaults: 50 conns, 15s against localhost:8080)
-	go run ./scripts/loadtest -url http://127.0.0.1:8080 -secret "$${VERITY_SECRET_KEY:-}" -duration 15s -concurrency 50
+load: build ## Run the HTTP load test (50 workers, 15s; set VERITY_ADMIN_PASSWORD or VERITY_SITEKEY+VERITY_SECRET_KEY)
+	@go run ./scripts/loadtest -url "$${VERITY_URL:-http://127.0.0.1:8080}" \
+	  $${VERITY_SITEKEY:+-sitekey "$$VERITY_SITEKEY"} $${VERITY_SECRET_KEY:+-secret "$$VERITY_SECRET_KEY"} \
+	  -admin-password "$${VERITY_ADMIN_PASSWORD:-dev-password}" -duration 15s -concurrency "$${VERITY_CONCURRENCY:-50}"
 
 docker: ## Build the container image locally
 	docker build --build-arg VERSION=$(VERSION) -t verity:$(VERSION) -t verity:local .

@@ -12,6 +12,175 @@ export interface Fingerprint {
   canvas: string;
   webgl: string;
   colorDepth: number;
+  trusted: number;
+  ptr: number;
+  key: number;
+  focus: number;
+  vis: number;
+  elapsed: number;
+}
+
+export interface BehaviorSummary {
+  trusted: number;
+  ptr: number;
+  key: number;
+  focus: number;
+  vis: number;
+  elapsed: number;
+}
+
+export interface BehaviorTracker {
+  snapshot(): BehaviorSummary;
+  destroy(): void;
+}
+
+const BEHAVIOR_ELAPSED_CAP_MS = 600000;
+
+function bucket4(n: number): number {
+  return n < 2 ? 0 : n < 10 ? 1 : n < 40 ? 2 : 3;
+}
+
+function nowMs(): number {
+  try {
+    if (typeof performance !== "undefined" && performance.now) return performance.now();
+  } catch {
+    /* ignore */
+  }
+  return Date.now();
+}
+
+/** Collects aggregate-only interaction statistics; raw coordinates and keys are never stored. */
+export function createBehaviorTracker(): BehaviorTracker {
+  const started = nowMs();
+  let pointerDown = 0;
+  let pointerTrusted = 0;
+  let keyDown = 0;
+  let keyTrusted = 0;
+  let keyTicks = 0;
+  let ptrTicks = 0;
+  let focusEvents = 0;
+  let destroyed = false;
+  let visibility = "visible";
+  let visibleSince = started;
+  let visibleAccum = 0;
+
+  const readVisibility = (): string => {
+    try {
+      if (typeof document !== "undefined" && document.visibilityState) return document.visibilityState;
+    } catch {
+      /* ignore */
+    }
+    return "visible";
+  };
+
+  const onPointerDown = (ev: Event) => {
+    pointerDown++;
+    if (ev.isTrusted === true) {
+      pointerTrusted++;
+      ptrTicks++;
+    }
+  };
+  const onPointerMove = (ev: Event) => {
+    if (ev.isTrusted === true) ptrTicks++;
+  };
+  const onKeyDown = (ev: Event) => {
+    keyDown++;
+    if (ev.isTrusted === true) {
+      keyTrusted++;
+      keyTicks++;
+    }
+  };
+  const onVisibility = () => {
+    focusEvents++;
+    const next = readVisibility();
+    if (next !== visibility) {
+      const t = nowMs();
+      if (visibility !== "hidden") visibleAccum += Math.max(0, t - visibleSince);
+      if (next !== "hidden") visibleSince = t;
+      visibility = next;
+    }
+  };
+  const onFocusBlur = () => {
+    focusEvents++;
+  };
+
+  visibility = readVisibility();
+  visibleSince = started;
+
+  const listeners: Array<[EventTarget | null, string, (ev: Event) => void]> = [];
+  const listen = (target: EventTarget | null, type: string, fn: (ev: Event) => void) => {
+    if (!target || typeof target.addEventListener !== "function") return;
+    try {
+      target.addEventListener(type, fn, { passive: true });
+      listeners.push([target, type, fn]);
+    } catch {
+      try {
+        target.addEventListener(type, fn);
+        listeners.push([target, type, fn]);
+      } catch {
+        /* ignore */
+      }
+    }
+  };
+  try {
+    if (typeof window !== "undefined") {
+      listen(window, "pointerdown", onPointerDown);
+      listen(window, "pointermove", onPointerMove);
+      listen(window, "keydown", onKeyDown);
+      listen(window, "blur", onFocusBlur);
+      listen(window, "focus", onFocusBlur);
+    }
+    if (typeof document !== "undefined") {
+      listen(document, "visibilitychange", onVisibility);
+    }
+  } catch {
+    /* ignore */
+  }
+
+  return {
+    snapshot(): BehaviorSummary {
+      let vis = 2;
+      let elapsed = Math.max(0, Math.floor(nowMs() - started));
+      if (elapsed > BEHAVIOR_ELAPSED_CAP_MS) elapsed = BEHAVIOR_ELAPSED_CAP_MS;
+      try {
+        const cur = readVisibility();
+        if (cur !== visibility) {
+          const t = nowMs();
+          if (visibility !== "hidden") visibleAccum += Math.max(0, t - visibleSince);
+          if (cur !== "hidden") visibleSince = t;
+          visibility = cur;
+        }
+        const good = visibility !== "hidden" ? Math.max(0, nowMs() - visibleSince) : 0;
+        const totalVisible = visibleAccum + good;
+        const frac = elapsed > 0 ? totalVisible / elapsed : 1;
+        vis = frac >= 2 / 3 ? 2 : frac >= 1 / 3 ? 1 : 0;
+      } catch {
+        vis = 2;
+      }
+      const seen = pointerDown + keyDown;
+      const trusted = seen > 0 ? Math.min(100, Math.max(0, Math.round((pointerTrusted + keyTrusted) * 100 / seen))) : 0;
+      return {
+        trusted,
+        ptr: bucket4(ptrTicks),
+        key: bucket4(keyTicks),
+        focus: bucket4(focusEvents),
+        vis,
+        elapsed,
+      };
+    },
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      for (const [target, type, fn] of listeners) {
+        try {
+          target!.removeEventListener(type, fn);
+        } catch {
+          /* ignore */
+        }
+      }
+      listeners.length = 0;
+    },
+  };
 }
 
 function boundedStr(v: unknown, max: number): string {
@@ -36,7 +205,7 @@ export function fnv1a32Hex(input: string): string {
 }
 
 /** Best-effort, privacy-friendly browser fingerprint. Never throws; never sends raw canvas data. */
-export function collectFingerprint(): Fingerprint {
+export function collectFingerprint(behavior?: BehaviorSummary): Fingerprint {
   const out: Fingerprint = {
     v: 1,
     platform: "",
@@ -51,6 +220,12 @@ export function collectFingerprint(): Fingerprint {
     canvas: "",
     webgl: "",
     colorDepth: 0,
+    trusted: behavior ? behavior.trusted : 0,
+    ptr: behavior ? behavior.ptr : 0,
+    key: behavior ? behavior.key : 0,
+    focus: behavior ? behavior.focus : 0,
+    vis: behavior ? behavior.vis : 0,
+    elapsed: behavior ? behavior.elapsed : 0,
   };
   try {
     out.platform = boundedStr((navigator as any).platform || "", 128);

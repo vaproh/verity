@@ -351,3 +351,84 @@ func TestTrafficModesAndIntegrityEscalation(t *testing.T) {
 		t.Fatalf("release traffic: auto=%v err=%v", auto, err)
 	}
 }
+
+func TestBehaviorRiskSignalAdditiveAndConservative(t *testing.T) {
+	env := hardenedEnv(t)
+	cfg := domain.DefaultSiteConfig()
+	cfg.Traffic.TicketDifficulty = 8
+	cfg.AgentPolicy.Enabled = false
+	cfg.ActionPolicy.Default.MinAssurance = "any"
+	f := env.newSite(cfg)
+
+	// Obtain a valid client id and baseline report with no behavior fields.
+	req := env.chromeRequest(f)
+	_, err := env.eng.CreateChallenge(env.ctx, req)
+	tr, ok := AsTicketRequired(err)
+	if !ok {
+		t.Fatalf("want ticket_required, got %v", err)
+	}
+	req.ClientID, req.Ticket, req.TicketNonce = tr.ClientID, tr.Ticket.Ticket, solveTicket(t, tr.Ticket)
+	baseline, err := env.eng.CreateChallenge(env.ctx, req)
+	if err != nil {
+		t.Fatalf("baseline create: %v", err)
+	}
+	for _, s := range baseline.Report.Signals {
+		if s.Name == "browser.behavior" {
+			t.Fatalf("missing behavior must not add browser.behavior: %+v", s)
+		}
+	}
+	if pts, _ := behaviorRisk(nil); pts != 0 {
+		t.Fatalf("behaviorRisk(nil) = %d, want 0", pts)
+	}
+	if pts, _ := behaviorRisk(map[string]any{"ptr": 5, "key": 2}); pts != 0 {
+		t.Fatalf("behaviorRisk without trusted = %d, want 0", pts)
+	}
+
+	// Untrusted events with a valid client still trigger a ticket, then score higher.
+	bad := env.chromeRequest(f)
+	bad.ClientID = req.ClientID
+	bad.Fingerprint = map[string]any{
+		"v": 1, "platform": "Win32", "webdriver": false,
+		"trusted": 0, "ptr": 3, "key": 2, "focus": 1, "vis": 2, "elapsed": 1200,
+	}
+	_, err = env.eng.CreateChallenge(env.ctx, bad)
+	tr2, ok := AsTicketRequired(err)
+	if !ok {
+		t.Fatalf("untrusted behavior want ticket_required, got %v", err)
+	}
+	bad.ClientID, bad.Ticket, bad.TicketNonce = tr2.ClientID, tr2.Ticket.Ticket, solveTicket(t, tr2.Ticket)
+	resp, err := env.eng.CreateChallenge(env.ctx, bad)
+	if err != nil {
+		t.Fatalf("behavior create: %v", err)
+	}
+	var sig *domain.Signal
+	for i := range resp.Report.Signals {
+		if resp.Report.Signals[i].Name == "browser.behavior" {
+			sig = &resp.Report.Signals[i]
+		}
+	}
+	if sig == nil || sig.Points != 25 || sig.Disposition != domain.DispositionSuspicious || !sig.Available {
+		t.Fatalf("browser.behavior signal = %+v", sig)
+	}
+	if resp.Report.Score <= baseline.Report.Score {
+		t.Fatalf("score = %d, want > baseline %d", resp.Report.Score, baseline.Report.Score)
+	}
+	if bandRank(resp.Report.Band) < bandRank(baseline.Report.Band) {
+		t.Fatalf("band = %s, want >= baseline %s", resp.Report.Band, baseline.Report.Band)
+	}
+
+	// Partial trust gives a smaller additive signal.
+	if pts, _ := behaviorRisk(map[string]any{"trusted": 20, "ptr": 1}); pts != 8 {
+		t.Fatalf("partial trust points = %d, want 8", pts)
+	}
+	if pts, _ := behaviorRisk(map[string]any{"trusted": 100, "ptr": 3, "key": 3}); pts != 0 {
+		t.Fatalf("trusted points = %d, want 0", pts)
+	}
+
+	// Raising risk must never lower an already elevated band.
+	rep := domain.RiskReport{Score: 10, Band: domain.BandStrong, Action: domain.ActionStrongChallenge}
+	raiseRiskBand(&rep, &cfg, 5)
+	if rep.Score != 15 || rep.Band != domain.BandStrong || rep.Action != domain.ActionStrongChallenge {
+		t.Fatalf("raiseRiskBand lowered band: %+v", rep)
+	}
+}

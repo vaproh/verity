@@ -13,7 +13,7 @@ import {
   translate,
 } from "./i18n";
 import { POW_WORKER_SRC, hasLeadingZeroBits, sha256Words } from "./pow";
-import { collectFingerprint } from "./fingerprint";
+import { BehaviorTracker, collectFingerprint, createBehaviorTracker } from "./fingerprint";
 
 export interface VerityOptions {
   sitekey: string;
@@ -381,6 +381,7 @@ class Widget implements VerityInstance {
   private workerUrl: string | null = null;
   private powFallbackUsed = false;
   private destroyed = false;
+  private behavior: BehaviorTracker | null = null;
   private audioEl: HTMLAudioElement | null = null;
   private audioPlaying = false;
   private audioPlayed = false;
@@ -420,6 +421,11 @@ class Widget implements VerityInstance {
     }
 
     this.resolved = this.computeResolved();
+    try {
+      this.behavior = createBehaviorTracker();
+    } catch {
+      this.behavior = null;
+    }
     this.root.addEventListener("click", this.guard((ev) => this.onClick(ev)));
     this.root.addEventListener("keydown", this.guard((ev) => this.onKeyDown(ev)));
     this.root.addEventListener("input", this.guard((ev) => this.onInput(ev)));
@@ -478,6 +484,12 @@ class Widget implements VerityInstance {
     this.stopTick();
     this.clearTokenTimer();
     this.terminateWorker();
+    try {
+      this.behavior?.destroy();
+    } catch {
+      /* ignore */
+    }
+    this.behavior = null;
     if (this.mq && this.mqHandler) {
       try {
         if (this.mq.removeEventListener) this.mq.removeEventListener("change", this.mqHandler);
@@ -884,7 +896,7 @@ class Widget implements VerityInstance {
       const initialClientId = this.readStoredClientId();
       if (initialClientId) body.client_id = initialClientId;
       try {
-        body.fingerprint = collectFingerprint();
+        body.fingerprint = collectFingerprint(this.behavior ? this.behavior.snapshot() : undefined);
       } catch {
         body.fingerprint = { v: 1 };
       }

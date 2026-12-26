@@ -115,8 +115,8 @@ func TestOpenPragmasParentDirsAndIdempotentMigration(t *testing.T) {
 	if err := s2.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_migrations").Scan(&version); err != nil {
 		t.Fatalf("schema_migrations: %v", err)
 	}
-	if version != 3 {
-		t.Fatalf("schema_migrations rows = %d, want 3", version)
+	if version != 4 {
+		t.Fatalf("schema_migrations rows = %d, want 4", version)
 	}
 	// Data survives reopen.
 	createSiteFixture(t, s2, "site_1", "One")
@@ -313,7 +313,7 @@ func TestSitesAndKeysLifecycle(t *testing.T) {
 	keys, err := s.ListKeys(ctx, "site_a")
 	mustNoErr(t, err, "ListKeys")
 	if len(keys) != 3 {
-		t.Fatalf("ListKeys len=%d, want 3", len(keys))
+		t.Fatalf("ListKeys len=%d, want 4", len(keys))
 	}
 	active := 0
 	for _, k := range keys {

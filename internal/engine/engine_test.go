@@ -173,7 +173,8 @@ func chromeHeaders() http.Header {
 func (e *testEnv) chromeRequest(f siteFixture) CreateRequest {
 	return CreateRequest{
 		SiteKey: f.publicKey, Action: "signup", Hostname: "app.example.com",
-		Browser: domain.BrowserReport{Present: true, JS: true, WebCrypto: true, Worker: true, InitMS: 12},
+		Browser:     domain.BrowserReport{Present: true, JS: true, WebCrypto: true, Worker: true, InitMS: 12},
+		Fingerprint: map[string]any{"v": 1, "platform": "Win32", "screen": "1920x1080@1", "trusted": 100, "ptr": 3, "key": 1, "elapsed": 1000},
 		HTTP: HTTPMeta{
 			UserAgent: chromeUA, Header: chromeHeaders(), IP: "203.0.113.10",
 			Host: "captcha.test", Scheme: "https", Origin: "https://app.example.com",

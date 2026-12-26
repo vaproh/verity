@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -599,5 +600,33 @@ func TestHashTwinsAreNeverPairedWithinAChallenge(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestOpaqueAssetURLsPerTile(t *testing.T) {
+	src := newFakeAssets(40)
+	in := makeInput("pairs", 6, providers.StrengthStrong, 3, src, "https://host/api/v1/assets")
+	calls := 0
+	in.AssetURL = func(id string) string {
+		calls++
+		_ = id
+		return "https://host/api/v1/assets/alt_opaque" + strconv.Itoa(calls) + "/image"
+	}
+	_, pub, _ := create(t, in)
+	seen := map[string]bool{}
+	for _, tl := range pub.Tiles {
+		if !strings.Contains(tl.Image, "alt_opaque") {
+			t.Fatalf("tile URL not opaque: %q", tl.Image)
+		}
+		if strings.Contains(tl.Image, "ast_") {
+			t.Fatalf("tile URL leaked asset id: %q", tl.Image)
+		}
+		if seen[tl.Image] {
+			t.Fatalf("duplicate tile URL leaked matching pair: %q", tl.Image)
+		}
+		seen[tl.Image] = true
+	}
+	if calls != len(pub.Tiles) {
+		t.Fatalf("AssetURL calls = %d, wants %d", calls, len(pub.Tiles))
 	}
 }

@@ -341,9 +341,11 @@ headless/markdown browsers (Moli, Lightpanda), accessibility-tree agents
 (Playwright MCP, Browser Use), stealth browsers (Camoufox/Camoucat) and proxy
 farms. In `production` mode every site gets:
 
-- **Pre-challenge proof-of-work tickets** for new or suspicious clients and
-  during escalated traffic modes, plus signed client identities whose creation
-  is budgeted per IP and /24 /64 prefix.
+- **Browser evidence + first-visit tier**: production challenge creation needs
+  the widget's browser report/fingerprint (`browser_required` otherwise); new
+  signed client identities pay a single-use ticket PoW and then a strong
+  interactive challenge, while returning clients follow the site's action
+  policy. Direct API scripts can no longer mint tokens with a cheap PoW alone.
 - **Action policies**: minimum assurance (PoW by default), short token TTLs,
   optional remote-IP binding, and persistent per-action mint quotas
   (minute/hour/day) enforced in SQLite.
@@ -352,7 +354,9 @@ farms. In `production` mode every site gets:
   blocking it when combined with automation signals.
 - **Crawler and agent policy**: AI-training crawlers blocked; verified AI
   search engines and search crawlers get short-lived `limited` tokens with
-  quotas; unverified/spoofed crawlers get a PoW challenge.
+  quotas; unverified/spoofed crawlers get a ticket/PoW challenge. Image tiles
+  use opaque signed URLs (no raw asset IDs), and new client IDs stay in a
+  server-tracked `new` tier until they pass the first strong challenge.
 - **Automatic traffic modes** — `normal → guarded → under_attack` with a manual
   `block_new` override, surfaced in the dashboard.
 - **Integrity markers (canaries)** under randomized `/c/{token}` URLs; hits

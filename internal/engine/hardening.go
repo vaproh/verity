@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
@@ -94,6 +95,7 @@ type ticketPayload struct {
 	ClientID   string `json:"c"`
 	ExpiresAt  int64  `json:"e"`
 	Difficulty int    `json:"d"`
+	NewClient  bool   `json:"n,omitempty"`
 }
 
 func (e *Engine) signTicket(p ticketPayload) string {
@@ -129,6 +131,10 @@ func (e *Engine) parseTicket(raw string) (*ticketPayload, string, error) {
 
 // IssueTicket creates a signed, short-lived proof-of-work ticket.
 func (e *Engine) IssueTicket(siteID, clientID string, now time.Time, difficulty int) TicketInfo {
+	return e.issueTicket(siteID, clientID, now, difficulty, false)
+}
+
+func (e *Engine) issueTicket(siteID, clientID string, now time.Time, difficulty int, newClient bool) TicketInfo {
 	if difficulty < 8 {
 		difficulty = 8
 	}
@@ -141,6 +147,7 @@ func (e *Engine) IssueTicket(siteID, clientID string, now time.Time, difficulty 
 		ClientID:   clientID,
 		ExpiresAt:  now.Add(120 * time.Second).Unix(),
 		Difficulty: difficulty,
+		NewClient:  newClient,
 	}
 	return TicketInfo{Ticket: e.signTicket(p), Difficulty: p.Difficulty, ExpiresAt: p.ExpiresAt}
 }
@@ -162,26 +169,31 @@ func leadingZeroBits(b []byte) int {
 
 // VerifyTicketProof checks signature, site/client binding, expiry and PoW.
 func (e *Engine) VerifyTicketProof(raw, nonce, siteID, clientID string, now time.Time) (id string, expiresAt time.Time, difficulty int, err error) {
+	id, expiresAt, difficulty, _, err = e.verifyTicketDetailed(raw, nonce, siteID, clientID, now)
+	return
+}
+
+func (e *Engine) verifyTicketDetailed(raw, nonce, siteID, clientID string, now time.Time) (id string, expiresAt time.Time, difficulty int, newClient bool, err error) {
 	p, _, err := e.parseTicket(raw)
 	if err != nil {
-		return "", time.Time{}, 0, err
+		return "", time.Time{}, 0, false, err
 	}
 	if p.SiteID != siteID || p.ClientID != clientID {
-		return "", time.Time{}, 0, errors.New("ticket binding mismatch")
+		return "", time.Time{}, 0, false, errors.New("ticket binding mismatch")
 	}
 	exp := time.Unix(p.ExpiresAt, 0).UTC()
 	if !exp.After(now) {
-		return "", time.Time{}, 0, errors.New("ticket expired")
+		return "", time.Time{}, 0, false, errors.New("ticket expired")
 	}
 	n, perr := strconv.ParseUint(strings.TrimSpace(nonce), 10, 32)
 	if perr != nil {
-		return "", time.Time{}, 0, errors.New("invalid nonce")
+		return "", time.Time{}, 0, false, errors.New("invalid nonce")
 	}
 	sum := sha256.Sum256([]byte("verity-ticket-v1:" + raw + ":" + strconv.FormatUint(n, 10)))
 	if leadingZeroBits(sum[:]) < p.Difficulty {
-		return "", time.Time{}, 0, errors.New("insufficient proof of work")
+		return "", time.Time{}, 0, false, errors.New("insufficient proof of work")
 	}
-	return p.ID, exp, p.Difficulty, nil
+	return p.ID, exp, p.Difficulty, p.NewClient, nil
 }
 
 // --- budgets ---
@@ -949,4 +961,41 @@ func (e *Engine) issuePolicyToken(ctx context.Context, site *domain.Site, cfg *d
 		Status: "verified", SessionToken: newToken, Token: plainTok,
 		ExpiresAt: tok.ExpiresAt, Report: report,
 	}, nil
+}
+
+// SignAssetAlias returns an opaque, single-use-looking image URL token for an
+// asset id so public challenges never expose raw asset identifiers.
+func (e *Engine) SignAssetAlias(assetID string) string {
+	var nonce [9]byte
+	_, _ = rand.Read(nonce[:])
+	body := assetID + "|" + base64.RawURLEncoding.EncodeToString(nonce[:])
+	enc := base64.RawURLEncoding.EncodeToString([]byte(body))
+	sig := token.HMAC(e.seed.Key("asset-alias/v1"), enc)[:24]
+	return "alt_" + enc + "." + sig
+}
+
+// ResolveAssetAlias verifies an opaque asset alias and returns the asset id.
+func (e *Engine) ResolveAssetAlias(alias string) (string, bool) {
+	if len(alias) < 15 || !strings.HasPrefix(alias, "alt_") || len(alias) > 512 {
+		return "", false
+	}
+	rest := alias[4:]
+	i := strings.LastIndexByte(rest, '.')
+	if i <= 0 {
+		return "", false
+	}
+	enc, sig := rest[:i], rest[i+1:]
+	want := token.HMAC(e.seed.Key("asset-alias/v1"), enc)[:24]
+	if subtle.ConstantTimeCompare([]byte(sig), []byte(want)) != 1 {
+		return "", false
+	}
+	b, err := base64.RawURLEncoding.DecodeString(enc)
+	if err != nil {
+		return "", false
+	}
+	parts := strings.SplitN(string(b), "|", 2)
+	if len(parts) != 2 || parts[0] == "" {
+		return "", false
+	}
+	return parts[0], true
 }

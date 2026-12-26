@@ -170,3 +170,34 @@ func (s *Store) RecordIntegrityHit(ctx context.Context, id string, now time.Time
 	_ = now
 	return hits, nil
 }
+
+// ClientState returns "", "new" or "verified" for a client id hash.
+func (s *Store) ClientState(ctx context.Context, clientHash string) (string, error) {
+	if clientHash == "" {
+		return "", nil
+	}
+	var state string
+	err := s.db.QueryRowContext(ctx, "SELECT state FROM client_states WHERE client_hash = ?", clientHash).Scan(&state)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("sqlite: client state: %w", err)
+	}
+	return state, nil
+}
+
+// SetClientState upserts a client identity state.
+func (s *Store) SetClientState(ctx context.Context, clientHash, state string, now time.Time) error {
+	if clientHash == "" {
+		return errors.New("sqlite: client hash required")
+	}
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO client_states(client_hash, state, created_at, updated_at) VALUES(?, ?, ?, ?)
+		 ON CONFLICT(client_hash) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at`,
+		clientHash, state, ms(now), ms(now))
+	if err != nil {
+		return fmt.Errorf("sqlite: set client state: %w", err)
+	}
+	return nil
+}

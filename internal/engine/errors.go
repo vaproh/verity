@@ -48,6 +48,7 @@ const (
 	CodeAgentBlocked       = "agent_blocked"
 	CodeTrafficBlocked     = "traffic_blocked"
 	CodeAgentQuota         = "agent_quota_exceeded"
+	CodeBrowserRequired    = "browser_required"
 )
 
 // Siteverify error codes (reCAPTCHA-style).

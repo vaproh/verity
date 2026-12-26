@@ -564,3 +564,43 @@ rule `verified` is optional; ticket difficulty 8–24.
 
 Simulation is read-only and requires an admin session. Invalid IPs or missing
 fields return `422 validation_failed`.
+
+### Opaque image tile URLs and client state
+
+Image challenges never expose raw asset IDs: each tile URL uses a randomized,
+HMAC-signed `alt_…` alias under `/api/v1/assets/{alias}/image` (dual `ast_…`
+URLs remain accepted for compatibility). Identical pair tiles therefore get
+different opaque URLs, so scripts cannot match duplicates by URL.
+
+New client identities move through server-side states in SQLite
+(`client_states`): an unconsumed identity is unknown, consuming a ticket marks
+it `new`, and a successful challenge verification marks it `verified`. Only
+`verified` clients follow the site's normal action policy. The widget sends
+`client_id` on `/challenges/{id}/verify` so this transition happens; first
+visits in production get the strong image challenge (unlabeled odd-one-out for
+`mixed` sites) after the ticket.
+
+### Browser evidence and first-visit tier (production)
+
+In `production` mode, challenge creation for non-policy callers requires
+widget browser evidence: a `browser` report with JS enabled and a `fingerprint`
+object with at least three fields (including `v`). Direct API calls without
+evidence receive `403 browser_required`. The widget always supplies this.
+
+A brand-new client identity must:
+1. solve a signed, single-use pre-challenge ticket PoW (difficulty is raised
+   for automation classes and during escalated traffic modes), then
+2. clear a strong interactive challenge (the site's `strong_order`, default
+   image then text) on its first token.
+
+Returning clients with a valid signed `client_id` follow the site's
+`action_policy` (default minimum assurance `pow`). Known crawler/agent traffic
+handled by an `allow`/`limited`/`block` policy rule skips the browser gate;
+agent `challenge` rules still pay a ticket first, and scripted/automation
+classes (`http_library`, `browser_automation`, `scanner`) are escalated to the
+strong visual challenge rather than a cheap PoW.
+
+Verification requests may include `client_id` (the signed id stored by the
+widget). After a successful challenge verification the server marks that
+client identity as `verified`; subsequent requests from it follow the site's
+normal action policy instead of the first-visit strong tier.

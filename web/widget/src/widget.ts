@@ -1295,7 +1295,7 @@ class Widget implements VerityInstance {
       res = await fetch(this.api() + "/challenges/" + encodeURIComponent(ch.id) + "/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json", "X-Verity-Session": session },
-        body: JSON.stringify({ answer: this.lastAnswer, session }),
+        body: JSON.stringify({ answer: this.lastAnswer, session, client_id: this.readStoredClientId() || undefined }),
         credentials: "omit",
         signal: ac.signal,
       });

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/vaproh/verity/internal/config"
@@ -111,6 +112,7 @@ func TestProductionTicketFlowHTTP(t *testing.T) {
 	})
 	csrf := a.login()
 	site := a.createSite(csrf, "prod-site", map[string]any{
+		"challenge":    map[string]any{"force_challenge": "text"},
 		"traffic":      map[string]any{"ticket_difficulty": 8},
 		"agent_policy": map[string]any{"enabled": false},
 		"action_policy": map[string]any{"default": map[string]any{
@@ -119,9 +121,18 @@ func TestProductionTicketFlowHTTP(t *testing.T) {
 		}},
 	})
 
+	// A direct API call without browser evidence is rejected outright.
+	_, bare := a.pubJSON("POST", "/api/v1/challenges", map[string]any{
+		"sitekey": site.PublicKey, "action": "signup", "hostname": "app.example.com",
+	}, chromeHeaders(""))
+	if !strings.Contains(string(bare), "browser_required") {
+		t.Fatalf("bare challenge request = %s, want browser_required", bare)
+	}
+
 	payload := chromePayload(site.PublicKey)
 	payload["action"] = "signup"
 	payload["hostname"] = "app.example.com"
+	payload["fingerprint"] = map[string]any{"v": 1, "platform": "Win32", "screen": "1920x1080@1", "webdriver": false, "trusted": 100, "ptr": 3}
 	resp, data := a.pubJSON("POST", "/api/v1/challenges", payload, chromeHeaders(""))
 	expectStatus(t, resp, data, 403)
 	m := decode(t, data)

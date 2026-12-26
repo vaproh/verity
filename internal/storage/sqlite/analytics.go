@@ -450,6 +450,9 @@ func (s *Store) Cleanup(ctx context.Context, now time.Time, retentionDays int) e
 		{"stale open challenges", `DELETE FROM challenges
 			WHERE (state IN ('CREATED', 'ISSUED', 'FAILED') AND expires_at < ?)
 			   OR (state = 'VERIFYING' AND COALESCE(verify_started_at, created_at) < ?)`, []any{tokenCutoff, nowMs - 10*60*1000}},
+		{"expired tickets", "DELETE FROM tickets_used WHERE expires_at <= ?", []any{nowMs}},
+		{"old usage counters", "DELETE FROM usage_counters WHERE updated_at < ?", []any{nowMs - 7*day}},
+		{"old client states", "DELETE FROM client_states WHERE updated_at < ?", []any{nowMs - 30*day}},
 	}
 	for _, st := range stmts {
 		if _, err := tx.ExecContext(ctx, st.sql, st.args...); err != nil {

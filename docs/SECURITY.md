@@ -156,6 +156,20 @@ Active by default in production (`env: production`) on all sites:
   IP / prefix / action / site, and audit visibility. Verified checks are
   atomic and answers never leave the server.
 
+### Browser evidence and first-visit tier
+
+Production challenge creation for browser callers requires a browser report
+and privacy fingerprint; bare API callers get `403 browser_required`. New
+client identities solve a single-use ticket PoW and then a strong interactive
+challenge on first use, while verified returning clients keep the site's
+action policy. This closes the direct-protocol shortcut where a script fetched
+the widget script and solved only a cheap PoW challenge. Agent policy
+`allow`/`limited`/`block` rules remain authoritative for verified crawlers;
+agent `challenge` rules still require the ticket and scripted classes get the
+strong visual challenge. Interactivity still cannot stop a vision-capable
+browser agent or human solver — those are bounded by token economics, budgets
+and backend assurance.
+
 ### Open source and white-label
 
 The repository is public: assume an attacker reads every line. Security does
@@ -177,10 +191,14 @@ The `/v/<alias>/...` route prefix and widget `storage_tag` are derived from the 
 ### Honest limits
 
 - A real browser driven by a competent automation stack, or a human solving
-  one token, can pass a single challenge. High-value actions should still
-  require account authentication/passkeys and business rate limits; use
-  SDK `WithRequireAssurance` / `RequireAssurance` / `allow_limited=false` so
-  `limited` or low-assurance tokens cannot perform writes.
+  one token, can pass a single challenge. Isolated trials against production
+  hardening blocked HTTP-only scripts (`browser_required`) and showed a
+  multimodal agent driving real Chromium still passed one unlabeled
+  odd-one-out image challenge in ~70 s (see `docs/ATTACK_LAB.md`). High-value
+  actions should still require account authentication/passkeys and business
+  rate limits; use SDK `WithRequireAssurance` / `RequireAssurance` /
+  `allow_limited=false` so `limited` or low-assurance tokens cannot perform
+  writes.
 - Residential/mobile proxies defeat datacenter feeds; subnet/ASN/site budgets,
   tickets and canaries carry that tier.
 - Simple image/text CAPTCHAs are solvable by OCR/LLM solvers; treat them as

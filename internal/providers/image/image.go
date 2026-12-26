@@ -141,11 +141,20 @@ func (*Provider) Create(ctx context.Context, in providers.CreateInput) (*provide
 
 	cache := &assetCache{ctx: ctx, src: in.Assets, siteID: in.SiteID, packs: cfg.Packs, items: map[string][]providers.AssetInfo{}}
 	baseURL := strings.TrimRight(in.AssetBaseURL, "/")
-	imageURL := func(a providers.AssetInfo) string {
+	canonicalURL := func(a providers.AssetInfo) string {
 		if a.URL != "" {
 			return a.URL
 		}
 		return baseURL + "/" + a.ID + "/image"
+	}
+	imageURL := func(a providers.AssetInfo) string {
+		if in.AssetURL != nil && a.ID != "" {
+			return in.AssetURL(a.ID)
+		}
+		if a.URL != "" {
+			return a.URL
+		}
+		return canonicalURL(a)
 	}
 	// imageKey identifies the visible content. Byte-identical uploads can exist
 	// under different IDs or owners (e.g. an upload copying a built-in), so all
@@ -154,7 +163,7 @@ func (*Provider) Create(ctx context.Context, in providers.CreateInput) (*provide
 		if a.SHA256 != "" {
 			return "sha:" + a.SHA256
 		}
-		return "url:" + imageURL(a)
+		return "url:" + canonicalURL(a)
 	}
 
 	maxAttempts := cfg.MaxAttempts

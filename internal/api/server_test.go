@@ -1648,6 +1648,13 @@ func TestImageAssetPackSelection(t *testing.T) {
 				t.Fatalf("unexpected tile URL %q", img)
 			}
 			id := strings.TrimSuffix(img[idx+len(marker):], "/image")
+			if strings.HasPrefix(id, "alt_") {
+				resolved, ok := a.engine.ResolveAssetAlias(id)
+				if !ok {
+					t.Fatalf("opaque tile alias %q did not resolve", id)
+				}
+				id = resolved
+			}
 			asset, gerr := a.store.GetAsset(context.Background(), id)
 			if gerr != nil {
 				t.Fatalf("tile asset %q not found: %v", id, gerr)

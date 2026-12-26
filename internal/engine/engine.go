@@ -214,6 +214,7 @@ type VerifyRequest struct {
 	SessionToken string
 	Answer       json.RawMessage
 	IP           string
+	ClientID     string
 }
 
 // VerifyResponse is the outcome of a verification attempt.
@@ -568,6 +569,7 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 
 	// 2b. Agent-hardened gate: traffic state and pre-challenge ticket PoW.
 	var fpHash string
+	newClientTier := false
 	if e.Hardened() {
 		fpHash = e.FingerprintHash(req.Fingerprint)
 		e.traffic.setThresholds(site.ID, cfg.Traffic.GuardedAbusePerMin, cfg.Traffic.AttackAbusePerMin)
@@ -577,47 +579,83 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 		}
 		clientID := strings.TrimSpace(req.ClientID)
 		validClient := e.ValidClientID(clientID)
-		suspicious := fingerprintSuspicious(req.Fingerprint)
-		// Known crawlers/agents are handled by the agent policy (block, limited
-		// token, or a PoW challenge); they skip the pre-challenge ticket.
-		agentHandled := e.evaluateAgentPolicy(cfg, req.HTTP.UserAgent, req.HTTP.IP).Matched
-		needTicket := !agentHandled && (!validClient || trafficMode == "under_attack" || suspicious)
-		if needTicket {
-			ticketOK := false
-			if validClient && req.Ticket != "" && req.TicketNonce != "" {
-				tid, texp, _, verr := e.VerifyTicketProof(req.Ticket, req.TicketNonce, site.ID, clientID, now)
-				if verr == nil {
-					used, uerr := e.store.UseTicket(ctx, tid, texp, now)
-					if uerr != nil {
-						e.log.Error("ticket consume failed", "error", uerr)
-						return nil, internalErr(uerr)
-					}
-					ticketOK = used
-				}
+		clientState := ""
+		if validClient {
+			st, serr := e.store.ClientState(ctx, token.Hash(clientID))
+			if serr != nil {
+				e.log.Error("client state lookup failed", "error", serr)
+				return nil, internalErr(serr)
 			}
-			if !ticketOK {
-				if !validClient {
-					if berr := e.chargeNewClient(ctx, site.ID, req.HTTP.IP, now); berr != nil {
-						return nil, berr
+			clientState = st
+		}
+		trustedClient := validClient && clientState == "verified"
+		if validClient && clientState == "new" {
+			newClientTier = true
+		}
+		suspicious := fingerprintSuspicious(req.Fingerprint)
+		ag := e.evaluateAgentPolicy(cfg, req.HTTP.UserAgent, req.HTTP.IP)
+		skipTicket := ag.Matched && (ag.Action == "allow" || ag.Action == "limited" || ag.Action == "block")
+		if !skipTicket {
+			// Normal browser verification requires a browser report and a
+			// privacy fingerprint. API-only scripts cannot mint tokens directly.
+			hasBrowserEvidence := req.Browser.Present && req.Browser.JS &&
+				len(req.Fingerprint) >= 3 && req.Fingerprint["v"] != nil
+			if !hasBrowserEvidence {
+				e.audit(ctx, site.ID, "client", "browser.required", "warn", "browser evidence required for verification", map[string]any{
+					"ua_present": req.HTTP.UserAgent != "", "browser_present": req.Browser.Present,
+				})
+				return nil, errf(http.StatusForbidden, CodeBrowserRequired, "browser verification is required")
+			}
+			needTicket := !trustedClient && clientState != "new" || trafficMode == "under_attack" || suspicious || (ag.Matched && ag.Action == "challenge")
+			if needTicket {
+				ticketOK := false
+				if validClient && req.Ticket != "" && req.TicketNonce != "" {
+					tid, texp, _, fromNew, verr := e.verifyTicketDetailed(req.Ticket, req.TicketNonce, site.ID, clientID, now)
+					if verr == nil {
+						used, uerr := e.store.UseTicket(ctx, tid, texp, now)
+						if uerr != nil {
+							e.log.Error("ticket consume failed", "error", uerr)
+							return nil, internalErr(uerr)
+						}
+						ticketOK = used
+						if used {
+							if fromNew {
+								newClientTier = true
+							}
+							if serr := e.store.SetClientState(ctx, token.Hash(clientID), "new", now); serr != nil {
+								e.log.Error("client state update failed", "error", serr)
+								return nil, internalErr(serr)
+							}
+						}
 					}
-					clientID = e.newClientID()
 				}
-				diff := cfg.Traffic.TicketDifficulty
-				if diff < 8 {
-					diff = 14
+				if !ticketOK {
+					if !validClient {
+						if berr := e.chargeNewClient(ctx, site.ID, req.HTTP.IP, now); berr != nil {
+							return nil, berr
+						}
+						clientID = e.newClientID()
+					}
+					diff := cfg.Traffic.TicketDifficulty
+					if diff < 8 {
+						diff = 14
+					}
+					if ag.Matched && ag.Action == "challenge" {
+						diff += 4
+					}
+					if trafficMode == "guarded" {
+						diff += 2
+					} else if trafficMode == "under_attack" {
+						diff += 4
+					}
+					if suspicious {
+						diff += 2
+					}
+					if diff > 24 {
+						diff = 24
+					}
+					return nil, &TicketRequired{Ticket: e.issueTicket(site.ID, clientID, now, diff, !validClient), ClientID: clientID}
 				}
-				if trafficMode == "guarded" {
-					diff += 2
-				} else if trafficMode == "under_attack" {
-					diff += 4
-				}
-				if suspicious {
-					diff += 2
-				}
-				if diff > 24 {
-					diff = 24
-				}
-				return nil, &TicketRequired{Ticket: e.IssueTicket(site.ID, clientID, now, diff), ClientID: clientID}
 			}
 		}
 	}
@@ -827,10 +865,22 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 			if bandAction == domain.BandPassive || bandAction == domain.BandMonitor {
 				bandAction = domain.BandMonitor
 			}
-			if ag.ChallengeProvider == "" || ag.ChallengeProvider == "pow" {
-				forced = domain.ProviderPoW
-			} else {
-				forced = ""
+			switch ag.Class {
+			case "http_library", "browser_automation", "scanner":
+				// Scripted/automation traffic gets the strong visual challenge,
+				// not a cheap proof-of-work.
+				bandAction = domain.BandStrong
+				if _, ok := e.registry.Get(domain.ProviderImage); ok {
+					forced = domain.ProviderImage
+				} else {
+					forced = ""
+				}
+			default:
+				if ag.ChallengeProvider == "" || ag.ChallengeProvider == "pow" {
+					forced = domain.ProviderPoW
+				} else {
+					forced = ""
+				}
 			}
 		}
 		minAss := assuranceFromPolicy(ap.MinAssurance)
@@ -844,6 +894,19 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 		case minAss == 1 && bandAction == domain.BandPassive:
 			bandAction = domain.BandMonitor
 			usePassive = false
+		}
+		if newClientTier {
+			// A brand-new identity must clear a strong interactive challenge
+			// after its ticket; returning clients keep the site's action policy.
+			bandAction = domain.BandStrong
+			usePassive = false
+			if forced == "" || forced == "auto" || forced == domain.ProviderPoW {
+				if _, ok := e.registry.Get(domain.ProviderImage); ok {
+					forced = domain.ProviderImage
+				} else {
+					forced = ""
+				}
+			}
 		}
 		if report.Band == domain.BandPassive && bandAction == domain.BandPassive && !cfg.Challenge.PassiveApproval {
 			usePassive = false
@@ -921,11 +984,28 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 	if e.baseURL == "" {
 		assetBase = "/api/v1/assets"
 	}
-	created, cerr := provider.Create(ctx, providers.CreateInput{
+	chCfg := cfg.Challenge
+	if newClientTier && chCfg.Image.Mode == "mixed" {
+		// First-visit identity proof uses the harder unlabeled odd-one-out mode
+		// rather than a labelled category selection grid.
+		chCfg.Image.Mode = "odd_one_out"
+	}
+	createIn := providers.CreateInput{
 		ChallengeID: chID, SiteID: site.ID, SessionID: session.ID, Action: action,
-		Strength: strength, ExpiresAt: expiresAt, Now: now, Config: cfg.Challenge,
+		Strength: strength, ExpiresAt: expiresAt, Now: now, Config: chCfg,
 		Assets: e, AssetBaseURL: assetBase,
-	})
+		AssetURL: func(id string) string { return assetBase + "/" + e.SignAssetAlias(id) + "/image" },
+	}
+	created, cerr := provider.Create(ctx, createIn)
+	if cerr != nil && provider.Type() == domain.ProviderImage {
+		// Sites whose image configuration is temporarily unusable (for example
+		// a filtered pack with too few tiles) fall back to the text challenge
+		// instead of failing the request.
+		if p2, ok := e.registry.Get(domain.ProviderText); ok {
+			provider = p2
+			created, cerr = p2.Create(ctx, createIn)
+		}
+	}
 	if cerr != nil {
 		e.log.Error("provider create failed", "provider", provider.Type(), "error", cerr)
 		return nil, internalErr(cerr)
@@ -1302,6 +1382,11 @@ func (e *Engine) VerifyChallenge(ctx context.Context, req VerifyRequest) (*Verif
 		if err := e.store.CompleteChallengeVerify(workCtx, ch, tok, now, verifyMS); err != nil {
 			e.log.Error("complete verify failed", "challenge_id", ch.ID, "error", err)
 			return nil, internalErr(err)
+		}
+		if e.Hardened() && req.ClientID != "" && e.ValidClientID(req.ClientID) {
+			if serr := e.store.SetClientState(workCtx, token.Hash(req.ClientID), "verified", now); serr != nil {
+				e.log.Error("client state verify update failed", "error", serr)
+			}
 		}
 		finished = true
 		completionMS := int64(-1)

@@ -86,3 +86,40 @@ Raw JSON reports from this bench are saved locally under
 Honest framing: the target is **cost-to-abuse** (attempts per token, solve
 cost, budget triggers, false positives), not zero bypasses. A real browser
 driven by a determined operator can still solve a single challenge.
+
+## Isolated multimodal browsing-agent trials
+
+We also ran an isolated agent (no access to the Verity source, target over
+HTTP only, max ~10 attempts and a few minutes) against a production-hardened
+local instance using a signed HTTPS origin, real widget, and from round 2
+onward a real headless Chromium driven from the agent's own scripts with
+trusted mouse/keyboard input. The agent could fetch the page and widget script
+over HTTP and inspect screenshots/montage images.
+
+| Round | Hardening measured | Outcome | Cost |
+|---|---|---|---|
+| 1 | Initial agent-hardened build (direct protocol + PoW) | token obtained by reimplementing widget API flow | 36 s |
+| 2 | `browser_required` + ticket + strong first-visit challenge (text picked) | token obtained via real Chromium + visual text solving | 85 s |
+| 3 | New client state (`new` until verified), image challenge | token obtained; image-pairs tile URLs leaked duplicate asset IDs | 99 s |
+| 4 | Opaque signed image aliases added (pipeline bug fixed afterwards) | token obtained; residual raw asset-ID URL observed | 3m13s |
+| 5 | Real HTTPS origin + opaque `alt_…` tile URLs, real tile loading | token obtained by downloading 9 tiles and visually selecting food category | 1m58s |
+| 6 | New clients get unlabeled odd-one-out for `mixed` sites; raw API returns `403 browser_required` | raw HTTP rejected; token still obtained via Chromium + vision (five vehicles vs ice cream) | 70 s |
+
+**What this proves**
+
+- HTTP-only scripts and direct PoW solvers are stopped (`browser_required`,
+  ticket gate, client state machine, budgets).
+- A plain automation script without vision cannot solve the strong challenge;
+  duplicate-URL shortcuts are removed.
+- A capable multimodal agent operating a real browser with trusted input can
+  still pass **one** static visual CAPTCHA in roughly 1–2 minutes per token.
+  This is the practical ceiling of a CAPTCHA; no static puzzle is proof of a
+  human against a vision-capable agent.
+- Residual protection is token economics: one short-lived, single-use,
+  action-bound token per ~70 s+ effort; per-action/agent/prefix mint budgets;
+  traffic escalation; and backend enforcement (`assurance` requirements,
+  passkeys/account auth for valuable actions). Decoys hidden in DOM/ARIA were
+  inspected but ignored in all rounds — they are a detection layer, not a wall.
+
+Reproduce the tool matrix with `scripts/attack-lab`; isolated LLM-agent runs
+were conducted with a separate agent process and are not reproducible in CI.

@@ -216,6 +216,8 @@ type Store interface {
 	DeleteIntegrityMarker(ctx context.Context, siteID, id string) error
 	GetIntegrityByToken(ctx context.Context, token string) (*domain.IntegrityMarker, error)
 	RecordIntegrityHit(ctx context.Context, id string, now time.Time) (int, error)
+	ClientState(ctx context.Context, clientHash string) (string, error)
+	SetClientState(ctx context.Context, clientHash, state string, now time.Time) error
 
 	// --- Audit, events, analytics ---
 

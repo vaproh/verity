@@ -33,6 +33,9 @@ type CreateInput struct {
 	Config       domain.ChallengeConfig
 	Assets       AssetSource // non-nil for the image provider
 	AssetBaseURL string      // public prefix for tile image URLs, no trailing slash
+	// AssetURL optionally returns an opaque, per-response image URL for an
+	// asset id. When nil, AssetBaseURL + "/" + id + "/image" is used.
+	AssetURL func(assetID string) string
 }
 
 // CreateResult is returned by Provider.Create. Public is sent to the client;

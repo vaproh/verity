@@ -277,8 +277,9 @@ func (h *Handler) CreateChallenge(w http.ResponseWriter, r *http.Request) {
 // --- challenge verification ---
 
 type verifyBody struct {
-	Answer  json.RawMessage `json:"answer"`
-	Session string          `json:"session"`
+	Answer   json.RawMessage `json:"answer"`
+	Session  string          `json:"session"`
+	ClientID string          `json:"client_id"`
 }
 
 // VerifyChallenge handles POST /api/v1/challenges/{id}/verify.
@@ -320,6 +321,7 @@ func (h *Handler) VerifyChallenge(w http.ResponseWriter, r *http.Request) {
 		SessionToken: token,
 		Answer:       body.Answer,
 		IP:           h.IP.Resolve(r),
+		ClientID:     body.ClientID,
 	})
 	if err != nil {
 		h.writeEngineError(w, err)
@@ -413,6 +415,14 @@ func (h *Handler) SiteVerify(w http.ResponseWriter, r *http.Request) {
 // AssetImage serves asset bytes by ID.
 func (h *Handler) AssetImage(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if strings.HasPrefix(id, "alt_") {
+		resolved, ok := h.Engine.ResolveAssetAlias(id)
+		if !ok {
+			middleware.WriteError(w, http.StatusNotFound, "not_found", "asset not found")
+			return
+		}
+		id = resolved
+	}
 	if !assetIDRe.MatchString(id) {
 		middleware.WriteError(w, http.StatusNotFound, "not_found", "asset not found")
 		return

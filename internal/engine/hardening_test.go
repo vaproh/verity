@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -258,12 +259,18 @@ func TestAgentPolicyBlockAndLimited(t *testing.T) {
 	req3.HTTP.UserAgent = "Mozilla/5.0 (compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot)"
 	req3.HTTP.Header.Set("User-Agent", req3.HTTP.UserAgent)
 	req3.HTTP.IP = "203.0.113.77"
+	_, terr := env.eng.CreateChallenge(env.ctx, req3)
+	tr3, ok := AsTicketRequired(terr)
+	if !ok {
+		t.Fatalf("unverified crawler should pay ticket first, got %v", terr)
+	}
+	req3.ClientID, req3.Ticket, req3.TicketNonce = tr3.ClientID, tr3.Ticket.Ticket, solveTicket(t, tr3.Ticket)
 	resp3, err := env.eng.CreateChallenge(env.ctx, req3)
 	if err != nil {
 		t.Fatalf("unverified crawler: %v", err)
 	}
-	if resp3.Status != "challenge" || resp3.Challenge == nil || resp3.Challenge.Type != domain.ProviderPoW {
-		t.Fatalf("want PoW challenge, got %+v", resp3)
+	if resp3.Status != "challenge" || resp3.Challenge == nil {
+		t.Fatalf("want challenge after ticket, got %+v", resp3)
 	}
 }
 
@@ -294,7 +301,7 @@ func TestHostingRaisesChallengeAndWebdriverBlocks(t *testing.T) {
 
 	req2 := env.chromeRequest(f)
 	req2.HTTP.IP = "54.239.28.85"
-	req2.Fingerprint = map[string]any{"webdriver": true}
+	req2.Fingerprint = map[string]any{"v": 1, "platform": "Win32", "webdriver": true}
 	_, err = env.eng.CreateChallenge(env.ctx, req2)
 	tr2, ok := AsTicketRequired(err)
 	if !ok {
@@ -555,5 +562,45 @@ func TestPublicMarkerThrottleAndSiteEscalation(t *testing.T) {
 	}
 	if len(audits) != 7 {
 		t.Fatalf("audit rows after other IP and next minute = %d, want 7", len(audits))
+	}
+}
+
+func TestHardenedRequiresBrowserEvidence(t *testing.T) {
+	env := hardenedEnv(t)
+	cfg := domain.DefaultSiteConfig()
+	cfg.Traffic.TicketDifficulty = 8
+	cfg.AgentPolicy.Enabled = false
+	cfg.ActionPolicy.Default.MinAssurance = "any"
+	f := env.newSite(cfg)
+	req := env.chromeRequest(f)
+	req.Browser = domain.BrowserReport{}
+	req.Fingerprint = nil
+	_, err := env.eng.CreateChallenge(env.ctx, req)
+	var ee *Error
+	if !errors.As(err, &ee) || ee.Code != CodeBrowserRequired || ee.Status != http.StatusForbidden {
+		t.Fatalf("bare request error = %v, want browser_required 403", err)
+	}
+	// Browser report present but empty fingerprint is also rejected.
+	req = env.chromeRequest(f)
+	req.Fingerprint = map[string]any{"v": 1}
+	_, err = env.eng.CreateChallenge(env.ctx, req)
+	if !errors.As(err, &ee) || ee.Code != CodeBrowserRequired {
+		t.Fatalf("thin fingerprint error = %v, want browser_required", err)
+	}
+}
+
+func TestAssetAliasOpaqueAndResolvable(t *testing.T) {
+	env := hardenedEnv(t)
+	a := env.eng.SignAssetAlias("ast_abcdef12")
+	b := env.eng.SignAssetAlias("ast_abcdef12")
+	if a == b || !strings.Contains(a, "alt_") || strings.Contains(a, "ast_") {
+		t.Fatalf("alias not opaque/random: %q %q", a, b)
+	}
+	got, ok := env.eng.ResolveAssetAlias(a)
+	if !ok || got != "ast_abcdef12" {
+		t.Fatalf("resolve = %q %v", got, ok)
+	}
+	if _, ok := env.eng.ResolveAssetAlias(a + "x"); ok {
+		t.Fatal("tampered alias accepted")
 	}
 }

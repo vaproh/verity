@@ -536,8 +536,8 @@ if resp.Action != "signup" || resp.Hostname != "app.example.com" {
 
 Official server-side SDKs for Python and Rust mirror the Go SDK's behaviour (token extraction, siteverify call, action/hostname checks, fail-closed JSON errors, no secrets or tokens logged):
 
-- **Python** — [`sdk/python/`](../sdk/python/README.md): stdlib-only `VerityClient` plus optional WSGI middleware, Flask extension, Django middleware and pure ASGI middleware (FastAPI/Starlette). Install with `pip install "./sdk/python[flask]"` (or `[django]`, `[fastapi]`).
-- **Rust** — [`sdk/rust/`](../sdk/rust/README.md): crate `verity-captcha` (library `verity`) with a blocking `ureq` client and optional `axum` (Tower layer) and `actix-web` middleware features.
+- **Python** — [`sdk/python/`](https://github.com/vaproh/verity/blob/main/sdk/python/README.md): stdlib-only `VerityClient` plus optional WSGI middleware, Flask extension, Django middleware and pure ASGI middleware (FastAPI/Starlette). Install with `pip install "./sdk/python[flask]"` (or `[django]`, `[fastapi]`).
+- **Rust** — [`sdk/rust/`](https://github.com/vaproh/verity/blob/main/sdk/rust/README.md): crate `verity-captcha` (library `verity`) with a blocking `ureq` client and optional `axum` (Tower layer) and `actix-web` middleware features.
 
 ```python
 # Python — WSGI middleware (Flask/Django/FastAPI adapters are in sdk/python/README.md)

@@ -4,7 +4,7 @@ This guide covers everything between "I have a Verity site key" and "my backend
 accepts only verified requests":
 
 - [How verification works](#how-verification-works)
-- [Plain HTML / script tag](#plain-html--script-tag)
+- [Plain HTML (script tag)](#plain-html-script-tag)
 - [React wrapper](#react-wrapper)
 - [Vue wrapper](#vue-wrapper)
 - [Svelte wrapper](#svelte-wrapper)
@@ -34,7 +34,7 @@ formats) lives in [API.md](API.md); this document does not repeat it.
 Never put a secret key (`vsk_...`) in browser code. Never treat a token as
 verified until your backend has redeemed it.
 
-## Plain HTML / script tag
+## Plain HTML (script tag)
 
 ```html
 <script src="https://captcha.example.com/widget.js"></script>
@@ -72,11 +72,11 @@ verified until your backend has redeemed it.
   `preferredType`, `reducedMotion`, `callback`, `expired`, `error`) are listed in
   [API.md](API.md#widget-javascript-api).
 
-A complete static example is in [`examples/html/`](../examples/html/).
+A complete static example is in [`examples/html/`](https://github.com/vaproh/verity/tree/main/examples/html).
 
 ## React wrapper
 
-Source files: [`integrations/react/`](../integrations/react/) —
+Source files: [`integrations/react/`](https://github.com/vaproh/verity/tree/main/integrations/react) —
 `VerityCaptcha.tsx` (component + `loadVerity` helper) and `types.ts`. Copy both
 into your project; the only runtime dependency is `react` (18 or 19). The
 component uses `forwardRef` + `useImperativeHandle`, touches `window`/`document`
@@ -163,7 +163,7 @@ same URL and deletes its cache entry on failure so a later mount can retry.
 
 ## Vue wrapper
 
-Source files: [`integrations/vue/`](../integrations/vue/) —
+Source files: [`integrations/vue/`](https://github.com/vaproh/verity/tree/main/integrations/vue) —
 `VerityCaptcha.vue` (`<script setup lang="ts">`) and `verity.ts` (types +
 `loadVerity`). The only runtime dependency is `vue` (3.x).
 
@@ -231,7 +231,7 @@ widget; the widget is created in `onMounted` and destroyed in
 
 ## Svelte wrapper
 
-Source files: [`integrations/svelte/`](../integrations/svelte/) —
+Source files: [`integrations/svelte/`](https://github.com/vaproh/verity/tree/main/integrations/svelte) —
 `VerityCaptcha.svelte` (classic syntax: `export let`, `$:`, `onMount`/`onDestroy`)
 and `verity.ts` (types + `loadVerity`). It works in Svelte 4 and in Svelte 5's
 legacy mode (Svelte 5 prints a legacy-mode deprecation warning at compile time,

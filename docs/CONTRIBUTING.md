@@ -1,0 +1,174 @@
+# Contributing to Verity
+
+Thanks for wanting to make Verity better. Bug reports, providers, risk signals,
+widget/dashboard work, packs, SDK wrappers and docs fixes are all welcome; this
+guide covers setup, standards, tests, licensing and review.
+
+## Ways to contribute
+
+- **Bug reports** — include the version (`./bin/verity version` or tag), deployment
+  style (Docker, binary, Compose), Go/Node/browser versions, reproduction steps
+  and logs or `/health` output with tokens, keys, passwords and IPs removed.
+- **Feature requests** — describe the problem and use case; open an issue for
+  larger changes so scope can be agreed first.
+- **Challenge providers** — implement `Provider` (`Type`, `Create`, `Verify`) in
+  `internal/providers`. The orchestrator owns expiry, attempts, state and tokens;
+  answers belong only in the secret payload, never public payloads, logs or
+  responses. Test correct, wrong, expired and exhausted paths.
+- **Risk signals** — add collectors/policies in `internal/risk` with explanation,
+  confidence, disposition and weight overrides; unavailable signals contribute
+  zero. No fingerprinting or cross-site identifiers.
+- **Dashboard and widget** — strict TypeScript, no framework or runtime deps;
+  keep the widget Shadow DOM isolated, accessible, tested and under budget.
+- **Docs and screenshots** — fixes to `docs/*.md`, `docs/index.md` and screenshots
+  in `docs/assets/` (see [Documentation](#documentation)).
+- **Asset packs** — packs under `packs/` are validated by `make packs`; read the
+  [asset and licensing policy](#assets-and-licensing) first.
+- **SDKs, wrappers, examples** — Go SDK (`sdk/go/verity`, stdlib only) and
+  React/Vue/Svelte wrappers in `integrations/`.
+
+## Development setup
+
+Requirements: **Go 1.26+** and **Node.js 24+** with npm (CI uses Node 24).
+Optional when regenerating bundled data: `rsvg-convert` + ImageMagick 7 for
+illustrations, `espeak-ng` + `ffmpeg` for audio, Pillow for docs screenshots.
+
+```bash
+make setup        # go mod download + npm ci
+make build        # compile bin/verity (uses the committed web bundles)
+make run          # http://localhost:8080/admin/ (admin / dev-password)
+make test         # Go race tests + widget/dashboard unit tests
+make test-e2e     # Playwright: widget, dashboard and full-stack suites
+make check        # gofmt, go vet, typecheck and unit tests (CI parity)
+make web          # rebuild widget + dashboard bundles (npm run build)
+make packs        # validate packs under packs/ (go run ./scripts/checkpacks)
+make docs-serve   # preview the docs site with a local mkdocs install
+```
+
+`make check` is the quickest pre-push gate; also run the relevant e2e suite when
+touching UI or flows. [DEVELOPMENT.md](DEVELOPMENT.md) lists the full test,
+fuzzing, benchmark and regeneration commands.
+
+## Project layout
+
+| Path | Contents |
+|---|---|
+| `cmd/verity` | entry point (`serve`, `backup`, `hash-password`, `version`) |
+| `internal/engine` | challenge lifecycle, verification, token issuing |
+| `internal/providers` | `Provider` contract and `pow`, `arithmetic`, `image`, `text`, `audio` |
+| `internal/risk` | signal collectors and deterministic scoring policies |
+| `internal/assets`, `internal/storage` | image validation, uploads, packs; `Store`, SQLite, embedded migrations |
+| `internal/api` | public/admin HTTP handlers, middleware, embedded dashboard |
+| `sdk/go/verity` | Go SDK client and `net/http` middleware |
+| `web/widget`, `web/dashboard` | TypeScript widget (Shadow DOM) and admin console |
+| `web/assets/packs`, `packs/` | built-in MIT illustrations; add-on packs under review |
+| `integrations/`, `examples/` | React/Vue/Svelte wrappers; HTML, Go and framework examples |
+| `scripts/`, `deployments/`, `docs/` | generators, checkers, load test; deploy examples; docs source |
+
+## Coding standards
+
+- **Go**: run `gofmt` and `go vet`; standard library first, justify new
+  dependencies. Use shared JSON errors, propagate contexts, bound parameters,
+  atomic conditional updates and `crypto/rand` for security-sensitive code.
+- **Secure defaults**: keep startup checks, limits, origin/hostname checks, CSRF,
+  CSP and attempts intact. Never log, return or store raw tokens, secret keys,
+  session tokens, passwords or answers; answers live only in the server-side
+  payload, never public payloads or admin responses. Security changes need tests.
+- **TypeScript**: strict mode, escape untrusted data (no `innerHTML` with server
+  data), no runtime deps in widget or dashboard. Bundles stay committed and
+  reproducible (`npm run build` leaves `git diff` clean) and the widget under its
+  35 KB gzip budget. Respect keyboard access, ARIA, reduced motion and dark mode.
+- **Comments and docs**: explain *why* when the code cannot; update docs when
+  behaviour, configuration, API payloads or limits change.
+
+## Tests
+
+Every new behaviour or bug fix needs a test at the layer where it lives:
+
+- Go: `go test -race -count=1 ./...` (and `make test-go`, which also builds and
+  vets `examples/go`). Concurrency and security changes need tests proving
+  single-use tokens, single-winner verification and race safety.
+- Fuzz targets (`FuzzMergeConfig`, `FuzzProviderVerify`, `FuzzImportZip`) must
+  stay green and be extended when touching their parsers.
+- Web: `npm test` and `npm run typecheck`; UI or flow changes need
+  `make test-e2e` (or `test-e2e-widget`, `test-e2e-dashboard`, `test-e2e-stack`).
+  Cover error paths too; add tests to existing suites next to related tests.
+
+## Database migrations
+
+Migrations are embedded SQL files in `internal/storage/migrations` named
+`000N_name.sql`, applied once at startup in a transaction and tracked in
+`schema_migrations`. Never edit or renumber an applied migration — add a new
+additive migration instead. Backfill defaults for existing rows, add indexes for
+new query patterns, and test the upgrade path.
+
+## Assets and licensing
+
+Bundled and contributed packs must be redistributable under the repository's
+MIT license. Only submit **CC0 1.0**, public-domain or MIT-compatible permissive
+images (record attribution when required). No ImageNet, COCO, Unsplash, Pexels,
+scraped/stock imagery, third-party icons/emoji, or unproven licenses.
+
+Add-on packs live in `packs/<name>/` and ship:
+
+- `pack.json` with `format: "verity-pack/1"`, `pack` matching the folder name,
+  title, license, optional description/attribution, and an `assets[]` entry per
+  image with `file`, `label`, `category`, `license` and `source` (provenance URL
+  or origin); unknown fields are rejected.
+- 256×256 PNG, JPEG or WebP tiles (≤ 5 MiB each) in a built-in category or
+  `custom`, within upload limits: ZIP ≤ 20 MiB, ≤ 200 entries, ≤ 60 MiB total.
+- `CREDITS.md` with license and source/attribution for the pack.
+
+Run `make packs` (`go run ./scripts/checkpacks`) before opening a PR; it checks
+`packs/` and `packs/dist/*.zip` against upload rules. Built-in illustrations in
+`web/assets/packs` are original MIT works from `scripts/gen-assets.mjs`; see
+[SECURITY.md](SECURITY.md) for upload validation and the threat model.
+
+## Documentation
+
+Docs live in `docs/` and are published as a MkDocs Material site at
+<https://vaproh.github.io/verity/>. When behaviour, config defaults, API shapes,
+limits or setup steps change, update the matching page (`API.md`,
+`ARCHITECTURE.md`, `SECURITY.md`, `INTEGRATIONS.md`, `PERFORMANCE.md`,
+`DEVELOPMENT.md`) and `docs/index.md` if it affects the landing page.
+
+- Use sibling Markdown links (`[API](API.md)`) and `assets/...` images so links
+  work on GitHub and the docs site; link files outside `docs/` with GitHub URLs.
+- Preview with `mkdocs serve`; `mkdocs build --strict` must pass (Pages treats
+  warnings as errors).
+
+## Commits, pull requests and review
+
+1. Fork and branch from `main` (`feat/provider-…`, `fix/widget-…`, `docs/…`).
+2. Keep commits focused with a short imperative subject; conventional prefixes
+   (`feat(api):`, `fix(risk):`, `docs:`, `test:`) are appreciated.
+3. Keep PRs small. Describe what changed, why, how you tested it, and add
+   screenshots for UI changes; call out new deps, migrations or licensing.
+4. CI must be green — Go lint/vet/race, web typecheck/unit/bundle/e2e, stack e2e,
+   Docker smoke and fuzz smoke; a maintainer reviews and merges when ready.
+5. By contributing you agree your work is licensed under the MIT License
+   (`LICENSE`) and that you have the right to submit it.
+
+## Releases
+
+Maintainers cut releases by pushing a `v*` tag (for example `v1.2.0`), which
+runs `.github/workflows/release.yml`: it re-runs Go race tests and web checks,
+cross-compiles binaries (`scripts/release-binaries.sh`) for Linux/macOS (amd64 +
+arm64) and Windows (amd64), pushes the multi-arch image to
+`ghcr.io/vaproh/verity` (version, major.minor, `sha-…`, `latest`), and publishes
+a GitHub Release with binaries, pack archives and `checksums.txt`. Docs pushed
+to `main` deploy via `.github/workflows/pages.yml` (Pages source: "GitHub Actions").
+
+## Security
+
+Do not open public issues for vulnerabilities. Report them privately via a
+GitHub security advisory:
+<https://github.com/vaproh/verity/security/advisories/new> (Repository → Security
+→ Report a vulnerability), with versions, impact, reproduction and logs stripped
+of secrets and real tokens. See [SECURITY.md](SECURITY.md) for the threat model.
+
+## Code of conduct
+
+Be respectful, constructive and patient. Harassment, discrimination, personal
+attacks and publishing private information are unacceptable; maintainers may
+remove contributions or ban participants. Report concerns privately via GitHub.

@@ -1,4 +1,5 @@
 import { test, expect, request as playwrightRequest, type APIRequestContext, type Page } from "@playwright/test";
+import { createHash } from "node:crypto";
 
 const API = "http://127.0.0.1:8097";
 const CUSTOMER = "http://localhost:8099";
@@ -213,18 +214,25 @@ test.describe("embedded widget against the real Verity server", () => {
     await expect(page.locator(".v-dialog")).toBeVisible();
     const tiles = page.locator(".v-tile");
     await expect(tiles).toHaveCount(6, { timeout: 20_000 });
-    // Real asset URLs point at the Verity origin and the images really load.
+    // Real tile URLs are opaque signed aliases on the Verity origin and the images load.
     const srcs = await tiles.locator("img").evaluateAll((imgs) => imgs.map((i) => (i as HTMLImageElement).src));
-    for (const src of srcs) expect(src.startsWith(`${API}/api/v1/assets/ast_`)).toBe(true);
+    for (const src of srcs) expect(src.startsWith(`${API}/api/v1/assets/alt_`)).toBe(true);
+    expect(new Set(srcs).size, "tile URLs must be unique opaque aliases").toBe(6);
     await expect
       .poll(() => tiles.locator("img").evaluateAll((imgs) => imgs.every((i) => (i as HTMLImageElement).complete && (i as HTMLImageElement).naturalWidth > 0)))
       .toBe(true);
 
-    // The matching pair shares the same image URL.
+    // The matching pair is visually identical; identify it by downloaded image bytes.
+    const digests: string[] = [];
+    for (const src of srcs) {
+      const img = await request.get(src);
+      expect(img.status()).toBe(200);
+      digests.push(createHash("sha256").update(await img.body()).digest("hex"));
+    }
     const counts = new Map<string, number[]>();
-    srcs.forEach((src, i) => counts.set(src, [...(counts.get(src) || []), i]));
+    digests.forEach((d, i) => counts.set(d, [...(counts.get(d) || []), i]));
     const pair = [...counts.values()].find((v) => v.length === 2);
-    expect(pair, `no duplicated image among ${JSON.stringify(srcs)}`).toBeTruthy();
+    expect(pair, `no matching image pair among ${JSON.stringify(digests)}`).toBeTruthy();
     await tiles.nth(pair![0]).click();
     await tiles.nth(pair![1]).click();
     await expect(tiles.nth(pair![0])).toHaveAttribute("aria-pressed", "true");

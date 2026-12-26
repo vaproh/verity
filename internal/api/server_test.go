@@ -1326,3 +1326,58 @@ func TestDeleteSiteRemovesUploadedFiles(t *testing.T) {
 		t.Fatalf("upload directory should be removed with the site, stat err = %v", err)
 	}
 }
+
+func TestUploadPackZipManifest(t *testing.T) {
+	a := newAPITest(t, nil)
+	csrf := a.login()
+	site := a.createSite(csrf, "Pack Site", nil)
+	auth := map[string]string{"X-CSRF-Token": csrf}
+
+	manifest := `{"format":"verity-pack/1","pack":"test-pack","title":"Test Pack","license":"CC0 1.0",
+		"attribution":"Test","assets":[
+			{"file":"tiles/animals/cat.png","label":"Cat","category":"animals","license":"CC0 1.0","source":"https://example.test/cat"},
+			{"file":"tiles/food/pie.png","label":"Pie","category":"food","source":"https://example.test/pie"}
+		]}`
+	zipData := makeTestZip(t, map[string][]byte{
+		"pack.json":             []byte(manifest),
+		"CREDITS.md":            []byte("# credits"),
+		"tiles/animals/cat.png": solidPNG(t, 20, 20, color.RGBA{200, 80, 40, 255}),
+		"tiles/food/pie.png":    solidPNG(t, 21, 21, color.RGBA{240, 180, 30, 255}),
+		"tiles/objects/hat.png": solidPNG(t, 22, 22, color.RGBA{40, 120, 200, 255}),
+	})
+	ct, body := multipartBody(t, map[string]string{"site_id": site.ID, "category": "custom", "pack": "form-pack"}, "file", "test-pack.zip", zipData)
+	resp, data := a.do("POST", "/api/v1/admin/assets", ct, body, auth)
+	expectStatus(t, resp, data, 201)
+	out := decode(t, data)
+	if out["imported"] != float64(3) || out["skipped"] != float64(0) {
+		t.Fatalf("expected 3 imported, 0 skipped; got %s", data)
+	}
+	assets := out["assets"].([]any)
+	byLabel := map[string]map[string]any{}
+	for _, raw := range assets {
+		m := raw.(map[string]any)
+		byLabel[m["label"].(string)] = m
+	}
+	cat := byLabel["Cat"]
+	if cat["category"] != "animals" || cat["pack"] != "test-pack" || cat["license"] != "CC0 1.0" || cat["provenance"] != "https://example.test/cat" {
+		t.Fatalf("unexpected Cat asset: %v", cat)
+	}
+	pie := byLabel["Pie"]
+	if pie["category"] != "food" || pie["license"] != "CC0 1.0" || pie["provenance"] != "https://example.test/pie" {
+		t.Fatalf("unexpected Pie asset: %v", pie)
+	}
+	hat := byLabel["hat"]
+	if hat["category"] != "custom" || hat["pack"] != "test-pack" || hat["license"] != "CC0 1.0" || hat["provenance"] != "Verity pack test-pack" {
+		t.Fatalf("unexpected unlisted asset: %v", hat)
+	}
+	// The stored rows keep the manifest metadata.
+	list := decode(t, func() []byte {
+		r, d := a.do("GET", "/api/v1/admin/assets?site_id="+site.ID+"&scope=site&limit=50", "", nil, nil)
+		expectStatus(t, r, d, 200)
+		return d
+	}())
+	total := int(list["total"].(float64))
+	if total != 3 {
+		t.Fatalf("expected 3 listed assets, got %d", total)
+	}
+}

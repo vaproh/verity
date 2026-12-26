@@ -68,6 +68,20 @@ vet: ## Run go vet
 
 check: lint test ## Lint + unit tests (what CI runs before e2e)
 
+packs-check: ## Validate add-on packs (manifest, categories, 256px tiles, upload limits)
+	go run ./scripts/checkpacks
+
+packs: packs-check ## Build add-on pack archives into packs/dist/*.zip
+	@mkdir -p packs/dist
+	@for d in packs/*/; do \
+	  [ -f "$$d/pack.json" ] || continue; \
+	  n=$$(basename "$$d"); \
+	  rm -f "packs/dist/$$n.zip"; \
+	  (cd "$$d" && zip -q -r -X "../dist/$$n.zip" pack.json CREDITS.md tiles); \
+	  echo "built packs/dist/$$n.zip"; \
+	done
+	@go run ./scripts/checkpacks
+
 bench: ## Run Go micro-benchmarks
 	go test -run '^$$' -bench . -benchmem ./internal/engine/ ./internal/api/ ./internal/risk/...
 

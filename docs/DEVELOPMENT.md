@@ -45,11 +45,12 @@ Open `http://localhost:8080/admin/`, sign in, create a site and copy the embed s
 | `web/widget` | TypeScript widget (Shadow DOM), built with esbuild |
 | `web/dashboard` | TypeScript admin dashboard (no framework) |
 | `web/assets/packs` | generated built-in illustration packs (PNG) + manifest |
+| `packs` | add-on packs (CC0 photos, Kenney CC0 sprites) + `pack.json` manifests, built into `packs/dist/*.zip` |
 | `integrations` | React, Vue and Svelte wrapper components |
 | `examples` | Go server, plain HTML, React, Vue and Svelte apps |
 | `deployments` | Docker Compose, Caddy, systemd examples |
 | `docs` | architecture, API, security, performance |
-| `scripts` | asset/audio generators, benchmark and load tools |
+| `scripts` | asset/audio generators, benchmark/load tools, `checkpacks`, release binaries |
 
 ## What is committed
 
@@ -74,6 +75,8 @@ Add `internal/storage/migrations/000N_name.sql`. Migrations are embedded and app
 
 ```bash
 make assets        # built-in illustration packs (needs rsvg-convert)
+make packs-check   # validate packs/*/pack.json + 256px tiles + upload limits (go run ./scripts/checkpacks)
+make packs         # build packs/dist/<name>.zip archives for Assets -> Upload
 make audio         # eSpeak NG digit samples (needs espeak-ng, ffmpeg)
 node web/e2e/capture-docs.mjs   # refresh docs/assets screenshots from a real local instance (needs Pillow)
 ```

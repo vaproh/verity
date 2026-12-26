@@ -27,13 +27,16 @@ jobs:
 
       - name: gofmt
         run: |
-          out=$(gofmt -l cmd internal sdk examples/go scripts/loadtest)
+          out=$(gofmt -l cmd internal sdk examples/go scripts)
           if [ -n "$out" ]; then echo "gofmt needed for:"; echo "$out"; exit 1; fi
 
       - name: go vet
         run: |
           go vet ./...
           (cd examples/go && go vet ./...)
+
+      - name: Add-on pack manifests and tiles
+        run: go run ./scripts/checkpacks
 
       - name: go test -race
         run: go test -race -count=1 ./...

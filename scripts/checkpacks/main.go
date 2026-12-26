@@ -175,7 +175,7 @@ func checkPack(dir string) error {
 		}
 		rel, _ := filepath.Rel(dir, p)
 		rel = filepath.ToSlash(rel)
-		if rel == "pack.json" || rel == "CREDITS.md" || rel == "preview.png" {
+		if rel == "pack.json" || rel == "CREDITS.md" || rel == "preview.png" || rel == "README.md" {
 			return nil
 		}
 		if !files[rel] {

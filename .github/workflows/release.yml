@@ -39,6 +39,12 @@ jobs:
       - name: Release binaries cross-compile
         run: ./scripts/release-binaries.sh "${GITHUB_REF_NAME}" dist
 
+      - name: Validate and build add-on asset packs
+        run: |
+          go run ./scripts/checkpacks
+          make packs
+          cp packs/dist/*.zip dist/
+
       - name: Upload release binaries
         uses: actions/upload-artifact@v7
         with:
@@ -141,6 +147,10 @@ jobs:
             ### Standalone binaries
 
             Attached below (linux/darwin amd64+arm64, windows amd64) with `checksums.txt`. Every archive bundles the binary, README, LICENSE and `verity.yaml.example`.
+
+            ### Add-on image packs
+
+            `photos-cc0.zip` (154 CC0 photographs) and `kenney-cc0.zip` (flat CC0 sprites) install in one step: dashboard → Assets → Upload. Both are multi-category packs described by a `pack.json` manifest (`verity-pack/1`).
 
             See the [README](https://github.com/vaproh/verity#readme) and [docs](https://github.com/vaproh/verity/tree/main/docs) for configuration and integration.
           files: |

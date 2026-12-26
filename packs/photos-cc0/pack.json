@@ -1,0 +1,1088 @@
+{
+  "format": "verity-pack/1",
+  "pack": "photos-cc0",
+  "title": "CC0 Photos",
+  "description": "Curated real photographs (7 categories, 22 each) from PxHere, released under CC0 1.0. Attribution is not required.",
+  "license": "CC0 1.0",
+  "attribution": "Photographs from PxHere (pxhere.com), dedicated to the public domain under CC0 1.0 by their uploaders.",
+  "assets": [
+    {
+      "file": "tiles/animals/tabby-cat.webp",
+      "label": "Tabby Cat",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1374224"
+    },
+    {
+      "file": "tiles/animals/grey-cat.webp",
+      "label": "Grey Cat",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/675399"
+    },
+    {
+      "file": "tiles/animals/tiger.webp",
+      "label": "Tiger",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1169706"
+    },
+    {
+      "file": "tiles/animals/leopard.webp",
+      "label": "Leopard",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1042367"
+    },
+    {
+      "file": "tiles/animals/lion.webp",
+      "label": "Lion",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/665821"
+    },
+    {
+      "file": "tiles/animals/brown-bear.webp",
+      "label": "Brown Bear",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/809941"
+    },
+    {
+      "file": "tiles/animals/wolf.webp",
+      "label": "Wolf",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/4572"
+    },
+    {
+      "file": "tiles/animals/arctic-fox.webp",
+      "label": "Arctic Fox",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1282279"
+    },
+    {
+      "file": "tiles/animals/red-fox.webp",
+      "label": "Red Fox",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/811179"
+    },
+    {
+      "file": "tiles/animals/dalmatian.webp",
+      "label": "Dalmatian",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1060806"
+    },
+    {
+      "file": "tiles/animals/labrador-puppy.webp",
+      "label": "Labrador Puppy",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1264875"
+    },
+    {
+      "file": "tiles/animals/squirrel.webp",
+      "label": "Squirrel",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/619925"
+    },
+    {
+      "file": "tiles/animals/elephant.webp",
+      "label": "Elephant",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1366104"
+    },
+    {
+      "file": "tiles/animals/savanna-elephant.webp",
+      "label": "Savanna Elephant",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1126058"
+    },
+    {
+      "file": "tiles/animals/giraffe.webp",
+      "label": "Giraffe",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1348648"
+    },
+    {
+      "file": "tiles/animals/giraffe-portrait.webp",
+      "label": "Giraffe Portrait",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1088252"
+    },
+    {
+      "file": "tiles/animals/penguin-portrait.webp",
+      "label": "Penguin Portrait",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1225868"
+    },
+    {
+      "file": "tiles/animals/penguin-on-ice.webp",
+      "label": "Penguin on Ice",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1147564"
+    },
+    {
+      "file": "tiles/animals/great-grey-owl.webp",
+      "label": "Great Grey Owl",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/479993"
+    },
+    {
+      "file": "tiles/animals/owl-on-stump.webp",
+      "label": "Owl on Stump",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1239385"
+    },
+    {
+      "file": "tiles/animals/blue-morpho.webp",
+      "label": "Blue Morpho",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1350319"
+    },
+    {
+      "file": "tiles/animals/peacock-butterfly.webp",
+      "label": "Peacock Butterfly",
+      "category": "animals",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1018337"
+    },
+    {
+      "file": "tiles/vehicles/red-sedan.webp",
+      "label": "Red Sedan",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1166111"
+    },
+    {
+      "file": "tiles/vehicles/silver-car.webp",
+      "label": "Silver Car",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/697881"
+    },
+    {
+      "file": "tiles/vehicles/classic-convertible.webp",
+      "label": "Classic Convertible",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/634757"
+    },
+    {
+      "file": "tiles/vehicles/red-pickup-truck.webp",
+      "label": "Red Pickup Truck",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/116857"
+    },
+    {
+      "file": "tiles/vehicles/city-bicycle.webp",
+      "label": "City Bicycle",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/876284"
+    },
+    {
+      "file": "tiles/vehicles/red-bicycle.webp",
+      "label": "Red Bicycle",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/106853"
+    },
+    {
+      "file": "tiles/vehicles/green-bicycle.webp",
+      "label": "Green Bicycle",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/98984"
+    },
+    {
+      "file": "tiles/vehicles/vintage-motorcycle.webp",
+      "label": "Vintage Motorcycle",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/809688"
+    },
+    {
+      "file": "tiles/vehicles/sport-motorcycle.webp",
+      "label": "Sport Motorcycle",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1135444"
+    },
+    {
+      "file": "tiles/vehicles/blue-scooter.webp",
+      "label": "Blue Scooter",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/861464"
+    },
+    {
+      "file": "tiles/vehicles/diesel-locomotive.webp",
+      "label": "Diesel Locomotive",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1350029"
+    },
+    {
+      "file": "tiles/vehicles/steam-locomotive.webp",
+      "label": "Steam Locomotive",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1138790"
+    },
+    {
+      "file": "tiles/vehicles/mountain-train.webp",
+      "label": "Mountain Train",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1255501"
+    },
+    {
+      "file": "tiles/vehicles/tram-at-night.webp",
+      "label": "Tram at Night",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1126243"
+    },
+    {
+      "file": "tiles/vehicles/tall-ship.webp",
+      "label": "Tall Ship",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/897426"
+    },
+    {
+      "file": "tiles/vehicles/red-rowboat.webp",
+      "label": "Red Rowboat",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/98996"
+    },
+    {
+      "file": "tiles/vehicles/sailboat.webp",
+      "label": "Sailboat",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/499"
+    },
+    {
+      "file": "tiles/vehicles/passenger-airplane.webp",
+      "label": "Passenger Airplane",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1150893"
+    },
+    {
+      "file": "tiles/vehicles/airplane-taking-off.webp",
+      "label": "Airplane Taking Off",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/879697"
+    },
+    {
+      "file": "tiles/vehicles/school-bus.webp",
+      "label": "School Bus",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1044127"
+    },
+    {
+      "file": "tiles/vehicles/double-decker-bus.webp",
+      "label": "Double-Decker Bus",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/500369"
+    },
+    {
+      "file": "tiles/vehicles/semi-truck.webp",
+      "label": "Semi Truck",
+      "category": "vehicles",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/772190"
+    },
+    {
+      "file": "tiles/food/pizza-margherita.webp",
+      "label": "Pizza Margherita",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1411428"
+    },
+    {
+      "file": "tiles/food/cheese-pizza.webp",
+      "label": "Cheese Pizza",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/907525"
+    },
+    {
+      "file": "tiles/food/sourdough-bread.webp",
+      "label": "Sourdough Bread",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1221989"
+    },
+    {
+      "file": "tiles/food/croissant.webp",
+      "label": "Croissant",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1087257"
+    },
+    {
+      "file": "tiles/food/bread-rolls.webp",
+      "label": "Bread Rolls",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1263292"
+    },
+    {
+      "file": "tiles/food/strawberries.webp",
+      "label": "Strawberries",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1132519"
+    },
+    {
+      "file": "tiles/food/mixed-berries.webp",
+      "label": "Mixed Berries",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/819862"
+    },
+    {
+      "file": "tiles/food/raspberries.webp",
+      "label": "Raspberries",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/786381"
+    },
+    {
+      "file": "tiles/food/berries-bowl.webp",
+      "label": "Berries Bowl",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/642723"
+    },
+    {
+      "file": "tiles/food/berry-cake.webp",
+      "label": "Berry Cake",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/785280"
+    },
+    {
+      "file": "tiles/food/chocolate-cupcakes.webp",
+      "label": "Chocolate Cupcakes",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/963989"
+    },
+    {
+      "file": "tiles/food/birthday-cupcakes.webp",
+      "label": "Birthday Cupcakes",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1098658"
+    },
+    {
+      "file": "tiles/food/chocolate-cake.webp",
+      "label": "Chocolate Cake",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1089703"
+    },
+    {
+      "file": "tiles/food/berry-smoothie.webp",
+      "label": "Berry Smoothie",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/678985"
+    },
+    {
+      "file": "tiles/food/breakfast-plate.webp",
+      "label": "Breakfast Plate",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1048640"
+    },
+    {
+      "file": "tiles/food/cheeseburger.webp",
+      "label": "Cheeseburger",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/819865"
+    },
+    {
+      "file": "tiles/food/tiramisu.webp",
+      "label": "Tiramisu",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1283397"
+    },
+    {
+      "file": "tiles/food/sushi-platter.webp",
+      "label": "Sushi Platter",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1350316"
+    },
+    {
+      "file": "tiles/food/salmon-nigiri.webp",
+      "label": "Salmon Nigiri",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1329034"
+    },
+    {
+      "file": "tiles/food/sushi-rolls.webp",
+      "label": "Sushi Rolls",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/819404"
+    },
+    {
+      "file": "tiles/food/tomatoes-and-mushrooms.webp",
+      "label": "Tomatoes and Mushrooms",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1039657"
+    },
+    {
+      "file": "tiles/food/jam-biscuits.webp",
+      "label": "Jam Biscuits",
+      "category": "food",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/136334"
+    },
+    {
+      "file": "tiles/nature/forest-waterfall.webp",
+      "label": "Forest Waterfall",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1358107"
+    },
+    {
+      "file": "tiles/nature/wide-waterfall.webp",
+      "label": "Wide Waterfall",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1004383"
+    },
+    {
+      "file": "tiles/nature/valley-waterfall.webp",
+      "label": "Valley Waterfall",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/34597"
+    },
+    {
+      "file": "tiles/nature/canyon-waterfall.webp",
+      "label": "Canyon Waterfall",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/172938"
+    },
+    {
+      "file": "tiles/nature/hidden-waterfall.webp",
+      "label": "Hidden Waterfall",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/26"
+    },
+    {
+      "file": "tiles/nature/misty-mountain-sunrise.webp",
+      "label": "Misty Mountain Sunrise",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1217291"
+    },
+    {
+      "file": "tiles/nature/northern-lights.webp",
+      "label": "Northern Lights",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1050356"
+    },
+    {
+      "file": "tiles/nature/mountain-sunbeam.webp",
+      "label": "Mountain Sunbeam",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1013391"
+    },
+    {
+      "file": "tiles/nature/snowy-peak.webp",
+      "label": "Snowy Peak",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/697867"
+    },
+    {
+      "file": "tiles/nature/mountain-lake-reflection.webp",
+      "label": "Mountain Lake Reflection",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/100772"
+    },
+    {
+      "file": "tiles/nature/foggy-mountain.webp",
+      "label": "Foggy Mountain",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/99408"
+    },
+    {
+      "file": "tiles/nature/blue-ridge-mountains.webp",
+      "label": "Blue Ridge Mountains",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/13688"
+    },
+    {
+      "file": "tiles/nature/sea-of-clouds.webp",
+      "label": "Sea of Clouds",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/7497"
+    },
+    {
+      "file": "tiles/nature/lavender-field.webp",
+      "label": "Lavender Field",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/483575"
+    },
+    {
+      "file": "tiles/nature/white-daisy.webp",
+      "label": "White Daisy",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/10763"
+    },
+    {
+      "file": "tiles/nature/red-leaf.webp",
+      "label": "Red Leaf",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/796565"
+    },
+    {
+      "file": "tiles/nature/autumn-leaves.webp",
+      "label": "Autumn Leaves",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/796177"
+    },
+    {
+      "file": "tiles/nature/seashells-on-sand.webp",
+      "label": "Seashells on Sand",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1412313"
+    },
+    {
+      "file": "tiles/nature/sunset-beach.webp",
+      "label": "Sunset Beach",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1033649"
+    },
+    {
+      "file": "tiles/nature/desert-dunes.webp",
+      "label": "Desert Dunes",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/496230"
+    },
+    {
+      "file": "tiles/nature/snowy-forest.webp",
+      "label": "Snowy Forest",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1164378"
+    },
+    {
+      "file": "tiles/nature/forest-canopy.webp",
+      "label": "Forest Canopy",
+      "category": "nature",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/101135"
+    },
+    {
+      "file": "tiles/objects/electric-guitar.webp",
+      "label": "Electric Guitar",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/793620"
+    },
+    {
+      "file": "tiles/objects/pink-umbrella.webp",
+      "label": "Pink Umbrella",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/929739"
+    },
+    {
+      "file": "tiles/objects/striped-umbrella.webp",
+      "label": "Striped Umbrella",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/740003"
+    },
+    {
+      "file": "tiles/objects/colorful-umbrellas.webp",
+      "label": "Colorful Umbrellas",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/572960"
+    },
+    {
+      "file": "tiles/objects/film-camera.webp",
+      "label": "Film Camera",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/173"
+    },
+    {
+      "file": "tiles/objects/camera-on-strap.webp",
+      "label": "Camera on Strap",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/797696"
+    },
+    {
+      "file": "tiles/objects/pocket-watch.webp",
+      "label": "Pocket Watch",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1186866"
+    },
+    {
+      "file": "tiles/objects/alarm-clock.webp",
+      "label": "Alarm Clock",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1082806"
+    },
+    {
+      "file": "tiles/objects/hourglass.webp",
+      "label": "Hourglass",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/910835"
+    },
+    {
+      "file": "tiles/objects/scissors-and-buttons.webp",
+      "label": "Scissors and Buttons",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1060747"
+    },
+    {
+      "file": "tiles/objects/scissors-and-thread.webp",
+      "label": "Scissors and Thread",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1057297"
+    },
+    {
+      "file": "tiles/objects/pocket-knife.webp",
+      "label": "Pocket Knife",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1159616"
+    },
+    {
+      "file": "tiles/objects/stack-of-books.webp",
+      "label": "Stack of Books",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1331919"
+    },
+    {
+      "file": "tiles/objects/open-book.webp",
+      "label": "Open Book",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/674236"
+    },
+    {
+      "file": "tiles/objects/antique-books.webp",
+      "label": "Antique Books",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/495484"
+    },
+    {
+      "file": "tiles/objects/sun-hat.webp",
+      "label": "Sun Hat",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1250151"
+    },
+    {
+      "file": "tiles/objects/oil-lantern.webp",
+      "label": "Oil Lantern",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/654121"
+    },
+    {
+      "file": "tiles/objects/snow-lantern.webp",
+      "label": "Snow Lantern",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1281752"
+    },
+    {
+      "file": "tiles/objects/violin.webp",
+      "label": "Violin",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/179605"
+    },
+    {
+      "file": "tiles/objects/cello.webp",
+      "label": "Cello",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1127957"
+    },
+    {
+      "file": "tiles/objects/wooden-gavel.webp",
+      "label": "Wooden Gavel",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/738491"
+    },
+    {
+      "file": "tiles/objects/violins.webp",
+      "label": "Violins",
+      "category": "objects",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/775502"
+    },
+    {
+      "file": "tiles/architecture/castle-ruins.webp",
+      "label": "Castle Ruins",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1198952"
+    },
+    {
+      "file": "tiles/architecture/white-castle.webp",
+      "label": "White Castle",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/923436"
+    },
+    {
+      "file": "tiles/architecture/hilltop-abbey.webp",
+      "label": "Hilltop Abbey",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/826338"
+    },
+    {
+      "file": "tiles/architecture/water-castle.webp",
+      "label": "Water Castle",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/749996"
+    },
+    {
+      "file": "tiles/architecture/sunset-castle.webp",
+      "label": "Sunset Castle",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/852079"
+    },
+    {
+      "file": "tiles/architecture/lighthouse-on-rocks.webp",
+      "label": "Lighthouse on Rocks",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1135163"
+    },
+    {
+      "file": "tiles/architecture/striped-lighthouse.webp",
+      "label": "Striped Lighthouse",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1014160"
+    },
+    {
+      "file": "tiles/architecture/island-lighthouse.webp",
+      "label": "Island Lighthouse",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1066766"
+    },
+    {
+      "file": "tiles/architecture/red-lighthouse.webp",
+      "label": "Red Lighthouse",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/623622"
+    },
+    {
+      "file": "tiles/architecture/dutch-windmill.webp",
+      "label": "Dutch Windmill",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1352696"
+    },
+    {
+      "file": "tiles/architecture/white-windmill.webp",
+      "label": "White Windmill",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1008057"
+    },
+    {
+      "file": "tiles/architecture/wind-turbines.webp",
+      "label": "Wind Turbines",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1159330"
+    },
+    {
+      "file": "tiles/architecture/wind-turbine.webp",
+      "label": "Wind Turbine",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1143508"
+    },
+    {
+      "file": "tiles/architecture/golden-gate-bridge.webp",
+      "label": "Golden Gate Bridge",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1042986"
+    },
+    {
+      "file": "tiles/architecture/city-bridge.webp",
+      "label": "City Bridge",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1173220"
+    },
+    {
+      "file": "tiles/architecture/bridge-cables.webp",
+      "label": "Bridge Cables",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1513"
+    },
+    {
+      "file": "tiles/architecture/arch-bridge.webp",
+      "label": "Arch Bridge",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/785"
+    },
+    {
+      "file": "tiles/architecture/white-mosque.webp",
+      "label": "White Mosque",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/911888"
+    },
+    {
+      "file": "tiles/architecture/onion-dome-cathedral.webp",
+      "label": "Onion Dome Cathedral",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/842073"
+    },
+    {
+      "file": "tiles/architecture/eiffel-tower.webp",
+      "label": "Eiffel Tower",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/830976"
+    },
+    {
+      "file": "tiles/architecture/stone-arcade.webp",
+      "label": "Stone Arcade",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/329"
+    },
+    {
+      "file": "tiles/architecture/coastal-fortress.webp",
+      "label": "Coastal Fortress",
+      "category": "architecture",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/775538"
+    },
+    {
+      "file": "tiles/household/beach-chairs.webp",
+      "label": "Beach Chairs",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/715763"
+    },
+    {
+      "file": "tiles/household/minimal-chair.webp",
+      "label": "Minimal Chair",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/26634"
+    },
+    {
+      "file": "tiles/household/balloon-chair.webp",
+      "label": "Balloon Chair",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/103143"
+    },
+    {
+      "file": "tiles/household/light-bulb.webp",
+      "label": "Light Bulb",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1239558"
+    },
+    {
+      "file": "tiles/household/pendant-lamps.webp",
+      "label": "Pendant Lamps",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/541374"
+    },
+    {
+      "file": "tiles/household/leather-sofa.webp",
+      "label": "Leather Sofa",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1416078"
+    },
+    {
+      "file": "tiles/household/white-sofa.webp",
+      "label": "White Sofa",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1093371"
+    },
+    {
+      "file": "tiles/household/brown-sofa.webp",
+      "label": "Brown Sofa",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1087618"
+    },
+    {
+      "file": "tiles/household/white-bathtub.webp",
+      "label": "White Bathtub",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/865136"
+    },
+    {
+      "file": "tiles/household/freestanding-bathtub.webp",
+      "label": "Freestanding Bathtub",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/863004"
+    },
+    {
+      "file": "tiles/household/kitchen-sink.webp",
+      "label": "Kitchen Sink",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/592542"
+    },
+    {
+      "file": "tiles/household/double-sinks.webp",
+      "label": "Double Sinks",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/100720"
+    },
+    {
+      "file": "tiles/household/bookcase.webp",
+      "label": "Bookcase",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1256031"
+    },
+    {
+      "file": "tiles/household/bookshelf.webp",
+      "label": "Bookshelf",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/888757"
+    },
+    {
+      "file": "tiles/household/fireplace.webp",
+      "label": "Fireplace",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/744059"
+    },
+    {
+      "file": "tiles/household/black-teapot.webp",
+      "label": "Black Teapot",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1329000"
+    },
+    {
+      "file": "tiles/household/white-teapot.webp",
+      "label": "White Teapot",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1292652"
+    },
+    {
+      "file": "tiles/household/floral-teapot.webp",
+      "label": "Floral Teapot",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/1292653"
+    },
+    {
+      "file": "tiles/household/red-kettle.webp",
+      "label": "Red Kettle",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/42573"
+    },
+    {
+      "file": "tiles/household/pink-vase.webp",
+      "label": "Pink Vase",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/917069"
+    },
+    {
+      "file": "tiles/household/peony-vase.webp",
+      "label": "Peony Vase",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/106629"
+    },
+    {
+      "file": "tiles/household/hydrangea-vase.webp",
+      "label": "Hydrangea Vase",
+      "category": "household",
+      "license": "CC0 1.0",
+      "source": "https://pxhere.com/en/photo/31512"
+    }
+  ]
+}

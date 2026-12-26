@@ -50,3 +50,6 @@ web/e2e/screenshots/
 
 # Compiled load tester binary (use: go run ./scripts/loadtest)
 /loadtest
+
+# Built add-on pack archives (make packs)
+packs/dist/

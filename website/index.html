@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Verity — a self-hosted CAPTCHA that usually shows real people nothing at all</title>
-<meta name="description" content="Verity is a self-hosted, adaptive CAPTCHA platform in one 16.9 MB Go binary: an explainable risk engine, five challenge providers, a 22 KiB Shadow DOM widget, an admin dashboard and SQLite. No external services.">
+<meta name="description" content="Verity is a self-hosted, adaptive CAPTCHA platform in one 16.9 MB Go binary: an explainable risk engine, five challenge providers, a 25 KiB Shadow DOM widget, an admin dashboard and SQLite. No external services.">
 <meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101114" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
@@ -105,7 +105,7 @@
           <div class="spec-row"><dt>Binary</dt><dd>16.90 <small>MB</small></dd></div>
           <div class="spec-row"><dt>Idle memory</dt><dd>22.2 <small>MB RSS</small></dd></div>
           <div class="spec-row"><dt>Passive flow</dt><dd>817 <small>flows/s</small></dd></div>
-          <div class="spec-row"><dt>Widget JS</dt><dd>21.7 <small>KiB gzip</small></dd></div>
+          <div class="spec-row"><dt>Widget JS</dt><dd>24.3 <small>KiB gzip</small></dd></div>
           <div class="spec-row"><dt>Challenge providers</dt><dd>5</dd></div>
           <div class="spec-row"><dt>Runtime dependencies</dt><dd>0</dd></div>
         </dl>
@@ -561,7 +561,7 @@
           <button type="button" class="shot-btn" data-full="assets/img/widget-states.webp" data-caption="Widget states — passive approval, a matching-pairs image challenge and an arithmetic challenge in dark mode." aria-label="Enlarge screenshot: Widget states">
             <img src="assets/img/widget-states.webp" alt="Three Verity widget states side by side: passive approval with a green check and 'Verified', a matching-pairs image challenge with six tiles, and a dark-mode arithmetic challenge asking 'What is 15 − 7?'." width="1200" height="417" loading="lazy" decoding="async">
           </button>
-          <figcaption><span class="fig-no mono">Fig. 6</span><h3>Widget states</h3><p>Passive approval (no interaction), a matching-pairs image challenge and an arithmetic challenge in dark mode. The widget is 22 KiB gzipped, Shadow DOM isolated and keyboard-first.</p></figcaption>
+          <figcaption><span class="fig-no mono">Fig. 6</span><h3>Widget states</h3><p>Passive approval (no interaction), a matching-pairs image challenge and an arithmetic challenge in dark mode. The widget is 25 KiB gzipped, Shadow DOM isolated and keyboard-first.</p></figcaption>
         </figure>
       </div>
     </div>
@@ -590,7 +590,7 @@
         <ol class="steps">
           <li class="step">
             <span class="step-no mono">01</span>
-            <div><h3>Embed the widget</h3><p>One script tag, one container and a public key (<code>pub_…</code>). An “I’m not a bot” checkbox starts verification and opens image, text, arithmetic, audio and proof-of-work challenges in a popup. Styles live in a Shadow DOM, the bundle is 22 KiB gzipped, and the only global is <code>window.Verity</code>.</p></div>
+            <div><h3>Embed the widget</h3><p>One script tag, one container and a public key (<code>pub_…</code>). An “I’m not a bot” checkbox starts verification and opens image, text, arithmetic, audio and proof-of-work challenges in a popup. Styles live in a Shadow DOM, the bundle is 25 KiB gzipped, and the only global is <code>window.Verity</code>.</p></div>
           </li>
           <li class="step">
             <span class="step-no mono">02</span>
@@ -735,9 +735,9 @@ app = VerityWSGIMiddleware(
           <p>1,634 HTTP requests per second end to end (create + redeem), zero errors, zero unexpected challenges.</p>
         </div>
         <div class="stat">
-          <span class="stat-num">21.7 <small>KiB</small></span>
+          <span class="stat-num">24.3 <small>KiB</small></span>
           <span class="stat-label mono">widget JS, gzipped</span>
-          <p>75.9 KB raw — six locales, embedded CSS, popup flow and the proof-of-work worker. The build fails above 35 KB gzipped.</p>
+          <p>82.9 KB raw — six locales, embedded CSS, popup flow and the proof-of-work worker. The build fails above 35 KB gzipped.</p>
         </div>
       </div>
 

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -142,12 +143,16 @@ type browserBody struct {
 }
 
 type createBody struct {
-	SiteKey       string       `json:"sitekey"`
-	Action        string       `json:"action"`
-	Hostname      string       `json:"hostname"`
-	PreferredType string       `json:"preferred_type"`
-	Session       string       `json:"session"`
-	Browser       *browserBody `json:"browser"`
+	SiteKey       string         `json:"sitekey"`
+	Action        string         `json:"action"`
+	Hostname      string         `json:"hostname"`
+	PreferredType string         `json:"preferred_type"`
+	Session       string         `json:"session"`
+	ClientID      string         `json:"client_id"`
+	Ticket        string         `json:"ticket"`
+	TicketNonce   string         `json:"ticket_nonce"`
+	Fingerprint   map[string]any `json:"fingerprint"`
+	Browser       *browserBody   `json:"browser"`
 }
 
 type challengeEnvelope struct {
@@ -226,6 +231,10 @@ func (h *Handler) CreateChallenge(w http.ResponseWriter, r *http.Request) {
 		PreferredType: body.PreferredType,
 		Browser:       browser,
 		SessionToken:  token,
+		ClientID:      body.ClientID,
+		Ticket:        body.Ticket,
+		TicketNonce:   body.TicketNonce,
+		Fingerprint:   body.Fingerprint,
 		HTTP: engine.HTTPMeta{
 			UserAgent: r.UserAgent(),
 			Header:    r.Header.Clone(),
@@ -236,6 +245,14 @@ func (h *Handler) CreateChallenge(w http.ResponseWriter, r *http.Request) {
 		},
 	})
 	if err != nil {
+		if tr, ok := engine.AsTicketRequired(err); ok {
+			middleware.WriteJSON(w, http.StatusForbidden, map[string]any{
+				"error":     map[string]any{"code": engine.CodeTicketRequired, "message": "verification ticket required"},
+				"ticket":    tr.Ticket,
+				"client_id": tr.ClientID,
+			})
+			return
+		}
 		h.writeEngineError(w, err)
 		return
 	}
@@ -328,19 +345,20 @@ func (h *Handler) SiteVerify(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, http.StatusBadRequest, "invalid_request", "could not read request body")
 		return
 	}
-	var secret, response string
+	var secret, response, action, remoteIP string
 	ct := strings.ToLower(strings.TrimSpace(strings.Split(r.Header.Get("Content-Type"), ";")[0]))
 	if ct == "application/json" {
 		var body struct {
 			Secret   string `json:"secret"`
 			Response string `json:"response"`
 			RemoteIP string `json:"remoteip"`
+			Action   string `json:"action"`
 		}
 		if err := json.Unmarshal(raw, &body); err != nil {
 			middleware.WriteError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
 			return
 		}
-		secret, response = body.Secret, body.Response
+		secret, response, action, remoteIP = body.Secret, body.Response, body.Action, body.RemoteIP
 	} else {
 		values, perr := url.ParseQuery(string(raw))
 		if perr != nil && len(raw) > 0 {
@@ -348,6 +366,18 @@ func (h *Handler) SiteVerify(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		secret, response = values.Get("secret"), values.Get("response")
+		action, remoteIP = values.Get("action"), values.Get("remoteip")
+	}
+	if len(action) > 64 {
+		action = ""
+	}
+	if len(remoteIP) > 64 {
+		remoteIP = ""
+	}
+	if remoteIP == "" {
+		remoteIP = h.IP.Resolve(r)
+	} else if net.ParseIP(strings.TrimSpace(remoteIP)) == nil {
+		remoteIP = ""
 	}
 	if len(secret) > 256 || len(response) > 256 {
 		// Oversized inputs are treated as invalid credentials, not as errors.
@@ -360,9 +390,10 @@ func (h *Handler) SiteVerify(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp, serr := h.Engine.SiteVerify(r.Context(), engine.SiteVerifyRequest{
-		Secret:   secret,
-		Response: response,
-		RemoteIP: h.IP.Resolve(r),
+		Secret:         secret,
+		Response:       response,
+		RemoteIP:       remoteIP,
+		ExpectedAction: action,
 	})
 	if serr != nil {
 		h.writeEngineError(w, serr)

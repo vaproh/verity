@@ -24,6 +24,7 @@ import (
 
 	"github.com/vaproh/verity/internal/config"
 	"github.com/vaproh/verity/internal/domain"
+	"github.com/vaproh/verity/internal/netrep"
 	"github.com/vaproh/verity/internal/providers"
 	"github.com/vaproh/verity/internal/ratelimit"
 	"github.com/vaproh/verity/internal/risk/collectors/network"
@@ -50,19 +51,21 @@ var (
 
 // Engine is the orchestrator. It is safe for concurrent use.
 type Engine struct {
-	cfg          *config.Config
-	store        storage.Store
-	registry     *providers.Registry
-	limiter      *ratelimit.Limiter
-	counter      *ratelimit.WindowCounter
-	network      *network.Set
-	secret       []byte
-	baseURL      string
-	log          *slog.Logger
-	now          func() time.Time
-	sessionTTL   time.Duration
-	tokenTTL     time.Duration
-	challengeTTL time.Duration
+	cfg           *config.Config
+	store         storage.Store
+	registry      *providers.Registry
+	limiter       *ratelimit.Limiter
+	counter       *ratelimit.WindowCounter
+	network       *network.Set
+	secret        []byte
+	baseURL       string
+	log           *slog.Logger
+	now           func() time.Time
+	sessionTTL    time.Duration
+	tokenTTL      time.Duration
+	challengeTTL  time.Duration
+	traffic       *trafficTracker
+	verifyCrawler func(id, ip string) bool
 
 	// Audit entries are batched off the request path (see auditLoop). Call
 	// FlushAudits in tests and Close on shutdown to drain the queue.
@@ -88,22 +91,24 @@ func New(ctx context.Context, cfg *config.Config, store storage.Store, registry 
 		return nil, fmt.Errorf("engine: server secret: %w", err)
 	}
 	eng := &Engine{
-		cfg:          cfg,
-		store:        store,
-		registry:     registry,
-		limiter:      ratelimit.NewLimiter(),
-		counter:      ratelimit.NewWindowCounter(),
-		network:      netSet,
-		secret:       secret,
-		baseURL:      cfg.BaseURL,
-		log:          logger,
-		now:          time.Now,
-		sessionTTL:   time.Duration(cfg.Sessions.ExpirationSeconds) * time.Second,
-		tokenTTL:     time.Duration(cfg.Tokens.ExpirationSeconds) * time.Second,
-		challengeTTL: ChallengeTTL,
-		auditCh:      make(chan *domain.AuditLog, 8192),
-		auditFlush:   make(chan chan struct{}),
-		auditDone:    make(chan struct{}),
+		cfg:           cfg,
+		store:         store,
+		registry:      registry,
+		limiter:       ratelimit.NewLimiter(),
+		counter:       ratelimit.NewWindowCounter(),
+		network:       netSet,
+		secret:        secret,
+		baseURL:       cfg.BaseURL,
+		log:           logger,
+		now:           time.Now,
+		sessionTTL:    time.Duration(cfg.Sessions.ExpirationSeconds) * time.Second,
+		tokenTTL:      time.Duration(cfg.Tokens.ExpirationSeconds) * time.Second,
+		challengeTTL:  ChallengeTTL,
+		traffic:       newTrafficTracker(),
+		verifyCrawler: netrep.VerifiedCrawler,
+		auditCh:       make(chan *domain.AuditLog, 8192),
+		auditFlush:    make(chan chan struct{}),
+		auditDone:     make(chan struct{}),
 	}
 	go eng.auditLoop()
 	return eng, nil
@@ -173,6 +178,10 @@ type CreateRequest struct {
 	PreferredType string
 	Browser       domain.BrowserReport
 	SessionToken  string
+	ClientID      string
+	Ticket        string
+	TicketNonce   string
+	Fingerprint   map[string]any
 	HTTP          HTTPMeta
 }
 
@@ -206,21 +215,31 @@ type VerifyResponse struct {
 
 // SiteVerifyRequest is the input to SiteVerify.
 type SiteVerifyRequest struct {
-	Secret   string
-	Response string
-	RemoteIP string
-	SiteHost string
+	Secret         string
+	Response       string
+	RemoteIP       string
+	SiteHost       string
+	ExpectedAction string
 }
 
 // SiteVerifyResult is the reCAPTCHA-style redemption response.
+type AgentVerdict struct {
+	Class    string `json:"class"`
+	Crawler  string `json:"crawler,omitempty"`
+	Verified bool   `json:"verified"`
+}
+
 type SiteVerifyResult struct {
-	Success       bool      `json:"success"`
-	SiteKey       string    `json:"sitekey,omitempty"`
-	Action        string    `json:"action,omitempty"`
-	Hostname      string    `json:"hostname,omitempty"`
-	ChallengeTS   time.Time `json:"challenge_ts,omitempty"`
-	ChallengeType string    `json:"challenge_type,omitempty"`
-	ErrorCodes    []string  `json:"error-codes"`
+	Success       bool          `json:"success"`
+	SiteKey       string        `json:"sitekey,omitempty"`
+	Action        string        `json:"action,omitempty"`
+	Hostname      string        `json:"hostname,omitempty"`
+	ChallengeTS   time.Time     `json:"challenge_ts,omitempty"`
+	ChallengeType string        `json:"challenge_type,omitempty"`
+	Assurance     int           `json:"assurance,omitempty"`
+	Access        string        `json:"access,omitempty"`
+	Agent         *AgentVerdict `json:"agent,omitempty"`
+	ErrorCodes    []string      `json:"error-codes"`
 }
 
 func failSiteVerify(code string) *SiteVerifyResult {
@@ -535,6 +554,62 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 	requestsLastMinute := e.counter.Sum("req:"+ipHash, time.Minute, now)
 	sessionChallengeIP := e.counter.Sum("chal:"+ipHash, 10*time.Minute, now)
 
+	// 2b. Agent-hardened gate: traffic state and pre-challenge ticket PoW.
+	var fpHash string
+	if e.Hardened() {
+		fpHash = e.FingerprintHash(req.Fingerprint)
+		e.traffic.setThresholds(site.ID, cfg.Traffic.GuardedAbusePerMin, cfg.Traffic.AttackAbusePerMin)
+		trafficMode, _ := e.TrafficMode(ctx, site.ID)
+		if trafficMode == "block_new" {
+			return nil, &Error{Code: CodeTrafficBlocked, Message: "new verifications are temporarily unavailable", Status: http.StatusTooManyRequests, RetryAfter: 60}
+		}
+		clientID := strings.TrimSpace(req.ClientID)
+		validClient := e.ValidClientID(clientID)
+		suspicious := fingerprintSuspicious(req.Fingerprint)
+		// Known crawlers/agents are handled by the agent policy (block, limited
+		// token, or a PoW challenge); they skip the pre-challenge ticket.
+		agentHandled := e.evaluateAgentPolicy(cfg, req.HTTP.UserAgent, req.HTTP.IP).Matched
+		needTicket := !agentHandled && (!validClient || trafficMode == "under_attack" || suspicious)
+		if needTicket {
+			ticketOK := false
+			if validClient && req.Ticket != "" && req.TicketNonce != "" {
+				tid, texp, _, verr := e.VerifyTicketProof(req.Ticket, req.TicketNonce, site.ID, clientID, now)
+				if verr == nil {
+					used, uerr := e.store.UseTicket(ctx, tid, texp, now)
+					if uerr != nil {
+						e.log.Error("ticket consume failed", "error", uerr)
+						return nil, internalErr(uerr)
+					}
+					ticketOK = used
+				}
+			}
+			if !ticketOK {
+				if !validClient {
+					if berr := e.chargeNewClient(ctx, site.ID, req.HTTP.IP, now); berr != nil {
+						return nil, berr
+					}
+					clientID = e.newClientID()
+				}
+				diff := cfg.Traffic.TicketDifficulty
+				if diff < 8 {
+					diff = 14
+				}
+				if trafficMode == "guarded" {
+					diff += 2
+				} else if trafficMode == "under_attack" {
+					diff += 4
+				}
+				if suspicious {
+					diff += 2
+				}
+				if diff > 24 {
+					diff = 24
+				}
+				return nil, &TicketRequired{Ticket: e.IssueTicket(site.ID, clientID, now, diff), ClientID: clientID}
+			}
+		}
+	}
+
 	// Resolve the session before evaluating risk so the session limit applies.
 	uaHash := token.Hash(req.HTTP.UserAgent)
 	var (
@@ -618,6 +693,19 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 	if e.network != nil {
 		netFacts = e.network.Lookup(req.HTTP.IP)
 	}
+	hostingProvider, hosting := netrep.Hosting(req.HTTP.IP)
+	if hosting {
+		netFacts.Hosting = true
+		if netFacts.HostingFeed == "" {
+			netFacts.HostingFeed = hostingProvider
+		}
+	}
+	if pk, ok := netrep.Proxy(req.HTTP.IP); ok {
+		netFacts.Proxy = true
+		if pk == "tor" || pk == "vpn" {
+			netFacts.VPN = true
+		}
+	}
 	riskIn := &domain.RiskInput{
 		Now:     now,
 		SiteID:  site.ID,
@@ -647,6 +735,19 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 	// 4. Evaluate risk with a deterministic, explainable policy.
 	policy := policies.FromSiteConfig(cfg.Risk)
 	report := riskengine.New(policy).Evaluate(riskIn)
+	if e.Hardened() && hosting {
+		points := 50
+		report.Signals = append(report.Signals, domain.Signal{
+			Name: "network.hosting", Category: "network", Value: hostingProvider, Confidence: 0.95,
+			Available: true, Explanation: "client IP is in a datacenter/hosting range", Disposition: "unknown", Points: points,
+		})
+		if fingerprintSuspicious(req.Fingerprint) {
+			report.Band = domain.BandBlock
+		} else if report.Band != domain.BandBlock {
+			report.Band = domain.BandStrong
+		}
+		report.Action = report.Band
+	}
 
 	// 5. Select an action from the risk band.
 	e.counter.Inc("req:"+ipHash, now)
@@ -681,6 +782,56 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 		return nil, &Error{Code: CodeRiskBlocked, Message: "request blocked by risk policy", Status: http.StatusTooManyRequests, RetryAfter: 60}
 	}
 
+	// 5b. Agent-hardened policy: agent verdict, assurance floor and mint budgets.
+	if e.Hardened() {
+		ag := e.evaluateAgentPolicy(cfg, req.HTTP.UserAgent, req.HTTP.IP)
+		if ag.Matched && ag.Action == "block" {
+			e.audit(ctx, site.ID, "system", "agent.blocked", "warn", "agent blocked by policy", map[string]any{
+				"class": ag.Class, "crawler": ag.Crawler, "verified": ag.Verified,
+			})
+			if newSession == nil {
+				_ = e.store.TouchSession(ctx, session.ID, now)
+			}
+			return nil, &Error{Code: CodeAgentBlocked, Message: "automated access blocked", Status: http.StatusForbidden}
+		}
+		ap := EffectiveActionPolicy(cfg, action)
+		if ag.Matched && (ag.Action == "allow" || ag.Action == "limited") {
+			if berr := e.enforceMintBudgets(ctx, site.ID, action, req.HTTP.IP, ap, now); berr != nil {
+				return nil, berr
+			}
+			return e.issuePolicyToken(ctx, site, cfg, ag, action, hostname, session, newSession, newToken, report, now, fpHash)
+		}
+		if ag.Matched && ag.Action == "challenge" {
+			usePassive = false
+			if bandAction == domain.BandPassive || bandAction == domain.BandMonitor {
+				bandAction = domain.BandMonitor
+			}
+			if ag.ChallengeProvider == "" || ag.ChallengeProvider == "pow" {
+				forced = domain.ProviderPoW
+			} else {
+				forced = ""
+			}
+		}
+		minAss := assuranceFromPolicy(ap.MinAssurance)
+		switch {
+		case minAss >= 3:
+			bandAction = domain.BandStrong
+			usePassive = false
+		case minAss == 2 && (bandAction == domain.BandPassive || bandAction == domain.BandMonitor):
+			bandAction = domain.BandChallenge
+			usePassive = false
+		case minAss == 1 && bandAction == domain.BandPassive:
+			bandAction = domain.BandMonitor
+			usePassive = false
+		}
+		if report.Band == domain.BandPassive && bandAction == domain.BandPassive && !cfg.Challenge.PassiveApproval {
+			usePassive = false
+		}
+		if berr := e.enforceMintBudgets(ctx, site.ID, action, req.HTTP.IP, ap, now); berr != nil {
+			return nil, berr
+		}
+	}
+
 	if usePassive {
 		plainTok, tokHash, terr := token.NewVerificationToken()
 		if terr != nil {
@@ -694,13 +845,19 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 			MaxAttempts: 1, RiskScore: report.Score, RiskBand: report.Band,
 			CreatedAt: now, ExpiresAt: now.Add(e.challengeTTL), UpdatedAt: now,
 		}
+		bindMode, bindHash := e.bindRemoteIPFor(cfg, action, req.HTTP.IP)
 		tok := &domain.VerificationToken{
 			ID: token.NewID(token.PrefixTokenID, 12), TokenHash: tokHash, SiteID: site.ID,
 			ChallengeID: chID, SessionID: session.ID, Action: action, Hostname: hostname,
-			CreatedAt: now, ExpiresAt: now.Add(e.tokenTTL),
+			CreatedAt: now, ExpiresAt: now.Add(e.tokenTTLFor(cfg, action)),
+			Assurance: 0, BindRemoteIP: bindMode, RemoteIPHash: bindHash,
+		}
+		decision := e.decisionData(session.ID, chID, report)
+		if fpHash != "" {
+			decision["fingerprint_hash"] = fpHash
 		}
 		audits := []*domain.AuditLog{
-			e.buildAudit(site.ID, "system", "risk.decision", "info", "risk evaluated", e.decisionData(session.ID, chID, report)),
+			e.buildAudit(site.ID, "system", "risk.decision", "info", "risk evaluated", decision),
 			e.buildAudit(site.ID, "system", "challenge.verified", "info", "passive verification issued a token", map[string]any{
 				"challenge_id": chID, "provider": domain.ProviderPassive, "risk_score": report.Score, "risk_band": report.Band,
 			}),
@@ -1103,10 +1260,19 @@ func (e *Engine) VerifyChallenge(ctx context.Context, req VerifyRequest) (*Verif
 		if terr != nil {
 			return nil, internalErr(terr)
 		}
+		ttl := e.tokenTTL
+		bindMode, bindHash := "off", ""
+		if e.Hardened() {
+			if _, scfg, serr := e.store.GetSiteWithConfig(ctx, ch.SiteID); serr == nil {
+				ttl = e.tokenTTLFor(scfg, ch.Action)
+				bindMode, bindHash = e.bindRemoteIPFor(scfg, ch.Action, req.IP)
+			}
+		}
 		tok := &domain.VerificationToken{
 			ID: token.NewID(token.PrefixTokenID, 12), TokenHash: hash, SiteID: ch.SiteID,
 			ChallengeID: ch.ID, SessionID: ch.SessionID, Action: ch.Action, Hostname: ch.Hostname,
-			CreatedAt: now, ExpiresAt: now.Add(e.tokenTTL), Provider: ch.Provider,
+			CreatedAt: now, ExpiresAt: now.Add(ttl), Provider: ch.Provider,
+			Assurance: domain.AssuranceForProvider(ch.Provider), BindRemoteIP: bindMode, RemoteIPHash: bindHash,
 		}
 		verifyMS := int(now.Sub(started).Milliseconds())
 		if verifyMS < 0 {
@@ -1236,8 +1402,38 @@ func (e *Engine) SiteVerify(ctx context.Context, req SiteVerifyRequest) (*SiteVe
 		if chType == "" {
 			chType = domain.ProviderPassive
 		}
+		// Optional server-enforced action check (SDK middlewares always send it).
+		if req.ExpectedAction != "" && req.ExpectedAction != tok.Action {
+			e.audit(ctx, site.ID, "system", "token.action_mismatch", "warn", "verification token action mismatch", map[string]any{
+				"token_id": tok.ID, "expected": req.ExpectedAction, "actual": tok.Action,
+			})
+			return failSiteVerify(SiteVerifyActionMismatch), nil
+		}
+		// Optional per-action remote-IP binding.
+		if tok.BindRemoteIP == "exact" || tok.BindRemoteIP == "subnet" {
+			if strings.TrimSpace(req.RemoteIP) == "" {
+				return failSiteVerify(SiteVerifyMissingRemoteIP), nil
+			}
+			var got string
+			if tok.BindRemoteIP == "exact" {
+				got = token.HMAC(e.secret, "ipbind:exact:"+strings.TrimSpace(req.RemoteIP))
+			} else {
+				got = token.HMAC(e.secret, "ipbind:subnet:"+prefixBucket(req.RemoteIP))
+			}
+			if subtle.ConstantTimeCompare([]byte(got), []byte(tok.RemoteIPHash)) != 1 {
+				e.audit(ctx, site.ID, "system", "token.ip_mismatch", "warn", "verification token remote IP mismatch", map[string]any{
+					"token_id": tok.ID,
+				})
+				return failSiteVerify(SiteVerifyIPMismatch), nil
+			}
+		}
+		assurance := tok.Assurance
+		if assurance == 0 && chType != domain.ProviderPassive {
+			assurance = domain.AssuranceForProvider(chType)
+		}
 		e.audit(ctx, site.ID, "system", "token.consumed", "info", "verification token redeemed", map[string]any{
 			"token_id": tok.ID, "challenge_id": tok.ChallengeID, "challenge_type": chType, "action": tok.Action,
+			"assurance": assurance, "access": tok.Access,
 		})
 		siteKey := ""
 		if keys, kerr := e.store.ListKeys(ctx, site.ID); kerr == nil {
@@ -1248,10 +1444,15 @@ func (e *Engine) SiteVerify(ctx context.Context, req SiteVerifyRequest) (*SiteVe
 				}
 			}
 		}
-		return &SiteVerifyResult{
+		out := &SiteVerifyResult{
 			Success: true, SiteKey: siteKey, Action: tok.Action, Hostname: tok.Hostname,
-			ChallengeTS: tok.CreatedAt.UTC(), ChallengeType: chType, ErrorCodes: []string{},
-		}, nil
+			ChallengeTS: tok.CreatedAt.UTC(), ChallengeType: chType, Assurance: assurance,
+			Access: tok.Access, ErrorCodes: []string{},
+		}
+		if tok.AgentClass != "" {
+			out.Agent = &AgentVerdict{Class: tok.AgentClass, Crawler: tok.AgentCrawler, Verified: tok.AgentVerified}
+		}
+		return out, nil
 	case storage.ConsumeAlreadyUsed, storage.ConsumeExpired:
 		if res.Status == storage.ConsumeAlreadyUsed {
 			e.event(ctx, domain.ScopeTokenReuse, ipHash, site.ID, "token_id="+tokenID(res.Token))

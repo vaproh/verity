@@ -92,6 +92,7 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 	mux.HandleFunc("POST /api/v1/challenges/{id}/verify", pub.VerifyChallenge)
 	mux.HandleFunc("POST /api/v1/siteverify", pub.SiteVerify)
 	mux.HandleFunc("GET /api/v1/assets/{id}/image", pub.AssetImage)
+	mux.HandleFunc("GET /c/{token}", pub.Canary)
 	mux.HandleFunc("GET /widget.js", pub.WidgetJS)
 	mux.HandleFunc("GET /api/v1/widget.js", pub.WidgetJS)
 	mux.HandleFunc("GET /widget.css", pub.WidgetCSS)

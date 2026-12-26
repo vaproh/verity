@@ -271,12 +271,18 @@ func insertToken(ctx context.Context, tx *sql.Tx, ch *domain.Challenge, tok *dom
 	if createdAt.IsZero() {
 		createdAt = now
 	}
+	agentVerified := 0
+	if tok.AgentVerified {
+		agentVerified = 1
+	}
 	_, err := tx.ExecContext(ctx,
 		`INSERT INTO verification_tokens(id, token_hash, site_id, challenge_id, session_id, action, hostname,
-			created_at, expires_at, consumed_at, consumed_ip_hash)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')`,
+			created_at, expires_at, consumed_at, consumed_ip_hash, assurance, bind_remoteip, remote_ip_hash,
+			access, agent_class, agent_crawler, agent_verified)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?)`,
 		tok.ID, tok.TokenHash, siteID, ch.ID, sessionID, action, hostname,
-		ms(createdAt), ms(tok.ExpiresAt), timePtrMs(tok.ConsumedAt))
+		ms(createdAt), ms(tok.ExpiresAt), timePtrMs(tok.ConsumedAt),
+		tok.Assurance, tok.BindRemoteIP, tok.RemoteIPHash, tok.Access, tok.AgentClass, tok.AgentCrawler, agentVerified)
 	if err != nil {
 		return mapErr(err)
 	}

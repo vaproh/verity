@@ -78,17 +78,38 @@ type PublicChallenge struct {
 
 // VerificationToken is the server-side record of an issued verification token.
 type VerificationToken struct {
-	ID          string
-	TokenHash   string
-	SiteID      string
-	ChallengeID string
-	SessionID   string
-	Action      string
-	Hostname    string
-	CreatedAt   time.Time
-	ExpiresAt   time.Time
-	ConsumedAt  *time.Time
-	Provider    string // provider of the originating challenge (joined)
+	ID            string
+	TokenHash     string
+	SiteID        string
+	ChallengeID   string
+	SessionID     string
+	Action        string
+	Hostname      string
+	CreatedAt     time.Time
+	ExpiresAt     time.Time
+	ConsumedAt    *time.Time
+	Provider      string // provider of the originating challenge (joined)
+	Assurance     int    // 0 passive, 1 pow, 2 interactive, 3 strong
+	BindRemoteIP  string // off | exact | subnet
+	RemoteIPHash  string
+	Access        string // "" normal, "full" | "limited" (policy tokens)
+	AgentClass    string
+	AgentCrawler  string
+	AgentVerified bool
+}
+
+// IntegrityMarker is an admin-created canary used by integrity checks.
+type IntegrityMarker struct {
+	ID        string     `json:"id"`
+	SiteID    string     `json:"site_id"`
+	Label     string     `json:"label"`
+	Kind      string     `json:"kind"` // field | link | marker
+	TokenHash string     `json:"-"`
+	Token     string     `json:"token,omitempty"`
+	URL       string     `json:"url,omitempty"`
+	Hits      int        `json:"hits"`
+	CreatedAt time.Time  `json:"created_at"`
+	ExpiresAt *time.Time `json:"expires_at"`
 }
 
 // Asset is an image available to the image provider.

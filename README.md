@@ -12,7 +12,7 @@ One small Go binary. Five challenge types. An explainable risk engine. Zero exte
   <a href="https://github.com/vaproh/verity/releases/latest"><img src="https://img.shields.io/github/v/release/vaproh/verity?color=4f46e5" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4f46e5.svg" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white" alt="Go 1.26+">
-  <img src="https://img.shields.io/badge/widget-22%20KB%20gzip-15803d" alt="Widget 22 KB gzipped">
+  <img src="https://img.shields.io/badge/widget-22%20KB%20gzip-15803d" alt="Widget 25 KB gzipped">
   <img src="https://img.shields.io/badge/runtime%20deps-0-15803d" alt="No runtime dependencies">
   <a href="https://vaproh.github.io/verity/"><img src="https://img.shields.io/badge/docs-vaproh.github.io%2Fverity-4f46e5" alt="Documentation"></a>
 </p>
@@ -56,7 +56,7 @@ No Redis. No Postgres. No third-party verification APIs. No telemetry phoning ho
 - **Adaptive, not annoying.** A deterministic risk score chooses between passive approval, a silent proof-of-work, an interactive challenge, a stronger challenge, or a block. Real browsers usually see nothing at all; `curl` and headless browsers get challenged.
 - **Explainable by design.** Every decision lists its signals — name, category, value, confidence, availability, disposition, points and a plain-English explanation. No opaque "risk: 0.73".
 - **Five challenge providers.** Proof of work (Web Worker), arithmetic, image selection (3 modes), text recognition and an accessibility audio challenge. All answers stay server-side.
-- **Beautiful, accessible widget.** 22 KB gzipped, Shadow DOM isolated, light/dark/auto themes, size variants, CSS custom properties, six languages, keyboard-first, reduced-motion aware, audio alternative. Passes axe with zero violations.
+- **Beautiful, accessible widget.** 25 KB gzipped, Shadow DOM isolated, light/dark/auto themes, size variants, CSS custom properties, six languages, keyboard-first, reduced-motion aware, audio alternative. Passes axe with zero violations.
 - **Privacy-first.** No canvas/audio/font fingerprinting, no cross-site device IDs, no cookies on the public API. IPs and user agents are stored only as keyed hashes (IPv6 grouped by /64). No external requests at runtime.
 - **Serious about tokens.** 256-bit opaque tokens, stored only as SHA-256 hashes, site/action/session/hostname-bound, single-use, atomically consumed in SQLite. A replay test with 40 concurrent requests yields exactly one winner.
 - **Self-hosting is the happy path.** Docker image, Compose examples (plain + Caddy), systemd unit, standalone cross-platform binaries, YAML + environment overrides, and production safety checks that refuse to start with weak defaults.
@@ -334,6 +334,43 @@ The wrappers expose `reset()`, `execute()` and `getResponse()` via refs/exports 
 
 [Architecture details →](docs/ARCHITECTURE.md)
 
+## Agent-hardened by default
+
+Verity 2.0 assumes automated agents will read the docs and try to get through:
+headless/markdown browsers (Moli, Lightpanda), accessibility-tree agents
+(Playwright MCP, Browser Use), stealth browsers (Camoufox/Camoucat) and proxy
+farms. In `production` mode every site gets:
+
+- **Pre-challenge proof-of-work tickets** for new or suspicious clients and
+  during escalated traffic modes, plus signed client identities whose creation
+  is budgeted per IP and /24 /64 prefix.
+- **Action policies**: minimum assurance (PoW by default), short token TTLs,
+  optional remote-IP binding, and persistent per-action mint quotas
+  (minute/hour/day) enforced in SQLite.
+- **Datacenter/hosting reputation** from embedded offline CIDR feeds
+  (`internal/netrep`), raising VPS/cloud traffic to a strong challenge and
+  blocking it when combined with automation signals.
+- **Crawler and agent policy**: AI-training crawlers blocked; verified AI
+  search engines and search crawlers get short-lived `limited` tokens with
+  quotas; unverified/spoofed crawlers get a PoW challenge.
+- **Automatic traffic modes** — `normal → guarded → under_attack` with a manual
+  `block_new` override, surfaced in the dashboard.
+- **Integrity markers (canaries)** under randomized `/c/{token}` URLs; hits
+  feed abuse counters, can escalate traffic mode and always return 404.
+- **Privacy-friendly fingerprints** and widget interaction summaries: only a
+  salt-rotated keyed hash is stored; signals can raise friction but never
+  lower risk or grant passive approval.
+- **SDK enforcement** (`assurance`, `access`, `agent`, action checks) so
+  backend routes can reject limited or low-assurance tokens for writes.
+
+Existing installations adopt the hardened profile on upgrade; relax it per
+site in the dashboard under **Access**. Runtime is white-labelable
+(`widget.branding=false`, custom `widget.logo`, generic errors, no version
+banners): the source stays public, the wall does not have to advertise it.
+See `docs/SECURITY.md` for the threat model and honest limits — a real browser
+driven by a determined operator can still solve a single challenge; the win is
+cost, throughput caps and token scope.
+
 ## Challenge providers
 
 | Provider | What the visitor does | Implementation notes |
@@ -357,11 +394,11 @@ Everything below is server-observed except the optional browser report, which is
 | **Browser report** | JS executed, WebCrypto, Worker availability and init timing — things a script-less client cannot report. |
 | **Session** | New vs returning session, invalid/expired session tokens, user-agent changes within a session, history of verified sessions (small trust bonus). |
 | **Behavior** | Challenge creation rate per session and IP, request rate, failed attempts, token reuse, implausibly fast solves, session mismatches, probing unknown challenge IDs. |
-| **Network** (optional, off by default) | Static reputation feeds (blocklist / hosting / VPN / proxy) loaded from local files. No feeds configured → all network signals are unavailable and contribute **zero**. VPN/proxy/hosting are never treated as proof of abuse. |
+| **Network** | Embedded offline reputation (`internal/netrep`): datacenter/cloud hosting CIDRs and Tor/proxy ranges, plus optional static feeds. In production, hosting traffic is raised to a strong challenge (and blocked with `webdriver`); VPN/proxy/hosting are never treated as proof of abuse on their own. Optional feed collectors remain available. |
 
 Each signal carries `name`, `category`, `value`, `confidence`, `available`, `disposition` (`normal`, `suspicious`, `confirmed_abuse`, `unknown`), `explanation` and `points`. The score is `clamp(Σ round(points × confidence × weight), 0, 100)`. Unavailable signals are shown in the dashboard but never add risk. Site admins can toggle collectors, change thresholds and override per-signal weights; the **Browser intelligence** page shows every recent decision with its full signal breakdown.
 
-**No invasive fingerprinting:** no canvas, audio or font probing, no persistent cross-site identifiers, no third-party calls. Verification of all of the above lives in [`internal/risk`](internal/risk).
+**Privacy-preserving fingerprints:** the widget sends a bounded environment vector (timezone, languages, screen bucket, hardware hints, `webdriver`, hashed canvas/WebGL digests). The server stores only a salted, keyed hash with short retention — no raw values, no cross-site identifiers, no third-party calls. Fingerprint claims are additive risk only and can never lower a score or grant passive approval. Verification of the above lives in [`internal/risk`](internal/risk) and [`internal/netrep`](internal/netrep).
 
 ## Configuration
 
@@ -388,6 +425,9 @@ YAML file plus environment overrides. Copy [`verity.yaml.example`](verity.yaml.e
 Per-site settings live in the dashboard (or `PATCH /api/v1/admin/sites/{id}`): widget appearance, challenge orders and provider options, audio alternative, risk thresholds/collectors/weights, allowed origins and hostnames. Data lives in `<data_dir>/verity.db` (SQLite, WAL) and `<data_dir>/assets/uploads/`; memories of tokens, answers and sessions are all server-side. Migrations are embedded SQL applied once at startup.
 
 ## Admin dashboard
+
+The **Access** page configures action policies (assurance floor, TTL, IP binding, mint quotas), the crawler/agent policy and its balanced preset, traffic modes (`normal`, `guarded`, `under_attack`, `block_new` / automatic), and integrity markers with live hit counts. Runtime branding can be disabled (`widget.branding: false`) or replaced with a custom logo.
+
 
 Served at `/admin/` from the same binary. Sign in with the configured admin credentials; mutations require a per-session CSRF token and a `SameSite=Strict` cookie. The console ships with **System / Light / Dark** themes and four accent schemes (**Ultramarine**, **Emerald**, **Rose**, **Slate**), persisted per browser in `localStorage`.
 
@@ -452,13 +492,13 @@ Measured on the development host — an Intel Xeon E3-1240 V2 (8 threads, 2012-e
 |---|---|---|
 | Binary size (linux/amd64, stripped) | < 15 MB | **16.90 MB** / 16.11 MiB (pure-Go SQLite + embedded packs/fonts) — ~13 % over target |
 | Idle resident memory | < 30 MB | **22.2 MB** (55.8 MB after a 50-worker load test) |
-| Widget JS (gzip) | < 35 KB | **21.7 KiB** (75.9 KB raw, 22,256 bytes gzipped) |
+| Widget JS (gzip) | < 35 KB | **24.3 KiB** (82.9 KB raw, 24,889 bytes gzipped) |
 | Configuration API (sequential) | p95 < 20 ms | **0.33 ms/op** in-process benchmark (incl. loopback HTTP) |
 | Token verification `siteverify` (sequential) | p95 < 10 ms | **0.92 ms/op** |
 | Challenge creation (sequential) | p95 < 30 ms | **1.9–2.3 ms/op** (passive and bot paths) |
 | Full passive flow under load | — | **817 completed flows/s** (1,634 HTTP req/s) at 50 concurrent workers; p50 30 ms / p95 74 ms for challenge creation, p50 17 ms / p95 61 ms for `siteverify`; 0 errors in a 15 s run |
 
-What makes it fast: a single process, no ORM, no Redis, embedded assets, an in-memory limiter, one-transaction passive flow, batched audit writes (off the request path), bounded SQLite connections, and a 22 KB widget. The host is older than most laptops; on current hardware expect proportionally more throughput. The load-test figures use lifted per-IP limits with `X-Forwarded-For` rotation to simulate many independent visitors — they describe throughput, not a guarantee for your VPS.
+What makes it fast: a single process, no ORM, no Redis, embedded assets, an in-memory limiter, one-transaction passive flow, batched audit writes (off the request path), bounded SQLite connections, and a 25 KB widget. The host is older than most laptops; on current hardware expect proportionally more throughput. The load-test figures use lifted per-IP limits with `X-Forwarded-For` rotation to simulate many independent visitors — they describe throughput, not a guarantee for your VPS.
 
 ## Documentation
 

@@ -99,3 +99,77 @@ All randomness comes from `crypto/rand`. Verification tokens live 120 seconds by
 - Third-party reputation lookups that phone home by default.
 - Malware scanning of uploaded images beyond content validation and full decode.
 - Protection against an attacker who controls the victim's browser or network.
+
+## Threats considered (agent-hardened profile)
+
+Verity 2.0 treats automated agents as the default threat, including real
+browser agents that can solve CAPTCHAs, stealth browsers (Camoufox/Camoucat/
+Camouwolf, patched Chromium/Firefox, humanised input) and proxy-rotated farms.
+No CAPTCHA can prove a human: the goal is to make abuse expensive, cap its
+throughput, and narrow what a token can do.
+
+Active by default in production (`env: production`) on all sites:
+
+- **Pre-challenge ticket PoW** for new/untrusted clients, suspicious
+  fingerprints and `under_attack` sites. Client identities (`vcid_…`) are
+  server-signed opaque tokens; creating a new one consumes IP, /24-/64-prefix
+  and site budgets.
+- **Action policy** floors assurance (`pow` default, so passive approval is
+  off unless an owner explicitly relaxes it), shortens token TTLs, optionally
+  binds a token to the client IP (`exact` or subnet /24-ish /64), and enforces
+  per-action mint quotas (minute, hour, day) plus prefix budgets in SQLite.
+- **Datacenter/hosting reputation** from embedded offline CIDR feeds
+  (`internal/netrep`): hosting IPs are raised to the strong band (with an
+  explained `network.hosting` signal) and combined with `webdriver` are
+  blocked. Tor exits and proxy ranges raise network reputation. No external
+  DNS or network lookup happens on the request path.
+- **Automatic traffic modes** per site: `normal → guarded → under_attack`
+  driven by measured abuse (rate limits, budget denials, canary hits) with
+  cool-down, plus admin manual override and a `block_new` freeze. Transitions
+  are audited (`traffic.mode_changed`).
+- **Crawler/agent policy**: generated UA catalogue plus embedded verified
+  crawler IP ranges. Balanced preset: AI-training crawlers blocked; verified
+  AI search and search engines get short-lived `limited` tokens with
+  per-minute/day quotas; unverified or spoofed crawlers are challenged with
+  proof of work; human browsers are untouched.
+- **Privacy-friendly fingerprints**: the widget sends a small environment
+  vector; the server stores only a salted, keyed hash and never raw values or
+  cross-site identifiers. `webdriver`/headless signals are additive only —
+  they raise friction, never lower risk or grant passive approval.
+- **Integrity markers (canaries)**: randomized `vc_…` links served under
+  `/c/{token}`. Hitting one records `integrity.canary_hit`, counts five abuse
+  events, can escalate the traffic mode, and always returns a generic 404.
+- **Solver-farm resistance**: single-use short-lived action-scoped tokens,
+  optional action/IP binding enforced on `siteverify`, persistent budgets by
+  IP / prefix / action / site, and audit visibility. Verified checks are
+  atomic and answers never leave the server.
+
+### Open source and white-label
+
+The repository is public: assume an attacker reads every line. Security does
+not depend on secrecy of the algorithm; it depends on per-install secrets
+(ticket/client/canary signatures, IP/fingerprint salts), server-side budgets,
+traffic modes, and operational controls. Runtime branding is configurable:
+disable `widget.branding` and set `widget.logo` (or host a custom build) so a
+deployment can present a neutral custom verification wall without advertising
+its backend. Public responses omit vendor/version strings, the health endpoint
+returns only status, and endpoints use neutral names (`challenges`,
+`tickets`, `integrity`, `traffic`). Obscurity only slows commodity scanners; a
+dedicated attacker who reads the source and probes behaviour is contained by
+economics and policy, not by hiding the code.
+
+### Honest limits
+
+- A real browser driven by a competent automation stack, or a human solving
+  one token, can pass a single challenge. High-value actions should still
+  require account authentication/passkeys and business rate limits; use
+  SDK `WithRequireAssurance` / `RequireAssurance` / `allow_limited=false` so
+  `limited` or low-assurance tokens cannot perform writes.
+- Residential/mobile proxies defeat datacenter feeds; subnet/ASN/site budgets,
+  tickets and canaries carry that tier.
+- Simple image/text CAPTCHAs are solvable by OCR/LLM solvers; treat them as
+  cost raisers only. Proof of work and mint quotas are the primary toll.
+- Automatic traffic escalation is in-memory per process with a 5-minute
+  cool-down; manual overrides and the current mode persist in SQLite.
+- Canary links only detect parties that actually follow/use them; they cannot
+  detect a passive reader of a public repository.

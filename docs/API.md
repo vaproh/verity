@@ -366,3 +366,148 @@ func main() {
 ```
 
 The middleware reads the token from the `X-Verity-Token` header, an `Authorization: Bearer vfy_...` header, or a form/query field named `verity_token` (configurable with `TokenSource`). It calls `POST /api/v1/siteverify`, enforces the configured action and returns `403` JSON errors for missing, invalid, expired, replayed or wrong-action tokens. `verity.Client` exposes `SiteVerify(ctx, token, remoteIP)` for custom flows.
+
+## Agent-hardened protocol
+
+Verity ships an agent-hardened profile that is active when `env: production`.
+It adds pre-challenge proof-of-work tickets, signed client identities,
+action policies, persistent budgets, traffic modes, crawler/agent policy and
+integrity markers (canaries). Names in the public protocol are intentionally
+generic.
+
+### Challenge creation fields
+
+`POST /api/v1/challenges` accepts the existing fields plus:
+
+| Field | Description |
+|---|---|
+| `client_id` | Signed opaque client identity (`vcid_…`) previously returned by a `ticket_required` response; safe to store in `localStorage`. |
+| `ticket` | Opaque `vt_…` ticket returned by `ticket_required`. Single use. |
+| `ticket_nonce` | Decimal nonce such that `SHA-256("verity-ticket-v1:" + ticket + ":" + nonce)` has at least the ticket's leading zero bits. |
+| `fingerprint` | Privacy-preserving environment vector from the widget (locale, timezone, screen bucket, canvas/WebGL hashed digest, `webdriver`, etc.). Only a keyed short-lived hash is stored; raw values are never persisted. |
+
+In production, a new/unknown client, an untrusted/suspicious fingerprint
+(`webdriver`, headless platform), or a site in `under_attack` mode receives:
+
+```http
+HTTP/1.1 403 Forbidden
+```
+```json
+{
+  "error": {"code": "ticket_required", "message": "verification ticket required"},
+  "ticket": {"ticket": "vt_…", "difficulty": 14, "expires_at": 1767225720},
+  "client_id": "vcid_…"
+}
+```
+
+Solve the ticket, then repeat the challenge request with `client_id`,
+`ticket` and `ticket_nonce`. Tickets expire after two minutes and can be used
+once. In development mode (`env: development`) the gate is relaxed for local
+integrations.
+
+Additional challenge errors: `agent_blocked` (403), `traffic_blocked` (429),
+`agent_quota_exceeded` (429), `rate_limited` (429 with `Retry-After`, now also
+used for per-action mint budgets and subnet budgets).
+
+### `siteverify` action, assurance and verdicts
+
+`POST /api/v1/siteverify` (JSON or form) accepts:
+
+| Field | Description |
+|---|---|
+| `secret`, `response` | Unchanged. |
+| `action` | Optional expected action. When present and different from the token's action → `action-mismatch`. SDK middleware sends this automatically. |
+| `remoteip` | End-user IP used only for tokens with IP binding enabled (`exact` or `subnet`). Falls back to the socket IP when omitted. |
+
+Successful responses keep every existing field and may include:
+
+```json
+{
+  "success": true,
+  "sitekey": "pub_…",
+  "action": "signup",
+  "hostname": "app.example.com",
+  "challenge_ts": "2026-01-01T00:00:00Z",
+  "challenge_type": "image",
+  "assurance": 2,
+  "error-codes": [],
+  "access": "limited",
+  "agent": {"class": "ai_search", "crawler": "oai-searchbot", "verified": true}
+}
+```
+
+- `assurance`: `0` passive, `1` proof of work / policy token, `2` interactive (arithmetic, image, text, audio), `3` strong.
+- `access`: omitted for normal tokens, `full` for policy-`allow`, `limited` for policy-`limited`.
+- `agent`: present on crawler/agent policy tokens.
+- New failure codes: `action-mismatch`, `ip-mismatch`, `missing-input-remoteip`.
+
+### Admin endpoints
+
+All require the existing admin session cookie; mutating calls require the
+`X-CSRF-Token` header.
+
+| Method | Path | Body / result |
+|---|---|---|
+| `GET` | `/api/v1/admin/sites/{id}/integrity` | `{"items":[{id,label,kind,token,url,hits,created_at,expires_at}]}` |
+| `POST` | `/api/v1/admin/sites/{id}/integrity` | `{"label":"repo-marker","kind":"marker"}` (`field`, `link` or `marker`) → 201 `{"item":{…}}` |
+| `DELETE` | `/api/v1/admin/sites/{id}/integrity/{itemId}` | 204 |
+| `PUT` | `/api/v1/admin/sites/{id}/traffic` | `{"mode":"normal"|"guarded"|"under_attack"|"block_new"|""}`; empty returns to automatic escalation → `{"traffic":{"mode":"normal","auto":true}}` |
+
+`GET /api/v1/admin/sites/{id}` now also returns
+`"traffic":{"mode":"normal","auto":true}`.
+
+Integrity marker URLs are `GET /c/{token}` on the public origin. Every hit
+records an `integrity.canary_hit` audit event, increments the marker, feeds
+the IP-hash abuse counter, can escalate the site's traffic mode, and always
+answers a generic 404 with `Cache-Control: no-store`.
+
+### Site config additions
+
+```json
+{
+  "action_policy": {
+    "default": {
+      "min_assurance": "pow",
+      "token_ttl_seconds": 120,
+      "bind_remoteip": "off",
+      "max_per_minute": 60,
+      "max_per_hour": 1000,
+      "max_per_day": 10000
+    },
+    "actions": {
+      "checkout": {
+        "min_assurance": "interactive",
+        "token_ttl_seconds": 45,
+        "bind_remoteip": "subnet",
+        "max_per_minute": 5,
+        "max_per_hour": 100,
+        "max_per_day": 1000
+      }
+    }
+  },
+  "agent_policy": {
+    "enabled": true,
+    "default_action": "challenge",
+    "default_challenge_provider": "pow",
+    "rules": [
+      {"match":{"category":"ai_training"},"action":"block"},
+      {"match":{"category":"ai_search","verified":false},"action":"challenge","challenge_provider":"pow"},
+      {"match":{"category":"ai_search","verified":true},"action":"limited","limits":{"per_minute":60,"per_day":10000}},
+      {"match":{"category":"search_engine","verified":true},"action":"limited","limits":{"per_minute":60,"per_day":10000}}
+    ]
+  },
+  "traffic": {
+    "auto_escalate": true,
+    "ticket_difficulty": 14,
+    "guarded_abuse_per_min": 30,
+    "attack_abuse_per_min": 120
+  }
+}
+```
+
+Validation bounds: assurance `any|pow|interactive|strong`; TTL 5–900 s; IP
+binding `off|exact|subnet`; quotas 0–1,000,000 (0 = unlimited); up to 50 action
+overrides and 50 agent rules; rule categories `ai_search`, `ai_training`,
+`ai_crawler_other`, `search_engine`, `browser_automation`, `scanner`,
+`http_library`, `unknown_agent`; agent actions `allow|limited|challenge|block`;
+rule `verified` is optional; ticket difficulty 8–24.

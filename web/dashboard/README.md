@@ -298,3 +298,7 @@ alternatives (raw arrays, `{sites: […]}` / `{keys: […]}` / `{decisions: […
   across devices; the widget's own dark theme is previewed via the canvas switch.
 - Very large asset libraries paginate 60 at a time; client-side "Custom"/pack filters only
   apply to pages already loaded.
+
+## Access page
+
+The **Access** page (`#/access`) configures action policies (assurance, TTL, client IP binding, mint quotas), the crawler/agent policy with a balanced preset, traffic mode (automatic or manual normal/guarded/under_attack/block_new), and integrity markers (`/c/<token>` canaries with hit counts).

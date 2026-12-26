@@ -180,6 +180,21 @@ type Store interface {
 	// (built-in packs plus the site's uploads), sorted.
 	AssetPacks(ctx context.Context, siteID string) ([]string, error)
 
+	// --- Hardening: tickets, budgets, traffic modes, integrity markers ---
+	// UseTicket atomically marks a one-time ticket id as consumed. It returns
+	// false when the ticket was already used.
+	UseTicket(ctx context.Context, id string, expiresAt, now time.Time) (bool, error)
+	// IncrementUsage atomically increments the counter for key in the window
+	// starting at windowStart and returns the new count.
+	IncrementUsage(ctx context.Context, key string, windowStart, now time.Time) (int, error)
+	GetSiteTraffic(ctx context.Context, siteID string) (mode string, manual bool, err error)
+	SetSiteTraffic(ctx context.Context, siteID, mode string, manual bool, now time.Time) error
+	CreateIntegrityMarker(ctx context.Context, m *domain.IntegrityMarker) error
+	ListIntegrityMarkers(ctx context.Context, siteID string) ([]domain.IntegrityMarker, error)
+	DeleteIntegrityMarker(ctx context.Context, siteID, id string) error
+	GetIntegrityByToken(ctx context.Context, token string) (*domain.IntegrityMarker, error)
+	RecordIntegrityHit(ctx context.Context, id string, now time.Time) (int, error)
+
 	// --- Audit, events, analytics ---
 
 	// InsertAudit appends an audit log entry. Empty TS defaults to time.Now().

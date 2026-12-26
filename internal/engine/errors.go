@@ -44,6 +44,10 @@ const (
 	CodeVerificationBusy   = "verification_in_progress"
 	CodeInvalidState       = "invalid_state"
 	CodeInternal           = "internal_error"
+	CodeTicketRequired     = "ticket_required"
+	CodeAgentBlocked       = "agent_blocked"
+	CodeTrafficBlocked     = "traffic_blocked"
+	CodeAgentQuota         = "agent_quota_exceeded"
 )
 
 // Siteverify error codes (reCAPTCHA-style).
@@ -53,6 +57,9 @@ const (
 	SiteVerifyMissingResponse = "missing-input-response"
 	SiteVerifyInvalidResponse = "invalid-input-response"
 	SiteVerifyTimeoutOrUsed   = "timeout-or-duplicate"
+	SiteVerifyActionMismatch  = "action-mismatch"
+	SiteVerifyIPMismatch      = "ip-mismatch"
+	SiteVerifyMissingRemoteIP = "missing-input-remoteip"
 )
 
 func internalErr(_ error) *Error {

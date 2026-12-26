@@ -105,11 +105,93 @@ type RiskConfig struct {
 
 // SiteConfig is the full per-site configuration document.
 type SiteConfig struct {
-	Widget    WidgetConfig    `json:"widget"`
-	Challenge ChallengeConfig `json:"challenge"`
-	Risk      RiskConfig      `json:"risk"`
-	Origins   []string        `json:"origins"`
-	Hostnames []string        `json:"hostnames"`
+	Widget       WidgetConfig      `json:"widget"`
+	Challenge    ChallengeConfig   `json:"challenge"`
+	Risk         RiskConfig        `json:"risk"`
+	ActionPolicy ActionPolicies    `json:"action_policy"`
+	AgentPolicy  AgentPolicyConfig `json:"agent_policy"`
+	Traffic      TrafficConfig     `json:"traffic"`
+	Origins      []string          `json:"origins"`
+	Hostnames    []string          `json:"hostnames"`
+}
+
+// ActionPolicy controls assurance, token lifetime, optional client IP binding
+// and token mint quotas for one action (or the site default).
+type ActionPolicy struct {
+	MinAssurance    string `json:"min_assurance"` // any | pow | interactive | strong
+	TokenTTLSeconds int    `json:"token_ttl_seconds"`
+	BindRemoteIP    string `json:"bind_remoteip"`  // off | exact | subnet
+	MaxPerMinute    int    `json:"max_per_minute"` // 0 = unlimited
+	MaxPerHour      int    `json:"max_per_hour"`
+	MaxPerDay       int    `json:"max_per_day"`
+}
+
+// ActionPolicies holds the default policy and per-action overrides.
+type ActionPolicies struct {
+	Default ActionPolicy            `json:"default"`
+	Actions map[string]ActionPolicy `json:"actions"`
+}
+
+// AgentMatch selects crawler/agent traffic for a policy rule.
+type AgentMatch struct {
+	Category string `json:"category,omitempty"`
+	Crawler  string `json:"crawler,omitempty"`
+	Verified *bool  `json:"verified,omitempty"`
+}
+
+type AgentLimits struct {
+	PerMinute int `json:"per_minute,omitempty"`
+	PerDay    int `json:"per_day,omitempty"`
+}
+
+type AgentRule struct {
+	Match             AgentMatch  `json:"match"`
+	Action            string      `json:"action"` // allow | limited | challenge | block
+	Limits            AgentLimits `json:"limits,omitempty"`
+	ChallengeProvider string      `json:"challenge_provider,omitempty"` // pow | auto
+}
+
+type AgentPolicyConfig struct {
+	Enabled                  bool        `json:"enabled"`
+	DefaultAction            string      `json:"default_action"`
+	DefaultChallengeProvider string      `json:"default_challenge_provider"`
+	Rules                    []AgentRule `json:"rules"`
+}
+
+// TrafficConfig configures automatic traffic-mode escalation and ticket PoW.
+type TrafficConfig struct {
+	AutoEscalate       bool `json:"auto_escalate"`
+	TicketDifficulty   int  `json:"ticket_difficulty"`
+	GuardedAbusePerMin int  `json:"guarded_abuse_per_min"`
+	AttackAbusePerMin  int  `json:"attack_abuse_per_min"`
+}
+
+var (
+	AssuranceLevels = []string{"any", "pow", "interactive", "strong"}
+	RemoteIPBinds   = []string{"off", "exact", "subnet"}
+	AgentActions    = []string{"allow", "limited", "challenge", "block"}
+	AgentCategories = []string{"ai_search", "ai_training", "ai_crawler_other", "search_engine", "browser_automation", "scanner", "http_library", "unknown_agent"}
+	AgentProviders  = []string{"pow", "auto"}
+)
+
+func DefaultActionPolicy() ActionPolicy {
+	return ActionPolicy{MinAssurance: "pow", TokenTTLSeconds: 120, BindRemoteIP: "off", MaxPerMinute: 60, MaxPerHour: 1000, MaxPerDay: 10000}
+}
+
+func DefaultAgentPolicy() AgentPolicyConfig {
+	f, t := false, true
+	return AgentPolicyConfig{
+		Enabled:                  true,
+		DefaultAction:            "challenge",
+		DefaultChallengeProvider: "pow",
+		Rules: []AgentRule{
+			{Match: AgentMatch{Category: "ai_training"}, Action: "block"},
+			{Match: AgentMatch{Category: "ai_search", Verified: &f}, Action: "challenge", ChallengeProvider: "pow"},
+			{Match: AgentMatch{Category: "search_engine", Verified: &f}, Action: "challenge", ChallengeProvider: "pow"},
+			{Match: AgentMatch{Category: "ai_search", Verified: &t}, Action: "limited", Limits: AgentLimits{PerMinute: 60, PerDay: 10000}},
+			{Match: AgentMatch{Category: "search_engine", Verified: &t}, Action: "limited", Limits: AgentLimits{PerMinute: 60, PerDay: 10000}},
+		},
+	}
 }
 
 // ImageCategories are the built-in image pack categories.
@@ -174,8 +256,11 @@ func DefaultSiteConfig() SiteConfig {
 			Collectors:      RiskCollectors{UserAgent: true, Headers: true, Browser: true, Session: true, Behavior: true, Network: false},
 			WeightOverrides: map[string]float64{},
 		},
-		Origins:   []string{},
-		Hostnames: []string{},
+		ActionPolicy: ActionPolicies{Default: DefaultActionPolicy(), Actions: map[string]ActionPolicy{}},
+		AgentPolicy:  DefaultAgentPolicy(),
+		Traffic:      TrafficConfig{AutoEscalate: true, TicketDifficulty: 14, GuardedAbusePerMin: 30, AttackAbusePerMin: 120},
+		Origins:      []string{},
+		Hostnames:    []string{},
 	}
 }
 
@@ -186,6 +271,9 @@ func (c SiteConfig) Clone() SiteConfig {
 	_ = json.Unmarshal(b, &out)
 	if out.Risk.WeightOverrides == nil {
 		out.Risk.WeightOverrides = map[string]float64{}
+	}
+	if out.ActionPolicy.Actions == nil {
+		out.ActionPolicy.Actions = map[string]ActionPolicy{}
 	}
 	return out
 }
@@ -201,6 +289,41 @@ var (
 	fontRe      = regexp.MustCompile(`^[A-Za-z0-9 _,"'\-.]{0,120}$`)
 	badBgRe     = regexp.MustCompile(`(?i)url\s*\(|expression\s*\(|javascript:`)
 )
+
+var (
+	actionRe  = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,64}$`)
+	crawlerRe = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
+)
+
+func validateActionPolicy(prefix string, ap ActionPolicy) error {
+	if !contains(AssuranceLevels, ap.MinAssurance) {
+		return fmt.Errorf("%s.min_assurance must be any, pow, interactive or strong", prefix)
+	}
+	if ap.TokenTTLSeconds < 5 || ap.TokenTTLSeconds > 900 {
+		return fmt.Errorf("%s.token_ttl_seconds must be between 5 and 900", prefix)
+	}
+	if !contains(RemoteIPBinds, ap.BindRemoteIP) {
+		return fmt.Errorf("%s.bind_remoteip must be off, exact or subnet", prefix)
+	}
+	for name, v := range map[string]int{"max_per_minute": ap.MaxPerMinute, "max_per_hour": ap.MaxPerHour, "max_per_day": ap.MaxPerDay} {
+		if v < 0 || v > 1000000 {
+			return fmt.Errorf("%s.%s must be between 0 and 1000000", prefix, name)
+		}
+	}
+	return nil
+}
+
+// AssuranceForProvider maps a token's originating challenge type to an assurance level.
+func AssuranceForProvider(provider string) int {
+	switch provider {
+	case ProviderPoW, "agent_policy":
+		return 1
+	case ProviderArithmetic, ProviderImage, ProviderText, ProviderAudio:
+		return 2
+	default:
+		return 0
+	}
+}
 
 // Validate checks the configuration for security and sanity. It returns a
 // human-readable error describing the first problem.
@@ -347,6 +470,61 @@ func (c *SiteConfig) Validate() error {
 		}
 	}
 
+	if err := validateActionPolicy("action_policy.default", c.ActionPolicy.Default); err != nil {
+		return err
+	}
+	if len(c.ActionPolicy.Actions) > 50 {
+		return fmt.Errorf("action_policy.actions must contain at most 50 actions")
+	}
+	for name, ap := range c.ActionPolicy.Actions {
+		if !actionRe.MatchString(name) {
+			return fmt.Errorf("action_policy.actions contains an invalid action name %q", name)
+		}
+		if err := validateActionPolicy("action_policy.actions."+name, ap); err != nil {
+			return err
+		}
+	}
+	if ap := c.AgentPolicy; true {
+		if ap.DefaultAction == "" || !contains(AgentActions, ap.DefaultAction) {
+			return fmt.Errorf("agent_policy.default_action must be allow, limited, challenge or block")
+		}
+		if ap.DefaultChallengeProvider == "" {
+			ap.DefaultChallengeProvider = "pow"
+			c.AgentPolicy.DefaultChallengeProvider = "pow"
+		}
+		if !contains(AgentProviders, ap.DefaultChallengeProvider) {
+			return fmt.Errorf("agent_policy.default_challenge_provider must be pow or auto")
+		}
+		if len(ap.Rules) > 50 {
+			return fmt.Errorf("agent_policy.rules must contain at most 50 rules")
+		}
+		for i, r := range ap.Rules {
+			if r.Match.Category == "" && r.Match.Crawler == "" && r.Match.Verified == nil {
+				return fmt.Errorf("agent_policy.rules[%d].match must select a category, crawler or verified state", i)
+			}
+			if r.Match.Category != "" && !contains(AgentCategories, r.Match.Category) {
+				return fmt.Errorf("agent_policy.rules[%d].match.category is not supported", i)
+			}
+			if len(r.Match.Crawler) > 64 || (r.Match.Crawler != "" && !crawlerRe.MatchString(r.Match.Crawler)) {
+				return fmt.Errorf("agent_policy.rules[%d].match.crawler is invalid", i)
+			}
+			if !contains(AgentActions, r.Action) {
+				return fmt.Errorf("agent_policy.rules[%d].action must be allow, limited, challenge or block", i)
+			}
+			if r.ChallengeProvider != "" && !contains(AgentProviders, r.ChallengeProvider) {
+				return fmt.Errorf("agent_policy.rules[%d].challenge_provider must be pow or auto", i)
+			}
+			if r.Limits.PerMinute < 0 || r.Limits.PerMinute > 1000000 || r.Limits.PerDay < 0 || r.Limits.PerDay > 100000000 {
+				return fmt.Errorf("agent_policy.rules[%d].limits are out of range", i)
+			}
+		}
+	}
+	if c.Traffic.TicketDifficulty < 8 || c.Traffic.TicketDifficulty > 24 {
+		return fmt.Errorf("traffic.ticket_difficulty must be between 8 and 24")
+	}
+	if c.Traffic.GuardedAbusePerMin < 1 || c.Traffic.AttackAbusePerMin <= c.Traffic.GuardedAbusePerMin || c.Traffic.AttackAbusePerMin > 1000000 {
+		return fmt.Errorf("traffic abuse thresholds must be ascending between 1 and 1000000")
+	}
 	if len(c.Origins) > 50 {
 		return fmt.Errorf("origins must contain at most 50 entries")
 	}
@@ -411,6 +589,13 @@ func MergeConfig(current SiteConfig, patch []byte) (SiteConfig, error) {
 	}
 	base := toMap(DefaultSiteConfig())
 	overlayMap(base, toMap(current))
+	// Action/agent policy sections are replaced as a whole so removing an
+	// action override or agent rule is possible with JSON merge patches.
+	for _, k := range []string{"action_policy", "agent_policy"} {
+		if v, ok := pm[k]; ok && v != nil {
+			base[k] = v
+		}
+	}
 	merged := mergePatch(base, pm)
 	buf, err := json.Marshal(merged)
 	if err != nil {

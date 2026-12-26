@@ -12,16 +12,20 @@ import (
 )
 
 const tokenCols = `t.id, t.token_hash, t.site_id, t.challenge_id, t.session_id, t.action, t.hostname,
-	t.created_at, t.expires_at, t.consumed_at, c.provider`
+	t.created_at, t.expires_at, t.consumed_at, c.provider,
+	t.assurance, t.bind_remoteip, t.remote_ip_hash, t.access, t.agent_class, t.agent_crawler, t.agent_verified`
 
 func scanToken(sc interface{ Scan(dest ...any) error }) (*domain.VerificationToken, error) {
 	var tok domain.VerificationToken
 	var created, expires int64
 	var consumed sql.NullInt64
+	var agentVerified int
 	if err := sc.Scan(&tok.ID, &tok.TokenHash, &tok.SiteID, &tok.ChallengeID, &tok.SessionID,
-		&tok.Action, &tok.Hostname, &created, &expires, &consumed, &tok.Provider); err != nil {
+		&tok.Action, &tok.Hostname, &created, &expires, &consumed, &tok.Provider,
+		&tok.Assurance, &tok.BindRemoteIP, &tok.RemoteIPHash, &tok.Access, &tok.AgentClass, &tok.AgentCrawler, &agentVerified); err != nil {
 		return nil, err
 	}
+	tok.AgentVerified = agentVerified != 0
 	tok.CreatedAt = fromMs(created)
 	tok.ExpiresAt = fromMs(expires)
 	tok.ConsumedAt = nullTimePtr(consumed)

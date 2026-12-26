@@ -25,14 +25,14 @@ type Range = "24h" | "7d" | "30d";
 const RANGE_LABEL: Record<Range, string> = { "24h": "last 24 hours", "7d": "last 7 days", "30d": "last 30 days" };
 
 const STAT_DOTS: Record<string, string> = {
-  requests: "#141416",
-  issued: "#4f46e5",
-  verified: "#15803d",
-  failed: "#b45309",
-  passive: "#0f766e",
-  blocked: "#c53d24",
-  limited: "#8b8a93",
-  rate: "#15803d",
+  requests: "var(--chart-requests)",
+  issued: "var(--accent)",
+  verified: "var(--chart-verified)",
+  failed: "var(--chart-failed)",
+  passive: "var(--teal)",
+  blocked: "var(--chart-blocked)",
+  limited: "var(--chart-rate-limited)",
+  rate: "var(--chart-verified)",
 };
 
 function statTile(opts: { label: string; value: string; unit?: string; caption: string; dot?: string; bar?: number }): HTMLElement {
@@ -256,7 +256,7 @@ export function mount(ctx: PageCtx): void {
               "div",
               { class: "band-bars" },
               bandRows.map((r) => {
-                const color = RISK_BAND_COLORS[r.band as keyof typeof RISK_BAND_COLORS] ?? "#6c6b72";
+                const color = RISK_BAND_COLORS[r.band as keyof typeof RISK_BAND_COLORS] ?? "var(--ink-3)";
                 return h(
                   "div",
                   { class: "band-bars__row" },

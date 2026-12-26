@@ -61,7 +61,7 @@ Options override values from `GET /api/v1/sites/{sitekey}/config` (cached in mod
 | `font` | `string` | system UI stack | CSS `font-family` value. |
 | `logo` | `string` | — | `http(s)://…` or single-leading-slash absolute path (`/logo.svg`). `javascript:`, `data:`, `//host/...` are rejected and the default brand mark is shown. On image load error the logo is hidden. Replaces mark + wordmark. |
 | `background` | `string` | — | CSS `background` value for the card. `url()`, `expression()`, `javascript:`, `;`, `{}`, `<>` are rejected. |
-| `branding` | `boolean` | `true` | Shows the "Protected by Verity" footer when true. |
+| `branding` | `boolean` | `true` | Shows the "Protected by Verity" footer link (to `https://github.com/vaproh/verity`, opens in a new tab) when true. |
 | `locale` | `"auto" \| "en" \| "hi" \| "es" \| "fr" \| "de" \| "pt"` | `"auto"` | `auto` uses the `navigator.language` prefix when supported, otherwise `en`. Sets `lang` on the shadow container. |
 | `apiBase` | `string` | script origin | Root of the Verity server; `/api/v1` suffix is accepted. |
 | `preferredType` | `string` | — | Sent as `preferred_type` (e.g. `"audio"`). Reused on Refresh and `reset()`. |
@@ -144,7 +144,7 @@ Every interactive challenge also has Refresh and, when `challenges.audio_availab
 
 - Semantic shadow DOM: root `role="group"` with accessible name ("Verity verification" localized), challenge group labelled by its prompt (`aria-labelledby`), polite `role="status"` live region for state announcements, inline and state errors with `role="alert"`.
 - Focus moves to the input/first tile when a challenge appears (`preventScroll`), returns after a wrong answer, stays on the widget root after interactive success (passive success never steals focus), and moves to Try again/Retry when appropriate.
-- Visible `:focus-visible` outline (`2px solid var(--v-primary)`, 2px offset) on all interactive elements; buttons/tiles meet 40–44px minimum targets; all providers are keyboard solvable (Tab/Shift+Tab, Enter on inputs, Space/Enter on buttons).
+- Visible `:focus-visible` outline (`2px solid var(--v-primary)`, 2px offset) on all interactive elements, including the footer branding link (which underlines on hover/focus); buttons/tiles meet 40–44px minimum targets; all providers are keyboard solvable (Tab/Shift+Tab, Enter on inputs, Space/Enter on buttons).
 - Axe (wcag2a/2aa/21a/21aa) reports zero violations across light/dark, all challenge types, errors, compact/expanded and Hindi in the Playwright suite.
 - `prefers-reduced-motion: reduce` and `reducedMotion: true` disable animations, transforms and spinner motion (checkmark is shown in its final state).
 
@@ -170,7 +170,7 @@ Playwright uses `VERITY_CHROMIUM_PATH` or the local `~/.cache/ms-playwright/chro
 
 ## Size
 
-- `dist/widget.js`: ~70.5 KB raw, ~20.0 KiB gzip (budget: 35 KB; includes embedded CSS, PoW worker source and six locales).
+- `dist/widget.js`: ~69.6 KB raw, ~20.4 KiB gzip (budget: 35 KB; includes embedded CSS, PoW worker source and six locales).
 - `dist/widget.css`: ~0.63 KB raw, ~0.35 KB gzip.
 
 ## Known limitations

@@ -14,11 +14,11 @@ import { openCreateSiteDialog } from "./createSite";
 import { bandPill, pointsLabel, scorePill, topSignals } from "./shared";
 
 const MIX_COLORS: Record<string, string> = {
-  arithmetic: "#4f46e5",
-  image: "#15803d",
-  text: "#b45309",
-  audio: "#0f766e",
-  pow: "#6c6b72",
+  arithmetic: "var(--accent)",
+  image: "var(--ok)",
+  text: "var(--warn)",
+  audio: "var(--teal)",
+  pow: "var(--ink-3)",
 };
 
 function splitDuration(ms: number | null): { value: string; unit: string } {
@@ -242,7 +242,7 @@ function buildMix(a: Analytics): HTMLElement {
                 "div",
                 { class: "mix-row" },
                 h("span", { class: "mix-row__label", text: challengeTypeLabel(r.type), title: challengeTypeLabel(r.type) }),
-                h("span", { class: "mix-row__track", attrs: { "aria-hidden": "true" } }, h("span", { class: "mix-row__fill", style: { width: `${max > 0 ? Math.max(3, (r.issued / max) * 100) : 0}%`, background: MIX_COLORS[r.type] ?? "#4f46e5" } })),
+                h("span", { class: "mix-row__track", attrs: { "aria-hidden": "true" } }, h("span", { class: "mix-row__fill", style: { width: `${max > 0 ? Math.max(3, (r.issued / max) * 100) : 0}%`, background: MIX_COLORS[r.type] ?? "var(--accent)" } })),
                 h("span", { class: "mix-row__count", text: fmtNumber(r.issued) }),
               ),
             ),

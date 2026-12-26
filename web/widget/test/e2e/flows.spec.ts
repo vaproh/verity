@@ -11,7 +11,11 @@ test("passive flow: auto-verifies, success UI, callback once, no interaction", a
   const w = widget(page);
   await expect(w.locator(".v-title")).toHaveText("Verified");
   await expect(w.locator(".v-body")).toContainText("Verification complete");
-  await expect(w.locator(".v-branding")).toHaveText("Protected by Verity");
+  const branding = w.locator(".v-branding");
+  await expect(branding).toHaveText("Protected by Verity");
+  await expect(branding).toHaveAttribute("href", "https://github.com/vaproh/verity");
+  await expect(branding).toHaveAttribute("target", "_blank");
+  await expect(branding).toHaveAttribute("rel", "noopener noreferrer");
   await expect.poll(() => page.evaluate(() => (window as any).__tokens.length)).toBe(1);
   const token = await page.evaluate(() => (window as any).__tokens[0]);
   expect(token).toMatch(/^vfy_passive_/);
@@ -399,6 +403,7 @@ test("compact, normal, expanded sizes and logo/branding/background options", asy
   await expect(widget(page).locator("img.v-logo")).toBeVisible();
   await expect(widget(page).locator(".v-wordmark")).toHaveCount(0);
   await expect(widget(page).locator(".v-branding")).toHaveText("Protected by Verity");
+  await expect(widget(page).locator(".v-branding")).toHaveAttribute("href", "https://github.com/vaproh/verity");
   await shot(page, "13-logo-background");
 
   await openHarness(page);

@@ -76,6 +76,9 @@ export const BASE_CSS = `
 .v-body{display:flex;flex-direction:column;gap:12px;padding:14px 18px 16px}
 .v-body:empty{display:none}
 .v-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 18px 14px;font-size:11.5px;line-height:1.3;color:var(--mu)}
+.v-branding{color:inherit;font:inherit;text-decoration:none;text-underline-offset:2px;border-radius:3px;cursor:pointer}
+.v-branding:hover{text-decoration:underline}
+.v-branding:focus-visible{text-decoration:underline;outline:2px solid var(--p);outline-offset:2px}
 .v-meta{display:flex;align-items:center;gap:8px;margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
 .v-timer{font-family:var(--mono);font-size:.95em}
 .v-root[data-size=compact] .v-head{flex-direction:row;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;min-height:44px}

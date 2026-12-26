@@ -4,6 +4,7 @@ import { ApiError, api, errorMessage, setUnauthorizedHandler } from "./api";
 import { brandMark, icon } from "./icons";
 import { NAV_GROUPS, PAGE_META, parseRoute, routeHash, type ConsolePage } from "./routes";
 import { store } from "./store";
+import { initTheme, themeControls } from "./theme";
 import { h, loadingBlock, replace, trapTab } from "./ui";
 import type { PageCtx, PageMount } from "./types";
 import { renderLogin } from "./pages/login";
@@ -16,6 +17,8 @@ import { mount as mountAppearance } from "./pages/appearance";
 import { mount as mountIntelligence } from "./pages/intelligence";
 import { mount as mountAssets } from "./pages/assets";
 import { mount as mountSecurity } from "./pages/security";
+
+initTheme();
 
 const PAGE_MOUNTS: Record<ConsolePage, PageMount> = {
   overview: mountOverview,
@@ -167,7 +170,7 @@ function buildShell(): void {
     { class: "sidebar", id: "sidebar", attrs: { "aria-label": "Sidebar" } },
     brand,
     nav,
-    h("div", { class: "sidebar__foot" }, envChip, adminChip),
+    h("div", { class: "sidebar__foot" }, themeControls(), envChip, adminChip),
   );
 
   const scrim = h("div", { class: "sidebar__scrim", hidden: true });

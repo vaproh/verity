@@ -291,11 +291,11 @@ export function pluralize(n: number, one: string, many = `${one}s`): string {
 export const RISK_BANDS = ["passive", "monitor", "challenge", "strong", "block"] as const;
 
 export const RISK_BAND_COLORS: Record<(typeof RISK_BANDS)[number], string> = {
-  passive: "#15803d",
-  monitor: "#0f766e",
-  challenge: "#4f46e5",
-  strong: "#b45309",
-  block: "#c53d24",
+  passive: "var(--band-passive)",
+  monitor: "var(--band-monitor)",
+  challenge: "var(--band-challenge)",
+  strong: "var(--band-strong)",
+  block: "var(--band-block)",
 };
 
 // ---------------------------------------------------------------------------

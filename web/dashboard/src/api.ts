@@ -7,6 +7,8 @@ import {
   normalizeAssetList,
   normalizeCsrf,
   normalizeDecisions,
+  normalizeIntegrityItem,
+  normalizeIntegrityList,
   normalizeKeys,
   normalizeKeyPair,
   normalizeLoginConfig,
@@ -15,11 +17,14 @@ import {
   normalizeSiteDetail,
   normalizeSiteItem,
   normalizeSiteList,
+  normalizeTraffic,
   normalizeUploadResult,
   pickBool,
   pickStr,
   type Analytics,
   type AssetList,
+  type IntegrityItem,
+  type IntegrityKind,
   type KeyItem,
   type KeyPair,
   type LoginConfig,
@@ -30,6 +35,8 @@ import {
   type SiteItem,
   type UploadResult,
   type SiteConfig,
+  type TrafficMode,
+  type TrafficState,
 } from "./data";
 
 export class ApiError extends Error {
@@ -290,5 +297,23 @@ export const api = {
 
   async deleteAsset(id: string, siteId: string): Promise<void> {
     await request<void>("DELETE", `/assets/${encodeURIComponent(id)}`, { query: { site_id: siteId } });
+  },
+
+  async putTraffic(siteId: string, mode: TrafficMode | ""): Promise<TrafficState> {
+    const raw = await request<unknown>("PUT", `/sites/${encodeURIComponent(siteId)}/traffic`, { body: { mode } });
+    return normalizeTraffic(asObj(raw).traffic ?? raw);
+  },
+
+  async listIntegrity(siteId: string, signal?: AbortSignal): Promise<IntegrityItem[]> {
+    return normalizeIntegrityList(await request<unknown>("GET", `/sites/${encodeURIComponent(siteId)}/integrity`, { signal }));
+  },
+
+  async createIntegrity(siteId: string, label: string, kind: IntegrityKind): Promise<IntegrityItem> {
+    const raw = await request<unknown>("POST", `/sites/${encodeURIComponent(siteId)}/integrity`, { body: { label, kind } });
+    return normalizeIntegrityItem(asObj(raw).item ?? raw);
+  },
+
+  async deleteIntegrity(siteId: string, itemId: string): Promise<void> {
+    await request<void>("DELETE", `/sites/${encodeURIComponent(siteId)}/integrity/${encodeURIComponent(itemId)}`);
   },
 };

@@ -5650,6 +5650,63 @@ html[data-theme="dark"] .select {
 }
 
 /* --------------------------------------------------------------------------
+   Access
+   -------------------------------------------------------------------------- */
+
+.policy-block {
+  min-width: 0;
+}
+.policy-block + .policy-block {
+  border-top: 1px solid var(--rule);
+  padding-top: 16px;
+}
+.policy-override {
+  border: 1px solid var(--rule);
+  border-radius: 11px;
+  padding: 12px 14px 14px;
+  background: var(--paper-2);
+  min-width: 0;
+}
+.policy-override__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.traffic-current {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.traffic-current__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.traffic-current__mode {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.traffic-modes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.integrity-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.integrity-created {
+  gap: 10px;
+}
+
+/* --------------------------------------------------------------------------
    Reduced motion
    -------------------------------------------------------------------------- */
 

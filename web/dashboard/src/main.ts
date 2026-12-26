@@ -16,6 +16,7 @@ import { mount as mountChallenges } from "./pages/challenges";
 import { mount as mountAppearance } from "./pages/appearance";
 import { mount as mountIntelligence } from "./pages/intelligence";
 import { mount as mountAssets } from "./pages/assets";
+import { mount as mountAccess } from "./pages/access";
 import { mount as mountSecurity } from "./pages/security";
 
 initTheme();
@@ -29,6 +30,7 @@ const PAGE_MOUNTS: Record<ConsolePage, PageMount> = {
   appearance: mountAppearance,
   intelligence: mountIntelligence,
   assets: mountAssets,
+  access: mountAccess,
   security: mountSecurity,
 };
 

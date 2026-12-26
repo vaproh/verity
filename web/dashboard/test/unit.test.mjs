@@ -400,7 +400,9 @@ test("routes: hash parsing resolves known, unknown and login routes", () => {
   assert.equal(r.parseRoute("#/overview/").page, "overview");
   assert.equal(r.parseRoute("#/analytics?range=7d").page, "analytics");
   assert.equal(r.routeHash("assets"), "#/assets");
-  assert.equal(r.CONSOLE_PAGES.length, 9);
+  assert.equal(r.CONSOLE_PAGES.length, 10);
+  assert.equal(r.parseRoute("#/access").page, "access");
+  assert.equal(r.isSiteScoped("access"), true);
   assert.equal(r.isSiteScoped("keys"), true);
   assert.equal(r.isSiteScoped("challenges"), true);
   assert.equal(r.isSiteScoped("sites"), false);
@@ -565,6 +567,84 @@ test("format: admin password policy mirrors the server rules", () => {
   assert.equal(f.isCommonPassword("correct-horse-battery-staple"), false);
   assert.equal(f.PASSWORD_MIN_LENGTH, 12);
   assert.equal(f.PASSWORD_MAX_LENGTH, 200);
+});
+
+test("data: access policy, traffic and integrity normalizers", () => {
+  const d = m.data;
+  const cfg = d.defaultSiteConfig();
+  assert.deepEqual(cfg.action_policy, {
+    default: { min_assurance: "pow", token_ttl_seconds: 120, bind_remoteip: "off", max_per_minute: 60, max_per_hour: 1000, max_per_day: 10000 },
+    actions: {},
+  });
+  assert.equal(cfg.agent_policy.enabled, true);
+  assert.equal(cfg.agent_policy.default_action, "challenge");
+  assert.equal(cfg.agent_policy.rules.length, 4);
+  assert.deepEqual(cfg.agent_policy.rules[1], {
+    match: { category: "ai_search", verified: true },
+    action: "limited",
+    limits: { per_minute: 60, per_day: 10000 },
+  });
+  assert.equal(cfg.agent_policy.rules[0].action, "block");
+
+  // Partial or malformed sections fall back to defaults per field.
+  const normalized = d.normalizeConfig({
+    action_policy: {
+      default: { min_assurance: "strong", token_ttl_seconds: 45, bind_remoteip: "subnet" },
+      actions: { checkout: { min_assurance: "interactive", token_ttl_seconds: 300, max_per_day: 0 } },
+    },
+    agent_policy: {
+      enabled: false,
+      default_action: "block",
+      default_challenge_provider: "auto",
+      rules: [
+        { match: { category: "scanner", verified: null, crawler: "bot" }, action: "challenge", challenge_provider: "auto" },
+        { match: { category: "search_engine", verified: false }, action: "limited", limits: { per_minute: 5 } },
+      ],
+    },
+  });
+  assert.equal(normalized.action_policy.default.min_assurance, "strong");
+  assert.equal(normalized.action_policy.default.token_ttl_seconds, 45);
+  assert.equal(normalized.action_policy.default.bind_remoteip, "subnet");
+  assert.equal(normalized.action_policy.default.max_per_minute, 60);
+  assert.equal(normalized.action_policy.actions.checkout.min_assurance, "interactive");
+  assert.equal(normalized.action_policy.actions.checkout.token_ttl_seconds, 300);
+  assert.equal(normalized.action_policy.actions.checkout.max_per_day, 0);
+  assert.equal(normalized.agent_policy.enabled, false);
+  assert.equal(normalized.agent_policy.default_action, "block");
+  assert.equal(normalized.agent_policy.default_challenge_provider, "auto");
+  assert.deepEqual(normalized.agent_policy.rules[0].match, { category: "scanner", crawler: "bot" });
+  assert.deepEqual(normalized.agent_policy.rules[0].challenge_provider, "auto");
+  assert.deepEqual(normalized.agent_policy.rules[1].limits, { per_minute: 5 });
+  const bad = d.normalizeConfig({ action_policy: { default: { min_assurance: "bogus", bind_remoteip: "x", token_ttl_seconds: "nope" } }, agent_policy: { default_action: "nope", default_challenge_provider: "nope", rules: "bad" } });
+  assert.equal(bad.action_policy.default.min_assurance, "pow");
+  assert.equal(bad.action_policy.default.bind_remoteip, "off");
+  assert.equal(bad.action_policy.default.token_ttl_seconds, 120);
+  assert.equal(bad.agent_policy.default_action, "challenge");
+  assert.equal(bad.agent_policy.default_challenge_provider, "pow");
+  assert.equal(bad.agent_policy.rules.length, 4);
+
+  assert.deepEqual(d.normalizeTraffic(undefined), { mode: "normal", auto: true });
+  assert.deepEqual(d.normalizeTraffic({ mode: "guarded", auto: false }), { mode: "guarded", auto: false });
+  assert.deepEqual(d.normalizeTraffic({ mode: "bogus", auto: "yes" }), { mode: "normal", auto: true });
+
+  const detail = d.normalizeSiteDetail({ site: { id: "s1", name: "S" }, config: {}, traffic: { mode: "under_attack", auto: false } });
+  assert.deepEqual(detail.traffic, { mode: "under_attack", auto: false });
+  assert.equal(d.normalizeSiteDetail({ site: { id: "s2" } }).traffic.auto, true);
+
+  const items = d.normalizeIntegrityList({ items: [
+    { id: "i1", label: "Footer field", kind: "field", token: "vc_abc", url: "https://x/c/vc_abc", hits: 2, created_at: "2026-01-01T00:00:00Z", expires_at: null },
+    { id: "i2", label: "Link", kind: "weird", hits: "x", expires_at: "2026-02-01T00:00:00Z" },
+    { label: "no id" },
+  ] });
+  assert.equal(items.length, 2);
+  assert.equal(items[0].kind, "field");
+  assert.equal(items[0].expires_at, null);
+  assert.equal(items[0].hits, 2);
+  assert.equal(items[1].kind, "field");
+  assert.equal(items[1].hits, 0);
+  assert.equal(items[1].expires_at, "2026-02-01T00:00:00Z");
+  assert.equal(d.normalizeIntegrityList([{ id: "flat", label: "Flat", kind: "marker" }]).length, 1);
+  assert.deepEqual(d.normalizeIntegrityList({}), []);
 });
 
 test("data: login config and sign-in challenge posture normalizers", () => {

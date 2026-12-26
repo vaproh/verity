@@ -718,6 +718,31 @@ requires `https://` for `base_url`. If the page is on `http://localhost:5173`
 and Verity on `http://localhost:8080`, that is cross-origin: make sure the
 Verity server is reachable and the site's `origins` includes the page origin.
 
+## Content Security Policy on your pages
+
+The widget runs inside a Shadow DOM but still needs the browser to allow the following on **your** page. Example header for `https://captcha.example.com`:
+
+```
+Content-Security-Policy:
+  script-src 'self' https://captcha.example.com;
+  connect-src 'self' https://captcha.example.com;
+  style-src 'self' 'unsafe-inline';
+  img-src 'self' data: https://captcha.example.com;
+  media-src data: https://captcha.example.com;
+  worker-src blob: 'self'
+```
+
+| Directive | Why |
+|---|---|
+| `script-src <verity origin>` | Loads `widget.js`. |
+| `connect-src <verity origin>` | `GET /api/v1/sites/{key}/config`, `POST /api/v1/challenges`, `POST /api/v1/challenges/{id}/verify`. |
+| `style-src 'unsafe-inline'` | The widget injects its own stylesheet and inline CSS variables inside the Shadow DOM; the appearance settings (colors, radius, background) are inline styles. Without it the widget renders unstyled or invisible. |
+| `img-src ... data: <verity origin>` | Text challenges use `data:image/png`; image tiles and uploaded logos load from the Verity origin (or the logo host you configure). |
+| `media-src data: <verity origin>` | Audio challenges play a `data:audio/wav` sample. |
+| `worker-src blob: 'self'` | The proof-of-work challenge runs a Blob Web Worker. If workers are blocked the widget falls back to another challenge, but allowing `blob:` lets PoW stay silent. |
+
+If your policy cannot allow `'unsafe-inline'` styles, list the widget host container in a `style-src-attr`/`style-src-elem` exception rather than dropping the directive globally; the widget has no nonce support in V1.
+
 ## Troubleshooting
 
 | Symptom | Likely cause | Fix |
@@ -733,7 +758,7 @@ Verity server is reachable and the site's `origins` includes the page origin.
 | `502 invalid_server_response` | `ServerURL` points at another service, a proxy error page, or an HTML login page instead of Verity | Point `ServerURL` at the Verity origin; siteverify lives at `/api/v1/siteverify` |
 | `502 invalid_secret` | Wrong, revoked, or rotated `vsk_` key | Copy the active secret key (or rotate and redeploy) |
 | `502` with a code like `invalid_request` | Unexpected non-2xx response with Verity's error envelope | Inspect `Error.StatusCode`/`Message`; usually a misconfigured URL or proxy |
-| Widget never appears; `onError` gets `script_load_failed` | Wrong `apiBase`/`scriptSrc`, server down, or CSP blocks the script | Check the browser network tab; allow the Verity origin in `script-src` and `connect-src` |
+| Widget never appears; `onError` gets `script_load_failed` | Wrong `apiBase`/`scriptSrc`, server down, or CSP blocks the script | Check the browser network tab; allow the Verity origin in `script-src` and `connect-src` (see the CSP note below) |
 | Widget `error` with `origin_not_allowed` | Page origin not in the site's `origins` | Add the exact scheme+host+port to the site's `origins` config |
 | Widget network/CORS errors in dev | Page and Verity on different localhost ports without an allowed origin | Add the dev origin to `origins` (or leave `origins` empty for testing) |
 | React/Vue/Svelte example fails to resolve `react`/`vue`/`svelte` from `../../integrations/...` | Bare imports in files outside the project root resolve from their own directory | Copy the wrapper into your source tree, or replicate the example's `resolveWrapperDeps` Vite plugin |

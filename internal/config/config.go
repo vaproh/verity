@@ -285,7 +285,36 @@ func splitList(v string) []string {
 var placeholderPasswords = map[string]bool{
 	"change_this": true, "changeme": true, "change-me": true, "password": true,
 	"admin": true, "verity": true, "secret": true, "12345678": true, "1234567890": true,
-	"your-password": true, "replace-me": true,
+	"your-password": true, "replace-me": true, "letmein": true, "qwerty": true,
+}
+
+// placeholderFragments are matched against the lowercased password with all
+// non-alphanumeric characters removed, so "change-me-to-a-long-random-password"
+// and "CHANGE_THIS_TO_A_LONG_RANDOM_PASSWORD" are both rejected.
+var placeholderFragments = []string{
+	"changeme", "changethis", "changeit", "usealong", "longrandom", "replacewith",
+	"replaceme", "yourpassword", "yourown", "placeholder", "examplepassword",
+	"adminpassword", "veritypassword", "password123", "letmein", "qwerty",
+}
+
+func isPlaceholderPassword(pw string) bool {
+	pw = strings.TrimSpace(pw)
+	if len(pw) < 10 || placeholderPasswords[strings.ToLower(pw)] {
+		return true
+	}
+	var b strings.Builder
+	for _, r := range strings.ToLower(pw) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	normalized := b.String()
+	for _, frag := range placeholderFragments {
+		if strings.Contains(normalized, frag) {
+			return true
+		}
+	}
+	return false
 }
 
 // Validate checks configuration values and enforces production safety.
@@ -331,8 +360,42 @@ func (c *Config) Validate() error {
 	if c.Assets.PerSiteQuota < 1 || c.Assets.PerSiteQuota > 100000 {
 		return errors.New("assets.per_site_quota must be between 1 and 100000")
 	}
+	if c.Assets.MaxZipBytes < 1<<20 || c.Assets.MaxZipBytes > 200<<20 {
+		return errors.New("assets.max_zip_bytes must be between 1 MiB and 200 MiB")
+	}
+	if c.Assets.MaxZipEntries < 1 || c.Assets.MaxZipEntries > 5000 {
+		return errors.New("assets.max_zip_entries must be between 1 and 5000")
+	}
+	if c.Assets.MaxZipDecompressedBytes < c.Assets.MaxZipBytes || c.Assets.MaxZipDecompressedBytes > 1<<30 {
+		return errors.New("assets.max_zip_decompressed_bytes must be at least max_zip_bytes and at most 1 GiB")
+	}
+	if c.Assets.MaxZipBytes < c.Assets.MaxUploadBytes {
+		return errors.New("assets.max_zip_bytes must be at least assets.max_upload_bytes")
+	}
 	if c.Limits.MaxBodyBytes < 1024 || c.Limits.MaxBodyBytes > 100<<20 {
 		return errors.New("limits.max_body_bytes must be between 1 KiB and 100 MiB")
+	}
+	for _, l := range []struct {
+		name  string
+		value int
+		upTo  int
+	}{
+		{"limits.admin_login_per_minute", c.Limits.AdminLoginPerMinute, 10000},
+		{"limits.admin_requests_per_minute", c.Limits.AdminRequestsPerMinute, 1000000},
+		{"limits.challenge_per_minute_ip", c.Limits.ChallengePerMinuteIP, 1000000},
+		{"limits.challenge_per_minute_session", c.Limits.ChallengePerMinuteSession, 1000000},
+		{"limits.verify_per_minute_ip", c.Limits.VerifyPerMinuteIP, 1000000},
+		{"limits.verify_per_minute_session", c.Limits.VerifyPerMinuteSession, 1000000},
+		{"limits.siteverify_per_minute", c.Limits.SiteVerifyPerMinute, 10000000},
+		{"limits.read_header_timeout_seconds", c.Limits.ReadHeaderTimeoutSeconds, 600},
+		{"limits.read_timeout_seconds", c.Limits.ReadTimeoutSeconds, 3600},
+		{"limits.write_timeout_seconds", c.Limits.WriteTimeoutSeconds, 3600},
+		{"limits.idle_timeout_seconds", c.Limits.IdleTimeoutSeconds, 3600},
+		{"retention.cleanup_interval_minutes", c.Retention.CleanupIntervalMins, 7 * 24 * 60},
+	} {
+		if l.value < 1 || l.value > l.upTo {
+			return fmt.Errorf("%s must be between 1 and %d", l.name, l.upTo)
+		}
 	}
 	if c.Retention.AuditDays < 1 || c.Retention.AuditDays > 3650 {
 		return errors.New("retention.audit_days must be between 1 and 3650")
@@ -362,11 +425,8 @@ func (c *Config) Validate() error {
 	}
 
 	if c.Env == "production" {
-		if c.Admin.Password != "" {
-			pw := strings.ToLower(strings.TrimSpace(c.Admin.Password))
-			if len(c.Admin.Password) < 10 || placeholderPasswords[pw] {
-				return errors.New("refusing production start: admin password must be at least 10 characters and not a placeholder")
-			}
+		if c.Admin.Password != "" && isPlaceholderPassword(c.Admin.Password) {
+			return errors.New("refusing production start: admin password must be at least 10 characters and not a placeholder (generate one with: openssl rand -base64 24)")
 		}
 		if c.BaseURL == "" {
 			return errors.New("refusing production start: base_url is required (must be https://...)")
@@ -378,11 +438,17 @@ func (c *Config) Validate() error {
 		if u.RawQuery != "" || u.Fragment != "" {
 			return errors.New("base_url must not contain a query string or fragment")
 		}
+		if u.User != nil {
+			return errors.New("base_url must not contain credentials")
+		}
 	} else {
 		if c.BaseURL != "" {
 			u, err := url.Parse(c.BaseURL)
 			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 				return errors.New("base_url must be an http(s):// URL")
+			}
+			if u.User != nil {
+				return errors.New("base_url must not contain credentials")
 			}
 		}
 	}

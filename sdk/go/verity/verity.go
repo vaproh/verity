@@ -163,7 +163,8 @@ func (c *Client) SiteVerify(ctx context.Context, token, remoteIP string) (*SiteV
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if _, ok := ctx.Deadline(); !ok {
+	// Apply the client timeout unless the caller already set a shorter deadline.
+	if dl, ok := ctx.Deadline(); !ok || time.Until(dl) > c.timeout {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, c.timeout)
 		defer cancel()

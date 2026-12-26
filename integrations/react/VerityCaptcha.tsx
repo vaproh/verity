@@ -80,6 +80,10 @@ export function loadVerity(scriptSrc: string): Promise<VerityGlobal> {
       (document.head || document.documentElement).appendChild(script);
     } else if (window.Verity) {
       onLoad();
+    } else if (existing.complete) {
+      // The existing tag already finished (successfully or not) before this
+      // loader attached, so no load/error event will fire again.
+      fail(`Verity widget script ${scriptSrc} was already loaded but window.Verity is missing`);
     }
   });
 

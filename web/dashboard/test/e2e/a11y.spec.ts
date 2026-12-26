@@ -2,6 +2,10 @@ import { test, expect, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { loginUI, resetMock } from "./helpers";
 
+// Reduced motion makes enter animations (which fade dialogs/pages from opacity 0)
+// instant, so colour-contrast scans always see the final rendered styles.
+test.use({ reducedMotion: "reduce" });
+
 test.beforeEach(async ({ request }) => {
   await resetMock(request);
 });

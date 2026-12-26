@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Go 1.24+ (only for building; production needs no Go toolchain)
+- Go 1.26+ (only for building; production needs no Go toolchain)
 - Node.js 20+ and npm (widget and dashboard builds, browser tests)
 - Optional for regenerating bundled data: `rsvg-convert`, `espeak-ng`, `ffmpeg`
 
@@ -10,16 +10,18 @@
 
 ```bash
 make setup          # npm ci, go mod download
-make build          # build widget + dashboard bundles, then bin/verity
+make build          # compile bin/verity from the committed web bundles
+make web            # rebuild widget + dashboard bundles (npm run build)
 make run            # run on http://localhost:8080 in development mode
 make test           # go test ./... + frontend unit tests
-make check          # gofmt check, go vet, go test -race, frontend build + tests
+make check          # gofmt, go vet, typecheck, Go race tests and frontend unit tests
 ```
 
 First run in development mode:
 
 ```bash
-VERITY_ENV=development VERITY_ADMIN_PASSWORD=dev-password VERITY_ADMIN_USERNAME=admin ./bin/verity --config verity.yaml
+cp verity.yaml.example verity.yaml   # optional; all settings also work through environment variables
+VERITY_ENV=development VERITY_DATA_DIR=./data VERITY_ADMIN_PASSWORD=dev-password ./bin/verity serve --config verity.yaml
 ```
 
 Open `http://localhost:8080/admin/`, sign in, create a site and copy the embed snippet from the dashboard.
@@ -51,12 +53,12 @@ Open `http://localhost:8080/admin/`, sign in, create a site and copy the embed s
 
 ## What is committed
 
-Frontend bundles (`web/widget/dist`, `web/dashboard/dist`) and built-in asset packs (`web/assets/packs`) are committed so `go build` and `docker build` work without Node. `make build` regenerates them; CI fails if regenerated bundles differ.
+Frontend bundles (`web/widget/dist`, `web/dashboard/dist`) and built-in asset packs (`web/assets/packs`) are committed so `go build` and `docker build` work without Node. `make web` (or `npm run build`) regenerates the bundles; CI fails if regenerated bundles differ.
 
 ## Testing
 
 - `make test` — `go test -race -count=1 ./...` (unit, integration and concurrency tests against real SQLite), the Go SDK example build, and the widget + dashboard unit tests.
-- `make test:e2e` — Playwright suites: widget against a mock API (`web/widget`), dashboard against its mock server (`web/dashboard`), and the full-stack suite (`web/e2e`) that starts the real binary, embeds the widget from a second origin, solves real challenges (arithmetic, image pairs, audio alternative), checks CORS/origin allowlists, key rotation, analytics and audit feeds.
+- `make test-e2e` — Playwright suites: widget against a mock API (`web/widget`), dashboard against its mock server (`web/dashboard`), and the full-stack suite (`web/e2e`) that starts the real binary, embeds the widget from a second origin, solves real challenges (arithmetic, image pairs, audio alternative), checks CORS/origin allowlists, then drives the real dashboard (site creation, key rotation, appearance preview, asset upload, security) and analytics/audit feeds.
 - Fuzz targets (also run for 10 s each in CI):
   - `go test -run '^$' -fuzz FuzzMergeConfig -fuzztime 10s ./internal/domain/`
   - `go test -run '^$' -fuzz FuzzProviderVerify -fuzztime 10s ./internal/providers/`

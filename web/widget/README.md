@@ -66,6 +66,7 @@ Options override values from `GET /api/v1/sites/{sitekey}/config` (cached in mod
 | `apiBase` | `string` | script origin | Root of the Verity server; `/api/v1` suffix is accepted. |
 | `preferredType` | `string` | — | Sent as `preferred_type` (e.g. `"audio"`). Reused on Refresh and `reset()`. |
 | `reducedMotion` | `boolean` | `false` | Disables animations/transforms in addition to `prefers-reduced-motion`. |
+| `preview` | `boolean` | `false` | Renders the verified card without any network request (used by the dashboard's live appearance preview). `callback`, `expired` and `getResponse()` stay empty. |
 | `callback` | `(token: string) => void` | — | Fired once per token when verification succeeds (passive, interactive or PoW). |
 | `expired` | `() => void` | — | Fired once when a challenge expires (`challenge_expired` or local countdown) and when a verification token's `expires_at` passes. |
 | `error` | `(err: { code, message }) => void` | — | Fired on 429/rate-limit, network failures, invalid responses and internal errors. `message` is localized; `code` is the server code or `network_error` / `worker_unavailable` / `internal_error`. |
@@ -169,7 +170,7 @@ Playwright uses `VERITY_CHROMIUM_PATH` or the local `~/.cache/ms-playwright/chro
 
 ## Size
 
-- `dist/widget.js`: ~68.5 KB raw, ~20.0 KB gzip (budget: 35 KB; includes embedded CSS, PoW worker source and six locales).
+- `dist/widget.js`: ~70.5 KB raw, ~20.0 KiB gzip (budget: 35 KB; includes embedded CSS, PoW worker source and six locales).
 - `dist/widget.css`: ~0.63 KB raw, ~0.35 KB gzip.
 
 ## Known limitations

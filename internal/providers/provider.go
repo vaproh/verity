@@ -71,6 +71,7 @@ type AssetInfo struct {
 	Category string
 	Label    string
 	URL      string // absolute or root-relative URL to the image
+	SHA256   string // content hash; identical bytes can exist under different IDs/owners
 }
 
 // AssetSource is implemented by the engine on top of the asset store.

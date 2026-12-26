@@ -840,11 +840,28 @@ func TestBandToProviderSelection(t *testing.T) {
 		if resp.Challenge.Type != domain.ProviderArithmetic {
 			t.Fatalf("unlisted preferred_type should be ignored, got %s", resp.Challenge.Type)
 		}
-		// But audio is acceptable to request when enabled and listed.
+		// A client cannot downgrade to the silent PoW when its band calls for an
+		// interactive challenge: pow is not in this site's interactive order.
 		req.PreferredType = domain.ProviderPoW
 		resp, _ = env.create(req)
-		if resp.Challenge.Type != domain.ProviderPoW {
-			t.Fatalf("pow preference should be honoured, got %s", resp.Challenge.Type)
+		if resp.Challenge == nil || resp.Challenge.Type != domain.ProviderArithmetic {
+			t.Fatalf("pow preference must not bypass the challenge band, got %+v", resp.Challenge)
+		}
+		// Pow is honoured when it is part of the band's order (monitor band).
+		cfg2 := domain.DefaultSiteConfig()
+		cfg2.Risk.Thresholds = domain.RiskThresholds{PassiveApprove: 1, Monitor: 20, Challenge: 70, Strong: 90}
+		cfg2.Risk.Collectors = domain.RiskCollectors{UserAgent: true, Headers: true, Browser: true}
+		f3 := env.newSite(cfg2)
+		req3 := env.chromeRequest(f3)
+		req3.Browser = domain.BrowserReport{} // score 20 -> monitor band -> pow
+		req3.HTTP.Origin = ""
+		req3.PreferredType = domain.ProviderPoW
+		resp3, err := env.create(req3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp3.Challenge == nil || resp3.Challenge.Type != domain.ProviderPoW {
+			t.Fatalf("pow preference should be honoured in the monitor band, got %+v", resp3.Challenge)
 		}
 	})
 
@@ -945,5 +962,155 @@ func TestAuditAndProviderInterfaces(t *testing.T) {
 	// Unknown challenge ids return storage.ErrNotFound from the store.
 	if _, err := env.store.GetChallenge(env.ctx, "chl_nope"); !errors.Is(err, storage.ErrNotFound) {
 		t.Fatalf("expected storage.ErrNotFound, got %v", err)
+	}
+}
+
+func TestVerify_RateLimitBeforeAbuseEvents(t *testing.T) {
+	env := newTestEnv(t, func(c *config.Config) {
+		c.Limits.VerifyPerMinuteIP = 3
+	})
+	f := env.newSite(domain.DefaultSiteConfig())
+	limited := 0
+	for i := 0; i < 20; i++ {
+		_, err := env.verify("chl_doesnotexist_1234567890", "", "7")
+		switch {
+		case code(err) == CodeRateLimited:
+			limited++
+		case code(err) == CodeChallengeNotFound:
+			if i >= 3 {
+				t.Fatalf("request %d: expected rate limit before lookup, got challenge_not_found", i+1)
+			}
+		default:
+			t.Fatalf("request %d: unexpected error %v", i+1, err)
+		}
+	}
+	if limited != 17 {
+		t.Fatalf("expected 17 rate-limited requests, got %d", limited)
+	}
+	// Abuse events are recorded, but throttled: far fewer rows than requests.
+	// (No siteID filter: unknown challenges pass an empty site.)
+	n, err := env.store.CountEventsSince(env.ctx, domain.ScopeEndpointAbuse, env.eng.HashIP("198.51.100.7"), "", env.clock.Add(-time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n < 1 || n > 3 {
+		t.Fatalf("expected 1-3 throttled endpoint abuse events for 20 requests, got %d", n)
+	}
+	_ = f
+}
+
+func TestVerify_DetachedFinishSurvivesCancelledRequest(t *testing.T) {
+	env := newTestEnv(t)
+	cfg := domain.DefaultSiteConfig()
+	cfg.Challenge.InteractiveOrder = []string{domain.ProviderArithmetic}
+	f := env.newSite(cfg)
+	created, err := env.create(env.botRequest(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.stubs[domain.ProviderArithmetic].delay = 100 * time.Millisecond
+
+	ctx, cancel := context.WithCancel(context.Background())
+	raw, _ := json.Marshal("42")
+	type outcome struct {
+		res *VerifyResponse
+		err error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		res, err := env.eng.VerifyChallenge(ctx, VerifyRequest{
+			ChallengeID: created.Challenge.ID, SessionToken: created.SessionToken, Answer: raw, IP: "198.51.100.7",
+		})
+		done <- outcome{res, err}
+	}()
+	time.Sleep(25 * time.Millisecond)
+	cancel() // client disconnects while the provider is still checking
+
+	out := <-done
+	if out.err != nil {
+		t.Fatalf("verification should finish despite client cancel, got error: %v", out.err)
+	}
+	if out.res == nil || out.res.Status != "verified" || out.res.Token == "" {
+		t.Fatalf("expected a verified response with a token, got %+v", out.res)
+	}
+	row, err := env.store.GetChallenge(env.ctx, created.Challenge.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.State != domain.StateVerified {
+		t.Fatalf("challenge should be VERIFIED, got %s", row.State)
+	}
+	// The token from the detached finish is redeemable.
+	res, _ := env.siteverify(f.secretKey, out.res.Token, "198.51.100.7")
+	if !res.Success {
+		t.Fatalf("token from detached finish should redeem: %+v", res)
+	}
+}
+
+func TestVerify_StaleVerifyingIsRecovered(t *testing.T) {
+	env := newTestEnv(t)
+	cfg := domain.DefaultSiteConfig()
+	cfg.Challenge.InteractiveOrder = []string{domain.ProviderArithmetic}
+	f := env.newSite(cfg)
+	created, err := env.create(env.botRequest(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a verifier that claimed the challenge and crashed.
+	ok, err := env.store.BeginChallengeVerify(env.ctx, created.Challenge.ID, env.clock)
+	if err != nil || !ok {
+		t.Fatalf("begin verify: ok=%v err=%v", ok, err)
+	}
+	// Immediately after, the challenge is busy.
+	if _, err := env.verify(created.Challenge.ID, created.SessionToken, "42"); code(err) != CodeVerificationBusy {
+		t.Fatalf("expected verification_in_progress while fresh, got %v", err)
+	}
+	env.clock = env.clock.Add(31 * time.Second)
+	res, err := env.verify(created.Challenge.ID, created.SessionToken, "42")
+	if err != nil {
+		t.Fatalf("stale verifying challenge should be recoverable, got error: %v", err)
+	}
+	if res.Status != "verified" || res.Token == "" {
+		t.Fatalf("expected verified after stale recovery, got %+v", res)
+	}
+	row, _ := env.store.GetChallenge(env.ctx, created.Challenge.ID)
+	if row.State != domain.StateVerified {
+		t.Fatalf("expected VERIFIED, got %s", row.State)
+	}
+}
+
+func TestVerify_ClientClaimsCannotOverrideServerSignals(t *testing.T) {
+	env := newTestEnv(t)
+	cfg := domain.DefaultSiteConfig()
+	cfg.Challenge.InteractiveOrder = []string{domain.ProviderArithmetic}
+	f := env.newSite(cfg)
+	req := env.botRequest(f)
+	// A bot claims to be a full-featured browser; server-observed signals still dominate.
+	req.Browser = domain.BrowserReport{Present: true, JS: true, WebCrypto: true, Worker: true, InitMS: 9}
+	resp, err := env.create(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Status != "challenge" || resp.Report.Band == domain.BandPassive {
+		t.Fatalf("forged browser claims must not grant passive approval: %+v band=%s score=%d", resp.Status, resp.Report.Band, resp.Report.Score)
+	}
+}
+
+func TestHashIP_BucketsIPv6To64(t *testing.T) {
+	env := newTestEnv(t)
+	a := env.eng.HashIP("2001:db8:1:2::1")
+	b := env.eng.HashIP("2001:db8:1:2:ffff:aaaa:bbbb:cccc")
+	if a != b {
+		t.Fatal("addresses in the same IPv6 /64 must share a bucket")
+	}
+	c := env.eng.HashIP("2001:db8:1:3::1")
+	if a == c {
+		t.Fatal("different IPv6 /64s must not share a bucket")
+	}
+	if env.eng.HashIP("203.0.113.7") == env.eng.HashIP("203.0.113.8") {
+		t.Fatal("distinct IPv4 addresses must not share a bucket")
+	}
+	if env.eng.HashIP("::ffff:203.0.113.7") != env.eng.HashIP("203.0.113.7") {
+		t.Fatal("IPv4-mapped IPv6 addresses must bucket with the IPv4 address")
 	}
 }

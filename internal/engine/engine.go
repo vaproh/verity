@@ -7,6 +7,7 @@ package engine
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -65,10 +66,12 @@ type Engine struct {
 
 	// Audit entries are batched off the request path (see auditLoop). Call
 	// FlushAudits in tests and Close on shutdown to drain the queue.
-	auditCh    chan *domain.AuditLog
-	auditFlush chan chan struct{}
-	auditDone  chan struct{}
-	closeOnce  sync.Once
+	auditCh     chan *domain.AuditLog
+	auditFlush  chan chan struct{}
+	auditDone   chan struct{}
+	auditMu     sync.RWMutex
+	auditClosed bool
+	closeOnce   sync.Once
 }
 
 // New builds an engine and loads or creates the per-installation secret used
@@ -133,7 +136,22 @@ func (e *Engine) HashIP(ip string) string {
 	if ip == "" {
 		return ""
 	}
-	return token.HMAC(e.secret, "ip:"+ip)
+	return token.HMAC(e.secret, "ip:"+bucketIP(ip))
+}
+
+// bucketIP normalizes an address for hashing and rate limiting. IPv6 clients
+// usually control a whole /64, so every address in that prefix shares one
+// bucket; IPv4 addresses are used as-is.
+func bucketIP(ip string) string {
+	ip = strings.TrimSpace(ip)
+	parsed := net.ParseIP(ip)
+	if parsed == nil {
+		return ip
+	}
+	if v4 := parsed.To4(); v4 != nil {
+		return v4.String()
+	}
+	return "v6:" + parsed.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }
 
 // HTTPMeta is the server-observed request context passed by HTTP handlers.
@@ -228,11 +246,17 @@ func (e *Engine) buildAudit(siteID, actor, event, level, message string, data an
 // written synchronously instead of being dropped.
 func (e *Engine) audit(ctx context.Context, siteID, actor, event, level, message string, data any) {
 	entry := e.buildAudit(siteID, actor, event, level, message, data)
-	select {
-	case e.auditCh <- entry:
-		return
-	default:
+	e.auditMu.RLock()
+	if !e.auditClosed {
+		select {
+		case e.auditCh <- entry:
+			e.auditMu.RUnlock()
+			return
+		default:
+		}
 	}
+	e.auditMu.RUnlock()
+	// Queue saturated or engine closed: write synchronously instead of dropping.
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	if err := e.store.InsertAudit(wctx, entry); err != nil {
@@ -243,6 +267,10 @@ func (e *Engine) audit(ctx context.Context, siteID, actor, event, level, message
 const (
 	auditBatchSize  = 128
 	auditBatchDelay = 20 * time.Millisecond
+	// A VERIFYING challenge older than this is treated as abandoned (the
+	// detached finish below takes at most 10s, so this only triggers after a
+	// process crash or repeated database failure).
+	staleVerifyAfter = 30 * time.Second
 )
 
 func (e *Engine) auditLoop() {
@@ -265,11 +293,21 @@ func (e *Engine) auditLoop() {
 		if len(batch) == 0 {
 			return
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		if err := e.store.InsertAudits(ctx, batch); err != nil {
+		var err error
+		for attempt := 0; attempt < 2; attempt++ {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			err = e.store.InsertAudits(ctx, batch)
+			cancel()
+			if err == nil {
+				break
+			}
+			if attempt == 0 {
+				time.Sleep(50 * time.Millisecond)
+			}
+		}
+		if err != nil {
 			e.log.Warn("audit batch insert failed", "entries", len(batch), "error", err)
 		}
-		cancel()
 		for i := range batch {
 			batch[i] = nil
 		}
@@ -349,7 +387,10 @@ func (e *Engine) FlushAudits(ctx context.Context) error {
 // entries. It is safe to call more than once; no requests may run after Close.
 func (e *Engine) Close() {
 	e.closeOnce.Do(func() {
+		e.auditMu.Lock()
+		e.auditClosed = true
 		close(e.auditCh)
+		e.auditMu.Unlock()
 		<-e.auditDone
 	})
 }
@@ -358,6 +399,15 @@ func (e *Engine) event(ctx context.Context, scope, bucketKey, siteID, detail str
 	_ = e.store.InsertRateLimitEvent(ctx, &domain.RateLimitEvent{
 		TS: e.now(), Scope: scope, BucketKey: bucketKey, SiteID: siteID, Detail: detail,
 	})
+}
+
+// eventThrottled records at most 10 events per minute for the same reason and
+// IP bucket. Abuse counters keep learning without letting a hostile client
+// write a database row per request.
+func (e *Engine) eventThrottled(ctx context.Context, reason, scope, bucketKey, siteID, detail string) {
+	if ok, _ := e.limiter.Allow("evt:"+reason+":"+bucketKey, 10, e.now().UTC()); ok {
+		e.event(ctx, scope, bucketKey, siteID, detail)
+	}
 }
 
 func sanitizeAction(s string) (string, bool) {
@@ -537,7 +587,8 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 
 	cookieStatus := "none"
 	if req.HTTP.CookieSession != "" {
-		if sessionFact.TokenValid && token.Hash(req.HTTP.CookieSession) == session.TokenHash {
+		cookieHash := token.Hash(req.HTTP.CookieSession)
+		if sessionFact.TokenValid && subtle.ConstantTimeCompare([]byte(cookieHash), []byte(session.TokenHash)) == 1 {
 			cookieStatus = "match"
 		} else {
 			cookieStatus = "mismatch"
@@ -727,10 +778,14 @@ func (e *Engine) rateLimited(ctx context.Context, siteID, scope, ipHash string, 
 	if secs < 1 {
 		secs = 1
 	}
-	e.event(ctx, scope, ipHash, siteID, "threshold_exceeded")
-	e.audit(ctx, siteID, "system", "rate.limited", "warn", "request rate limit exceeded", map[string]any{
-		"scope": scope, "retry_after": secs,
-	})
+	// Throttle the event/audit writes so a flood of rejected requests cannot
+	// grow the database at request rate: at most 6 rows per minute per scope+IP.
+	if ok, _ := e.limiter.Allow("rlevent:"+scope+":"+ipHash, 6, e.now().UTC()); ok {
+		e.event(ctx, scope, ipHash, siteID, "threshold_exceeded")
+		e.audit(ctx, siteID, "system", "rate.limited", "warn", "request rate limit exceeded", map[string]any{
+			"scope": scope, "retry_after": secs,
+		})
+	}
 	return &Error{Code: CodeRateLimited, Message: "too many requests", Status: http.StatusTooManyRequests, RetryAfter: secs}
 }
 
@@ -760,17 +815,11 @@ func (e *Engine) selectProvider(cfg *domain.SiteConfig, band, preferred string) 
 		return t == domain.ProviderPoW || t == domain.ProviderArithmetic || t == domain.ProviderImage || t == domain.ProviderText || t == domain.ProviderAudio
 	}
 
-	// Honour an explicit client preference only when the site permits that provider.
+	// Honour an explicit client preference only when the site permits that
+	// provider for this band (the audio accessibility alternative is always
+	// allowed when enabled). A client cannot downgrade its band's challenge.
 	if preferred != "" && preferred != domain.ProviderPassive && usable(preferred) {
-		if preferred == domain.ProviderPoW || preferred == domain.ProviderAudio {
-			if preferred == domain.ProviderAudio && !cfg.Challenge.AudioAlternative {
-				// fall through
-			} else {
-				if p, ok := e.registry.Get(preferred); ok {
-					return p, strength, nil
-				}
-			}
-		} else if containsFold(cfg.Challenge.InteractiveOrder, preferred) || containsFold(cfg.Challenge.StrongOrder, preferred) {
+		if preferred == domain.ProviderAudio || containsFold(order, preferred) {
 			if p, ok := e.registry.Get(preferred); ok {
 				return p, strength, nil
 			}
@@ -873,7 +922,7 @@ func (e *Engine) Pick(ctx context.Context, siteID string, categories []string, l
 	for _, a := range assets {
 		out = append(out, providers.AssetInfo{
 			ID: a.ID, Category: a.Category, Label: a.Label,
-			URL: e.assetURL(a.ID),
+			URL: e.assetURL(a.ID), SHA256: a.SHA256,
 		})
 	}
 	return out, nil
@@ -893,10 +942,15 @@ func (e *Engine) assetURL(id string) string {
 func (e *Engine) VerifyChallenge(ctx context.Context, req VerifyRequest) (*VerifyResponse, error) {
 	now := e.now().UTC()
 	ipHash := e.HashIP(req.IP)
+	// Per-IP limit comes before any lookup or synchronous abuse-event write so
+	// unauthenticated verify floods cannot grow the database at request rate.
+	if ok, retry := e.limiter.Allow("verify:ip:"+ipHash, e.cfg.Limits.VerifyPerMinuteIP, now); !ok {
+		return nil, e.rateLimited(ctx, "", domain.ScopeVerify, ipHash, retry)
+	}
 	ch, err := e.store.GetChallenge(ctx, req.ChallengeID)
 	if err != nil {
 		if errors.Is(err, storage.ErrNotFound) {
-			e.event(ctx, domain.ScopeEndpointAbuse, ipHash, "", "unknown challenge id")
+			e.eventThrottled(ctx, "verify_abuse", domain.ScopeEndpointAbuse, ipHash, "", "unknown challenge id")
 			return nil, errf(http.StatusNotFound, CodeChallengeNotFound, "challenge not found")
 		}
 		e.log.Error("challenge lookup failed", "error", err)
@@ -905,7 +959,7 @@ func (e *Engine) VerifyChallenge(ctx context.Context, req VerifyRequest) (*Verif
 
 	// The challenge must be verified by the session it was issued to.
 	if req.SessionToken == "" {
-		e.event(ctx, domain.ScopeSessionBad, ipHash, ch.SiteID, "missing session token")
+		e.eventThrottled(ctx, "verify_session_bad", domain.ScopeSessionBad, ipHash, ch.SiteID, "missing session token")
 		return nil, errf(http.StatusForbidden, CodeSessionMismatch, "session token does not match this challenge")
 	}
 	sess, err := e.store.GetSessionByTokenHash(ctx, token.Hash(req.SessionToken))
@@ -914,14 +968,11 @@ func (e *Engine) VerifyChallenge(ctx context.Context, req VerifyRequest) (*Verif
 			e.log.Error("session lookup failed", "error", err)
 			return nil, internalErr(err)
 		}
-		e.event(ctx, domain.ScopeSessionBad, ipHash, ch.SiteID, "session mismatch for challenge")
+		e.eventThrottled(ctx, "verify_session_bad", domain.ScopeSessionBad, ipHash, ch.SiteID, "session mismatch for challenge")
 		e.audit(ctx, ch.SiteID, "client", "challenge.session_mismatch", "warn", "verification attempted with mismatched session", map[string]any{
 			"challenge_id": ch.ID,
 		})
 		return nil, errf(http.StatusForbidden, CodeSessionMismatch, "session token does not match this challenge")
-	}
-	if ok, retry := e.limiter.Allow("verify:ip:"+ipHash, e.cfg.Limits.VerifyPerMinuteIP, now); !ok {
-		return nil, e.rateLimited(ctx, ch.SiteID, domain.ScopeVerify, ipHash, retry)
 	}
 	if ok, retry := e.limiter.Allow("verify:ses:"+sess.ID, e.cfg.Limits.VerifyPerMinuteSession, now); !ok {
 		return nil, e.rateLimited(ctx, ch.SiteID, domain.ScopeVerify, ipHash, retry)
@@ -956,10 +1007,28 @@ func (e *Engine) VerifyChallenge(ctx context.Context, req VerifyRequest) (*Verif
 		return nil, errf(http.StatusConflict, CodeInvalidState, "challenge cannot be verified in its current state")
 	}
 
+	// Once the attempt is claimed, finishing it must not depend on the client
+	// staying connected. A detached context plus the safety net below guarantee
+	// the challenge never stays stuck in VERIFYING.
+	workCtx, workCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer workCancel()
+	finished := false
+	defer func() {
+		if finished {
+			return
+		}
+		actx, acancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer acancel()
+		if _, aerr := e.store.AbortChallengeVerify(actx, ch.ID, e.now().UTC()); aerr != nil {
+			e.log.Error("abort verify failed", "challenge_id", ch.ID, "error", aerr)
+		}
+	}()
+
 	provider, ok := e.registry.Get(ch.Provider)
 	if !ok {
 		// Roll forward to a failed attempt so the challenge does not stay stuck.
-		_ = e.store.FailChallengeVerify(ctx, ch.ID, e.now().UTC(), ch.Attempts+1 >= ch.MaxAttempts)
+		_ = e.store.FailChallengeVerify(workCtx, ch.ID, e.now().UTC(), ch.Attempts+1 >= ch.MaxAttempts)
+		finished = true
 		e.log.Error("provider missing for challenge", "provider", ch.Provider, "challenge_id", ch.ID)
 		return nil, internalErr(fmt.Errorf("provider %q not registered", ch.Provider))
 	}
@@ -967,7 +1036,7 @@ func (e *Engine) VerifyChallenge(ctx context.Context, req VerifyRequest) (*Verif
 	if len(answer) == 0 {
 		answer = json.RawMessage("null")
 	}
-	result, verr := provider.Verify(ctx, providers.VerifyInput{Challenge: ch, Answer: answer, Now: started})
+	result, verr := provider.Verify(workCtx, providers.VerifyInput{Challenge: ch, Answer: answer, Now: started})
 	if verr != nil {
 		e.log.Error("provider verify error", "provider", ch.Provider, "challenge_id", ch.ID, "error", verr)
 		result = providers.VerifyResult{Correct: false, Reason: "error"}
@@ -989,17 +1058,18 @@ func (e *Engine) VerifyChallenge(ctx context.Context, req VerifyRequest) (*Verif
 		if verifyMS < 0 {
 			verifyMS = 0
 		}
-		if err := e.store.CompleteChallengeVerify(ctx, ch, tok, now, verifyMS); err != nil {
+		if err := e.store.CompleteChallengeVerify(workCtx, ch, tok, now, verifyMS); err != nil {
 			e.log.Error("complete verify failed", "challenge_id", ch.ID, "error", err)
 			return nil, internalErr(err)
 		}
+		finished = true
 		completionMS := int64(-1)
 		fast := false
 		if ch.IssuedAt != nil && ch.Provider != domain.ProviderPoW && ch.Provider != domain.ProviderPassive {
 			completionMS = now.Sub(*ch.IssuedAt).Milliseconds()
 			if completionMS >= 0 && completionMS < fastCompletion.Milliseconds() {
 				fast = true
-				e.event(ctx, domain.ScopeFastComplete, ch.SessionID, ch.SiteID, ch.Provider)
+				e.event(workCtx, domain.ScopeFastComplete, ch.SessionID, ch.SiteID, ch.Provider)
 			}
 		}
 		e.audit(ctx, ch.SiteID, "system", "challenge.verified", "info", "challenge solved", map[string]any{
@@ -1011,10 +1081,11 @@ func (e *Engine) VerifyChallenge(ctx context.Context, req VerifyRequest) (*Verif
 	}
 
 	exhausted := newAttempts >= ch.MaxAttempts
-	if err := e.store.FailChallengeVerify(ctx, ch.ID, now, exhausted); err != nil {
+	if err := e.store.FailChallengeVerify(workCtx, ch.ID, now, exhausted); err != nil {
 		e.log.Error("fail verify failed", "challenge_id", ch.ID, "error", err)
 		return nil, internalErr(err)
 	}
+	finished = true
 	left := ch.MaxAttempts - newAttempts
 	if left < 0 {
 		left = 0
@@ -1037,7 +1108,23 @@ func (e *Engine) rejectUnverifiable(ctx context.Context, ch *domain.Challenge, n
 	case domain.StateExpired:
 		return errf(http.StatusGone, CodeChallengeExpired, "challenge has expired")
 	case domain.StateVerifying:
-		return errf(http.StatusConflict, CodeVerificationBusy, "verification already in progress")
+		if ch.VerifyStartedAt != nil && now.Sub(*ch.VerifyStartedAt) <= staleVerifyAfter {
+			return errf(http.StatusConflict, CodeVerificationBusy, "verification already in progress")
+		}
+		// The previous verifier died without finishing (crash, timeout, lost
+		// connection). Release the claim so the session can try again.
+		aborted, aerr := e.store.AbortChallengeVerify(ctx, ch.ID, now)
+		if aerr != nil {
+			e.log.Error("abort stale verify failed", "challenge_id", ch.ID, "error", aerr)
+			return errf(http.StatusConflict, CodeVerificationBusy, "verification already in progress")
+		}
+		if !aborted {
+			return errf(http.StatusConflict, CodeVerificationBusy, "verification already in progress")
+		}
+		ch.State = domain.StateFailed
+		if ch.Attempts >= ch.MaxAttempts {
+			ch.State = domain.StateExhausted
+		}
 	}
 	if !ch.ExpiresAt.After(now) {
 		_, _ = e.store.ExpireChallengeIfOpen(ctx, ch.ID, now)
@@ -1060,7 +1147,7 @@ func (e *Engine) SiteVerify(ctx context.Context, req SiteVerifyRequest) (*SiteVe
 	ipHash := e.HashIP(req.RemoteIP)
 
 	// Limit unauthenticated attempts per IP before doing any hashing/lookups.
-	if ok, retry := e.limiter.Allow("siteverify:ip:"+ipHash, e.cfg.Limits.SiteVerifyPerMinute*2, now); !ok {
+	if ok, retry := e.limiter.Allow("siteverify:ip:"+ipHash, e.cfg.Limits.SiteVerifyPerMinute, now); !ok {
 		return nil, e.rateLimited(ctx, "", domain.ScopeSiteVerify, ipHash, retry)
 	}
 	if req.Secret == "" {
@@ -1072,7 +1159,7 @@ func (e *Engine) SiteVerify(ctx context.Context, req SiteVerifyRequest) (*SiteVe
 			return failSiteVerify(SiteVerifyInvalidSecret), nil
 		}
 		e.log.Error("siteverify secret lookup failed", "error", err)
-		return failSiteVerify(SiteVerifyInvalidSecret), nil
+		return nil, internalErr(err)
 	}
 	if ok, retry := e.limiter.Allow("siteverify:site:"+site.ID, e.cfg.Limits.SiteVerifyPerMinute, now); !ok {
 		return nil, e.rateLimited(ctx, site.ID, domain.ScopeSiteVerify, ipHash, retry)
@@ -1083,8 +1170,10 @@ func (e *Engine) SiteVerify(ctx context.Context, req SiteVerifyRequest) (*SiteVe
 
 	res, err := e.store.ConsumeToken(ctx, token.Hash(req.Response), site.ID, now, ipHash)
 	if err != nil {
+		// Storage failure is ours, not the caller's: surface it as a 500 so
+		// outages are not mistaken for invalid tokens.
 		e.log.Error("token consume failed", "error", err)
-		return failSiteVerify(SiteVerifyInvalidResponse), nil
+		return nil, internalErr(err)
 	}
 	switch res.Status {
 	case storage.ConsumeOK:

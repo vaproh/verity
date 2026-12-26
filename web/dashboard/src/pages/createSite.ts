@@ -15,9 +15,9 @@ export function openCreateSiteDialog(opts: CreateSiteOptions = {}): void {
     id: uid("site-name"),
     placeholder: "Acme Store",
     autocomplete: "off",
-    attrs: { "data-autofocus": "true", maxlength: "80" },
+    attrs: { "data-autofocus": "true", maxlength: "64" },
   });
-  const fieldEl = field({ label: "Site name", control: nameInput, hint: "A human label for this app or property. You can rename it later." });
+  const fieldEl = field({ label: "Site name", control: nameInput, hint: "A human label for this app or property, up to 64 characters." });
   const errorSlot = h("div");
   const cancelBtn = btn("Cancel", { variant: "secondary" });
   const createBtn = btn("Create site", { variant: "primary", icon: "plus" });
@@ -38,8 +38,8 @@ export function openCreateSiteDialog(opts: CreateSiteOptions = {}): void {
       nameInput.focus();
       return;
     }
-    if (name.length > 80) {
-      setFieldError(fieldEl, "Use 80 characters or fewer.");
+    if (name.length > 64) {
+      setFieldError(fieldEl, "Use 64 characters or fewer.");
       nameInput.focus();
       return;
     }

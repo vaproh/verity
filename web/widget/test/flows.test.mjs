@@ -29,6 +29,41 @@ function apiRouter({ config, onChallenge, onVerify }) {
   };
 }
 
+test("preview mode renders the verified state without any network request", async () => {
+  const calls = [];
+  const env = setup({
+    handler: async (call) => {
+      calls.push(call);
+      return jsonResponse(500, { error: { code: "internal_error", message: "preview must not call the API" } });
+    },
+  });
+  try {
+    const tokens = [];
+    const errors = [];
+    const w = env.window.Verity.render("#captcha", {
+      sitekey: "pub_preview",
+      apiBase: API,
+      preview: true,
+      callback: (t) => tokens.push(t),
+      error: (e) => errors.push(e),
+    });
+    await sleep(60);
+    const root = env.root();
+    assert.equal(root.dataset.state, "success");
+    assert.equal(root.querySelector(".v-title").textContent.trim(), "Verified");
+    assert.equal(w.getResponse(), null);
+    assert.deepEqual(tokens, []);
+    assert.deepEqual(errors, []);
+    await w.reset();
+    await w.execute();
+    await sleep(30);
+    assert.equal(calls.length, 0, "preview mode must never fetch config, challenge or verify");
+    assert.equal(root.dataset.state, "success");
+  } finally {
+    env.cleanup();
+  }
+});
+
 test("passive auto-verify: token, callback once, success UI, no global leaks, double-load guard", async () => {
   const env = setup({
     handler: apiRouter({
@@ -66,7 +101,7 @@ test("passive auto-verify: token, callback once, success UI, no global leaks, do
 
     // request shape
     const chCall = env.calls.find((c) => c.method === "POST" && c.url.endsWith("/challenges"));
-    assert.equal(chCall.credentials, "include");
+    assert.equal(chCall.credentials, "omit"); // public API uses no cookies
     assert.equal(chCall.headers.Accept, "application/json");
     assert.equal(chCall.body.sitekey, "pub_test");
     assert.equal(chCall.body.action, "default");
@@ -102,7 +137,7 @@ test("arithmetic: prompt, wrong answer attempts, keyboard Enter submit, success 
         assert.equal(call.headers["X-Verity-Session"], "ses_a");
         assert.equal(call.headers["Content-Type"], "application/json");
         assert.equal(call.headers.Accept, "application/json");
-        assert.equal(call.credentials, "include");
+        assert.equal(call.credentials, "omit");
         assert.equal(call.body.session, "ses_a");
         if (call.body.answer === "1316") return jsonResponse(200, { status: "verified", token: "vfy_arith", expires_at: nowSec() + 120 });
         return jsonResponse(200, { status: "failed", attempts_left: 2 });

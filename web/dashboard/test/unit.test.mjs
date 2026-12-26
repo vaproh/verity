@@ -315,12 +315,25 @@ test("snippets: embed snippets target the right origin and key", () => {
   assert.ok(html.includes('sitekey: "pub_test123"'));
   assert.ok(html.includes('Verity.render("#verity-captcha"'));
   assert.ok(html.includes('id="verity_token"'));
+  const imports = { react: 'from "./VerityCaptcha"', vue: 'from "./VerityCaptcha.vue"', svelte: 'from "./VerityCaptcha.svelte"' };
   for (const tab of ["react", "vue", "svelte"]) {
     const out = s.snippetFor(tab, "https://captcha.example.com", "pub_test123");
     assert.ok(out.includes("pub_test123"));
-    assert.ok(out.includes("@verity/" + tab));
+    assert.ok(out.includes(imports[tab]), `${tab} import must point at the copied wrapper`);
+    assert.ok(!out.includes("@verity/"), `${tab} snippet must not import a non-existent package`);
     assert.ok(out.includes("https://captcha.example.com"));
+    assert.ok(!out.includes("serverUrl") && !out.includes("server-url"), `${tab} prop must be apiBase`);
+    if (tab === "vue") {
+      assert.ok(out.includes('api-base="https://captcha.example.com"'));
+      assert.ok(out.includes("@expired="));
+    } else {
+      assert.ok(out.includes('apiBase="https://captcha.example.com"'));
+      assert.ok(out.includes("onExpired="));
+    }
   }
+  const embed = s.embedLine("https://captcha.example.com", "pub_test123");
+  assert.ok(embed.includes('<script src="https://captcha.example.com/widget.js"></script>'), "embed line must not defer widget.js before the inline render call");
+  assert.ok(!embed.includes("defer"));
   const go = s.snippetFor("go", "https://captcha.example.com", "pub_x");
   assert.ok(go.includes("verity.Middleware(cfg"));
   assert.ok(go.includes('ServerURL: "https://captcha.example.com"'));
@@ -341,6 +354,7 @@ test("snippets: preview options resolve auto theme against the canvas", () => {
   const onInk = s.buildPreviewOptions({ origin: "http://localhost:4173/", sitekey: "pub_k", widget, canvas: "ink" });
   assert.equal(onInk.theme, "dark");
   assert.equal(onInk.action, "preview");
+  assert.equal(onInk.preview, true, "preview must render without network access");
   assert.equal(onInk.apiBase, "http://localhost:4173");
   assert.equal(onInk.colors.primary, "#112233");
   assert.notEqual(onInk.colors, widget.colors, "colors must be copied, not shared");
@@ -464,6 +478,15 @@ test("data: site, key and detail normalizers accept flat and wrapped shapes", ()
   const pair = d.normalizeKeyPair({ site: { id: "s" }, key: { public_key: "pub_k", secret_key: "vsk_s" }, public_key: "pub_k", secret_key: "vsk_s" });
   assert.deepEqual(pair, { public_key: "pub_k", secret_key: "vsk_s" });
   assert.deepEqual(d.normalizeKeyPair({ public_key: "pub_x", secret_key: "vsk_x" }), { public_key: "pub_x", secret_key: "vsk_x" });
+  // Real admin API shape: { site, config, keys: { key_id, public_key, secret_key } }.
+  assert.deepEqual(
+    d.normalizeKeyPair({ site: { id: "s" }, config: {}, keys: { key_id: "k1", public_key: "pub_e", secret_key: "vsk_e" } }),
+    { public_key: "pub_e", secret_key: "vsk_e" },
+  );
+  assert.deepEqual(
+    d.normalizeKeyPair({ keys: { key_id: "k2", public_key: "pub_r", secret_key: "vsk_r" }, revoked: 1 }),
+    { public_key: "pub_r", secret_key: "vsk_r" },
+  );
   assert.deepEqual(d.normalizeKeys({ keys: [{ id: "k", public_key: "p", created_at: "t", revoked_at: null }] })[0].active, true);
   const me = d.normalizeMe({ username: "root", csrf_token: "c1", environment: "production", version: "1.2.3" });
   assert.equal(me.username, "root");

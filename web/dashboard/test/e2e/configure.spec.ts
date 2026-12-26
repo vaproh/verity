@@ -249,7 +249,7 @@ test("appearance: live preview follows unsaved edits and saves the widget config
     size: "expanded",
     branding: false,
     locale: "fr",
-    colors: { primary: "#112233", background: "#ffffff", text: "#18181b", border: "#e4e4e7", muted: "#71717a", success: "#16a34a", error: "#dc2626" },
+    colors: { primary: "#112233", background: "#ffffff", text: "#14201b", border: "#dce7e1", muted: "#5d7168", success: "#15803d", error: "#dc2626" },
     font: '"IBM Plex Sans", sans-serif',
     radius: 20,
     logo: "/brand-mark.png",

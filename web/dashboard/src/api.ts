@@ -205,7 +205,9 @@ export const api = {
   },
 
   async changePassword(current_password: string, new_password: string): Promise<void> {
-    await request<unknown>("POST", "/password", { body: { current_password, new_password } });
+    // authRedirect: false so a wrong current password (401 invalid_credentials)
+    // shows an inline error instead of being treated as an expired session.
+    await request<unknown>("POST", "/password", { body: { current_password, new_password }, authRedirect: false });
   },
 
   async listSites(signal?: AbortSignal): Promise<SiteItem[]> {

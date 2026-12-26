@@ -19,7 +19,7 @@ import { RISK_BAND_COLORS, challengeTypeLabel, fmtBand, fmtDate, fmtDateShort, f
 import { icon } from "../icons";
 import { store } from "../store";
 import type { PageCtx } from "../types";
-import { btn, card, emptyState, errorState, h, iconBtn, loadingBlock, pageHead, replace, segmented } from "../ui";
+import { btn, card, emptyState, errorState, h, loadingBlock, pageHead, replace, segmented } from "../ui";
 
 type Range = "24h" | "7d" | "30d";
 const RANGE_LABEL: Record<Range, string> = { "24h": "last 24 hours", "7d": "last 7 days", "30d": "last 30 days" };
@@ -89,16 +89,13 @@ export function mount(ctx: PageCtx): void {
       void load();
     },
   });
-  const refreshIcon = iconBtn("refresh", "Refresh analytics", () => void load(), { class: "btn-secondary", title: "Refresh" });
-  refreshIcon.style.border = "1px solid var(--rule-2)";
-  refreshIcon.style.background = "var(--card)";
 
   const site = store.selectedSite();
   const head = pageHead({
     overline: "Monitor · Analytics",
     title: "Analytics",
     lede: site ? `How ${site.name} is being verified — traffic, challenge mix and completion latency for the selected range.` : "Traffic, challenge mix and completion latency across all sites for the selected range.",
-    actions: [rangeSeg.el, refreshIcon],
+    actions: [rangeSeg.el],
   });
   page.append(head, bodyHost);
 
@@ -113,7 +110,18 @@ export function mount(ctx: PageCtx): void {
     const interval = data.interval === "day" ? "day" : "hour";
 
     if (t.requests === 0 && seriesIsEmpty(data.series)) {
-      const tryWider = range !== "30d" ? btn("Try the last 30 days", { variant: "secondary", icon: "clock", onClick: () => { rangeSeg.set(range === "24h" ? "7d" : "30d"); range = range === "24h" ? "7d" : "30d"; void load(); } }) : null;
+      const wider: Range | null = range === "24h" ? "7d" : range === "7d" ? "30d" : null;
+      const tryWider = wider
+        ? btn(`Try the last ${wider === "7d" ? "7 days" : "30 days"}`, {
+            variant: "secondary",
+            icon: "clock",
+            onClick: () => {
+              range = wider;
+              rangeSeg.set(wider);
+              void load();
+            },
+          })
+        : null;
       const keyBtn = btn("Go to API keys", { variant: "primary", icon: "keys", onClick: () => ctx.navigate("keys") });
       replace(
         bodyHost,

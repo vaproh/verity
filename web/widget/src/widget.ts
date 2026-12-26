@@ -29,6 +29,8 @@ export interface VerityOptions {
   apiBase?: string;
   preferredType?: string;
   reducedMotion?: boolean;
+  /** Render the verified state only; never fetch config or create a challenge. */
+  preview?: boolean;
   callback?: (token: string) => void;
   expired?: () => void;
   error?: (err: { code: string; message: string }) => void;
@@ -90,6 +92,9 @@ const configCache = new Map<string, ServerConfig>();
 const configInflight = new Map<string, Promise<ServerConfig | null>>();
 
 /** API origin captured from the script tag at load time; falls back to the page origin. */
+/** performance.now() when this script was evaluated; basis for browser.init_ms. */
+const WIDGET_LOADED_AT = typeof performance !== "undefined" && performance.now ? performance.now() : 0;
+
 const SCRIPT_ORIGIN = (() => {
   try {
     const cs = typeof document !== "undefined" ? (document.currentScript as HTMLScriptElement | null) : null;
@@ -218,13 +223,17 @@ function validLogo(v: unknown): string {
   return "";
 }
 
-/** Media URLs from challenge payloads: data:image|audio, http(s), or root-relative (prefixed with apiBase). */
+/**
+ * Media URLs from challenge payloads: base64 data URLs (never SVG, never
+ * HTML), http(s), or root-relative paths (prefixed with apiBase).
+ */
 function safeMediaUrl(v: unknown, kind: "image" | "audio", apiRoot: string): string {
   if (typeof v !== "string") return "";
   const s = v.trim();
   if (!s) return "";
-  const prefix = kind === "image" ? "data:image/" : "data:audio/";
-  if (s.slice(0, prefix.length).toLowerCase() === prefix) return s;
+  const lower = s.toLowerCase();
+  if (kind === "image" && /^data:image\/(png|jpeg|jpg|webp|gif);base64,/.test(lower)) return s;
+  if (kind === "audio" && /^data:audio\/(wav|wave|x-wav|ogg|mpeg|mp3);base64,/.test(lower)) return s;
   if (/^https?:\/\//i.test(s)) return s;
   if (s.charAt(0) === "/" && s.charAt(1) !== "/") return apiRoot + s;
   return "";
@@ -391,13 +400,21 @@ class Widget implements VerityInstance {
     } catch {
       /* ignore */
     }
-    void this.runSafely(() => this.loadChallenge({}));
+    if (options.preview === true) {
+      this.enterPreview();
+    } else {
+      void this.runSafely(() => this.loadChallenge({}));
+    }
   }
 
   // ---------- public API ----------
 
   reset(): Promise<void> {
     if (this.destroyed) return Promise.resolve();
+    if (this.opts.preview === true) {
+      this.enterPreview();
+      return Promise.resolve();
+    }
     return this.runSafely(() => {
       if (this.destroyed) return;
       this.clearToken();
@@ -408,7 +425,7 @@ class Widget implements VerityInstance {
   }
 
   execute(): Promise<void> {
-    if (this.destroyed || this.token || this.challenge || this.inFlight) return Promise.resolve();
+    if (this.destroyed || this.opts.preview === true || this.token || this.challenge || this.inFlight) return Promise.resolve();
     this.expiredFired = false;
     return this.runSafely(() => this.loadChallenge({}));
   }
@@ -651,12 +668,17 @@ class Widget implements VerityInstance {
       };
       if (typeof pref === "string" && pref) body.preferred_type = pref;
       if (this.session) body.session = this.session;
-      const initMs = typeof performance !== "undefined" && performance.now ? performance.now() : 0;
+      // Widget initialization time: from this script loading to the challenge
+      // request (config fetch included), never the page's age. The server's
+      // browser.init signal expects 1-5000 ms; 0 is treated as implausible.
+      const initMs = WIDGET_LOADED_AT > 0 && typeof performance !== "undefined" && performance.now
+        ? performance.now() - WIDGET_LOADED_AT
+        : 1;
       body.browser = {
         js: true,
         webcrypto: !!(typeof crypto !== "undefined" && crypto && (crypto as any).subtle),
         worker: typeof Worker !== "undefined",
-        init_ms: Math.max(0, Math.round(initMs)),
+        init_ms: Math.min(5000, Math.max(1, Math.round(initMs))),
       };
       let res: Response;
       try {
@@ -664,7 +686,7 @@ class Widget implements VerityInstance {
           method: "POST",
           headers: { "Content-Type": "application/json", Accept: "application/json" },
           body: JSON.stringify(body),
-          credentials: "include",
+          credentials: "omit",
           signal: ac.signal,
         });
       } catch {
@@ -810,6 +832,14 @@ class Widget implements VerityInstance {
     } else {
       this.focusChallenge();
     }
+  }
+
+  /** Shows the verified card without any network request (used by the dashboard live preview). */
+  private enterPreview(): void {
+    if (this.destroyed) return;
+    this.token = null;
+    this.state = "success";
+    this.render();
   }
 
   private enterSuccess(token: string, expiresAtSec: number, expiresInSec?: number): void {
@@ -964,7 +994,7 @@ class Widget implements VerityInstance {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json", "X-Verity-Session": session },
         body: JSON.stringify({ answer: this.lastAnswer, session }),
-        credentials: "include",
+        credentials: "omit",
         signal: ac.signal,
       });
     } catch {

@@ -50,7 +50,8 @@ export function htmlSnippet(origin: string, sitekey: string): string {
 export function reactSnippet(origin: string, sitekey: string): string {
   const o = normalizeOrigin(origin);
   return `import { useState } from "react";
-import { VerityCaptcha } from "@verity/react";
+// Copy integrations/react/VerityCaptcha.tsx and integrations/react/types.ts next to this file.
+import { VerityCaptcha } from "./VerityCaptcha";
 
 export function SignupForm() {
   const [token, setToken] = useState("");
@@ -58,11 +59,11 @@ export function SignupForm() {
   return (
     <form action="/signup" method="post">
       <VerityCaptcha
-        serverUrl="${o}"
+        apiBase="${o}"
         sitekey="${sitekey}"
         action="signup"
         onVerify={(token) => setToken(token)}
-        onExpire={() => setToken("")}
+        onExpired={() => setToken("")}
       />
       <input type="hidden" name="verity_token" value={token} />
       <button type="submit" disabled={!token}>Create account</button>
@@ -75,7 +76,8 @@ export function vueSnippet(origin: string, sitekey: string): string {
   const o = normalizeOrigin(origin);
   return `<script setup>
 import { ref } from "vue";
-import { VerityCaptcha } from "@verity/vue";
+// Copy integrations/vue/VerityCaptcha.vue and integrations/vue/verity.ts next to this file.
+import VerityCaptcha from "./VerityCaptcha.vue";
 
 const token = ref("");
 </script>
@@ -83,11 +85,11 @@ const token = ref("");
 <template>
   <form action="/signup" method="post">
     <VerityCaptcha
-      server-url="${o}"
+      api-base="${o}"
       sitekey="${sitekey}"
       action="signup"
       @verify="token = $event"
-      @expire="token = ''"
+      @expired="token = ''"
     />
     <input type="hidden" name="verity_token" :value="token" />
     <button type="submit" :disabled="!token">Create account</button>
@@ -98,18 +100,19 @@ const token = ref("");
 export function svelteSnippet(origin: string, sitekey: string): string {
   const o = normalizeOrigin(origin);
   return `<script>
-  import { VerityCaptcha } from "@verity/svelte";
+  // Copy integrations/svelte/VerityCaptcha.svelte and integrations/svelte/verity.ts next to this file.
+  import VerityCaptcha from "./VerityCaptcha.svelte";
 
   let token = "";
 </script>
 
 <form action="/signup" method="post">
   <VerityCaptcha
-    serverUrl="${o}"
+    apiBase="${o}"
     sitekey="${sitekey}"
     action="signup"
     onVerify={(value) => (token = value)}
-    onExpire={() => (token = "")}
+    onExpired={() => (token = "")}
   />
   <input type="hidden" name="verity_token" value={token} />
   <button type="submit" disabled={!token}>Create account</button>
@@ -173,7 +176,8 @@ export function snippetFor(tab: SnippetTab, origin: string, sitekey: string): st
 
 /** The short "render this site" line used in Quick start cards. */
 export function embedLine(origin: string, sitekey: string): string {
-  return `<script src="${normalizeOrigin(origin)}/widget.js" defer></script>
+  // No \`defer\`: the inline script below runs immediately and needs window.Verity.
+  return `<script src="${normalizeOrigin(origin)}/widget.js"></script>
 <div id="verity-captcha"></div>
 <script>
   Verity.render("#verity-captcha", { sitekey: "${sitekey}", action: "signup" });
@@ -195,6 +199,8 @@ export interface WidgetRenderOptions {
   branding: boolean;
   locale: string;
   apiBase: string;
+  /** Renders the verified state only: the preview never fetches or creates challenges. */
+  preview: boolean;
 }
 
 /**
@@ -220,6 +226,7 @@ export function buildPreviewOptions(args: {
     branding: widget.branding,
     locale: widget.locale,
     apiBase: normalizeOrigin(args.origin),
+    preview: true,
   };
   if (widget.font) opts.font = widget.font;
   if (widget.logo) opts.logo = widget.logo;

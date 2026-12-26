@@ -444,7 +444,8 @@ func (s *Store) Cleanup(ctx context.Context, now time.Time, retentionDays int) e
 		{"old audit logs", "DELETE FROM audit_logs WHERE ts < ?", []any{retentionCutoff}},
 		{"old rate limits", "DELETE FROM rate_limits WHERE ts < ?", []any{nowMs - 7*day}},
 		{"stale open challenges", `DELETE FROM challenges
-			WHERE state IN ('CREATED', 'ISSUED', 'FAILED') AND expires_at < ?`, []any{tokenCutoff}},
+			WHERE (state IN ('CREATED', 'ISSUED', 'FAILED') AND expires_at < ?)
+			   OR (state = 'VERIFYING' AND COALESCE(verify_started_at, created_at) < ?)`, []any{tokenCutoff, nowMs - 10*60*1000}},
 	}
 	for _, st := range stmts {
 		if _, err := tx.ExecContext(ctx, st.sql, st.args...); err != nil {

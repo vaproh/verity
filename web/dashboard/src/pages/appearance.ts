@@ -73,8 +73,11 @@ function loadWidgetScript(): Promise<boolean> {
   return widgetScriptPromise;
 }
 
-const FONT_BAD = /[<>{};\\]/;
-const BG_BAD = /[<>{};\\]/;
+// Must match the widget and the server (internal/domain/config.go):
+// fonts allow letters, digits, spaces and , " ' - . _ only; backgrounds are at
+// most 240 characters with no url(), expression() or javascript:.
+const FONT_BAD = /[^A-Za-z0-9 _,"'\-.]/;
+const BG_BAD = /[<>{};\\\r\n]|url\s*\(|expression\s*\(|javascript:/i;
 
 function logoError(v: string): string | null {
   if (!v) return null;
@@ -445,7 +448,7 @@ export function mount(ctx: PageCtx): void {
     fontInput.addEventListener("input", () => {
       const v = fontInput.value;
       state.font = v.trim();
-      fontInvalid = FONT_BAD.test(v) || v.length > 120 ? "Font family can’t contain < > { } ; \\ and must be 120 characters or fewer." : null;
+      fontInvalid = FONT_BAD.test(v) || v.length > 120 ? "Use letters, digits, spaces and , ' - . only, up to 120 characters." : null;
       setFieldError(fontField, fontInvalid);
       updateBar();
       renderPreview();
@@ -462,12 +465,12 @@ export function mount(ctx: PageCtx): void {
       renderPreview();
     });
 
-    const bgField = field({ label: "Background CSS", control: input({ value: w.background, placeholder: "#ffffff or a CSS gradient", attrs: { spellcheck: "false", autocomplete: "off", maxlength: "512" } }), optional: true, hint: "Custom background for the widget surface. Characters < > { } ; \\ are not allowed." });
+    const bgField = field({ label: "Background CSS", control: input({ value: w.background, placeholder: "#ffffff or a CSS gradient", attrs: { spellcheck: "false", autocomplete: "off", maxlength: "240" } }), optional: true, hint: "Custom background for the widget surface (color or gradient). No url(), < > { } ; \\ and at most 240 characters." });
     const bgInput = bgField.querySelector<HTMLInputElement>("input")!;
     bgInput.addEventListener("input", () => {
       const v = bgInput.value.trim();
       state.background = v;
-      bgInvalid = BG_BAD.test(v) || v.length > 512 ? "Background values can’t contain < > { } ; \\ and must be 512 characters or fewer." : null;
+      bgInvalid = BG_BAD.test(v) || v.length > 240 ? "Use a color or gradient (no url()), without < > { } ; \\, up to 240 characters." : null;
       setFieldError(bgField, bgInvalid);
       updateBar();
       renderPreview();

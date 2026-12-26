@@ -234,10 +234,13 @@ async function main() {
     const page = await ctx.newPage();
     await page.goto(`${CUSTOMER}/embed.html?sitekey=${imageSite.publicKey}&api=${encodeURIComponent(API)}&action=purchase`);
     await page.locator(".v-tile").nth(5).waitFor({ timeout: 20000 });
-    await page.waitForFunction(() => {
-      const imgs = [...document.querySelectorAll(".v-tile img")];
-      return imgs.length === 6 && imgs.every((i) => i.complete && i.naturalWidth > 0);
-    });
+    // Locator.evaluateAll pierces the widget's shadow root (document.querySelectorAll would not).
+    for (let i = 0; i < 60; i++) {
+      const loaded = await page.locator(".v-tile img").evaluateAll((imgs) => imgs.length === 6 && imgs.every((img) => img.complete && img.naturalWidth > 0));
+      if (loaded) break;
+      await new Promise((r) => setTimeout(r, 100));
+      if (i === 59) throw new Error("image challenge tiles did not finish loading");
+    }
     const srcs = await page.locator(".v-tile img").evaluateAll((imgs) => imgs.map((i) => i.src));
     const counts = new Map();
     srcs.forEach((s, i) => counts.set(s, [...(counts.get(s) || []), i]));
@@ -280,37 +283,43 @@ async function main() {
     await page.waitForTimeout(1200);
 
     // Ensure the primary site is selected in the global site selector.
-    const selector = page.locator("select").first();
-    try {
-      const options = await selector.locator("option").allTextContents();
-      const idx = options.findIndex((t) => t.includes("Acme Cloud"));
-      if (idx >= 0) {
-        await selector.selectOption({ index: idx });
-        await page.waitForTimeout(900);
-      }
-    } catch {}
+    await page.locator(".site-picker select").waitFor({ timeout: 15000 });
+    const pickSite = async (pg) => {
+      const sel = pg.locator(".site-picker select");
+      const value = await sel.evaluate((el) => {
+        const opt = [...el.options].find((o) => (o.textContent || "").includes("Acme Cloud"));
+        return opt ? opt.value : "";
+      });
+      if (value) await sel.selectOption(value);
+      await pg.waitForTimeout(700);
+    };
+    await pickSite(page);
+
     const tall = await browser.newContext({ viewport: { width: 1440, height: 1560 }, deviceScaleFactor: 1, storageState: await ctx.storageState() });
     const tp = await tall.newPage();
     await tp.goto(`${API}/admin/#/overview`);
     await tp.locator('a.nav-link[data-page="overview"]').waitFor({ timeout: 15000 });
-    await tp.waitForTimeout(1400);
+    await pickSite(tp);
+    await tp.waitForTimeout(1200);
     await tp.screenshot({ path: path.join(OUT, "dashboard-overview.png"), fullPage: false });
 
     await tp.goto(`${API}/admin/#/analytics`);
     await tp.waitForTimeout(1600);
     await tp.screenshot({ path: path.join(OUT, "dashboard-analytics.png"), fullPage: false });
 
-    // Appearance editor with live preview (normal viewport height, full page).
+    // Appearance editor with live preview (normal viewport height).
     await tp.goto(`${API}/admin/#/appearance`);
-    await tp.locator(".v-root").first().waitFor({ timeout: 15000 });
-    await tp.waitForTimeout(1200);
+    await tp.locator("[data-preview-mount][data-rendered='1']").waitFor({ timeout: 15000 });
+    await tp.waitForTimeout(1000);
     await tp.screenshot({ path: path.join(OUT, "dashboard-appearance.png"), fullPage: false });
 
     await tp.goto(`${API}/admin/#/intelligence`);
-    await tp.waitForTimeout(1700);
+    await tp.locator(".decision-row").first().waitFor({ timeout: 15000 });
+    await tp.waitForTimeout(800);
     await tp.screenshot({ path: path.join(OUT, "dashboard-intelligence.png"), fullPage: false });
 
     await tp.goto(`${API}/admin/#/assets`);
+    await tp.locator(".asset-card").first().waitFor({ timeout: 15000 });
     await tp.waitForTimeout(2000);
     await tp.screenshot({ path: path.join(OUT, "assets-packs.png"), fullPage: false });
 

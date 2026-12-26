@@ -25,7 +25,7 @@ func TestLoadRejectsUnsafeProductionDefaults(t *testing.T) {
 	if _, err := Load(""); err == nil || !strings.Contains(err.Error(), "password") {
 		t.Fatalf("expected admin password error, got %v", err)
 	}
-	t.Setenv("VERITY_ADMIN_PASSWORD", "a-very-long-admin-password")
+	t.Setenv("VERITY_ADMIN_PASSWORD", "Tq9vK2mX8pLr4Zc7")
 	// Missing base_url.
 	if _, err := Load(""); err == nil || !strings.Contains(err.Error(), "base_url") {
 		t.Fatalf("expected base_url error, got %v", err)
@@ -50,7 +50,12 @@ func TestLoadRejectsUnsafeProductionDefaults(t *testing.T) {
 func TestProductionRejectsWeakAndPlaceholderPasswords(t *testing.T) {
 	prodEnv(t)
 	t.Setenv("VERITY_BASE_URL", "https://captcha.example.com")
-	for _, pw := range []string{"short", "CHANGE_THIS", "changeme", "password", "admin", "verity", "secret"} {
+	for _, pw := range []string{
+		"short", "CHANGE_THIS", "changeme", "password", "admin", "verity", "secret",
+		"CHANGE_THIS_TO_A_LONG_RANDOM_PASSWORD", "change-me-to-a-long-random-password",
+		"use-a-long-random-password", "replace-with-your-own-32-char-secret",
+		"YourPassword123!", "my-placeholder-password",
+	} {
 		t.Setenv("VERITY_ADMIN_PASSWORD", pw)
 		if _, err := Load(""); err == nil {
 			t.Fatalf("password %q should be rejected in production", pw)
@@ -196,5 +201,37 @@ func TestPlaceholderDevPasswordStillRejectedInProductionEnvOnly(t *testing.T) {
 	t.Setenv("VERITY_ADMIN_PASSWORD", "admin")
 	if _, err := Load(""); err != nil {
 		t.Fatalf("dev mode should accept a short password: %v", err)
+	}
+}
+
+func TestValidateRejectsOutOfRangeLimitsAndZipCaps(t *testing.T) {
+	base := Default()
+	base.Admin.Password = "Tq9vK2mX8pLr4Zc7"
+	base.BaseURL = "https://captcha.example.com"
+	if err := base.Validate(); err != nil {
+		t.Fatalf("default config should validate: %v", err)
+	}
+	cases := []struct {
+		name string
+		when func(c *Config)
+	}{
+		{"zip bytes", func(c *Config) { c.Assets.MaxZipBytes = 0 }},
+		{"zip entries", func(c *Config) { c.Assets.MaxZipEntries = -1 }},
+		{"zip decompressed below zip", func(c *Config) { c.Assets.MaxZipDecompressedBytes = 1 << 20 }},
+		{"zip smaller than upload cap", func(c *Config) { c.Assets.MaxUploadBytes = 30 << 20 }},
+		{"challenge limit zero", func(c *Config) { c.Limits.ChallengePerMinuteIP = 0 }},
+		{"verify limit negative", func(c *Config) { c.Limits.VerifyPerMinuteIP = -5 }},
+		{"login limit zero", func(c *Config) { c.Limits.AdminLoginPerMinute = 0 }},
+		{"read timeout zero", func(c *Config) { c.Limits.ReadTimeoutSeconds = 0 }},
+		{"write timeout huge", func(c *Config) { c.Limits.WriteTimeoutSeconds = 100000 }},
+		{"cleanup interval", func(c *Config) { c.Retention.CleanupIntervalMins = 0 }},
+		{"base url credentials", func(c *Config) { c.BaseURL = "https://user:pass@captcha.example.com" }},
+	}
+	for _, tc := range cases {
+		c := base
+		tc.when(&c)
+		if err := c.Validate(); err == nil {
+			t.Errorf("%s: expected validation error", tc.name)
+		}
 	}
 }

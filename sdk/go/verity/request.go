@@ -36,6 +36,12 @@ func TokenFromRequest(r *http.Request, cfg Config) string {
 	if isJSONRequest(r) {
 		return ""
 	}
+	// Unknown-length (chunked) bodies cannot be checked by ContentLength, so cap
+	// how much FormValue can read. An oversized body fails to parse and no token
+	// is returned (fail closed).
+	if r.ContentLength < 0 && r.Body != nil && r.Body != http.NoBody {
+		r.Body = http.MaxBytesReader(nil, r.Body, maxFormBodyBytes)
+	}
 	field := cfg.TokenField
 	if field == "" {
 		field = defaultTokenField

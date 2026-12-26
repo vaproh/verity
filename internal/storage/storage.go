@@ -115,6 +115,9 @@ type Store interface {
 	// attempts+1 <= max_attempts, the challenge is not expired (expires_at > now)
 	// and the current state allows verification. Returns false otherwise.
 	BeginChallengeVerify(ctx context.Context, id string, now time.Time) (bool, error)
+	// AbortChallengeVerify releases a VERIFYING challenge whose verifier never
+	// finished, moving it to FAILED (or EXHAUSTED when no attempts remain).
+	AbortChallengeVerify(ctx context.Context, id string, now time.Time) (bool, error)
 	// FailChallengeVerify transitions VERIFYING → FAILED (or EXHAUSTED when
 	// exhausted is true), records the failure and updates session counters.
 	FailChallengeVerify(ctx context.Context, id string, now time.Time, exhausted bool) error

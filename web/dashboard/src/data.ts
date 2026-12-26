@@ -486,10 +486,13 @@ export function normalizeSiteDetail(raw: unknown): SiteDetail {
 
 export function normalizeKeyPair(raw: unknown): KeyPair {
   const outer = asObj(raw);
+  // Real admin responses wrap the new pair as { keys: { key_id, public_key, secret_key } };
+  // older/flat shapes ({ key }, { public_key }) are still accepted.
+  const keys = asObj(outer.keys);
   const key = asObj(outer.key);
   const activeKey = asObj(outer.active_key);
-  const public_key = pickStr(key, "public_key") || pickStr(outer, "public_key") || pickStr(activeKey, "public_key");
-  const secret_key = pickStr(key, "secret_key") || pickStr(outer, "secret_key") || pickStr(outer, "secret") || pickStr(activeKey, "secret_key");
+  const public_key = pickStr(keys, "public_key") || pickStr(key, "public_key") || pickStr(outer, "public_key") || pickStr(activeKey, "public_key");
+  const secret_key = pickStr(keys, "secret_key") || pickStr(key, "secret_key") || pickStr(outer, "secret_key") || pickStr(outer, "secret") || pickStr(activeKey, "secret_key");
   return { public_key, secret_key };
 }
 

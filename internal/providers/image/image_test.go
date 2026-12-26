@@ -504,3 +504,100 @@ func TestVerifyAllModes(t *testing.T) {
 		}
 	}
 }
+
+func TestHashTwinsAreNeverPairedWithinAChallenge(t *testing.T) {
+	// A site uploads byte-identical copies of every built-in animal into its
+	// own "custom" category (accepted: different owner). No challenge may show
+	// two tiles with the same bytes and expect only one of them.
+	real := newFakeAssets(22, domain.ImageCategories...)
+	f := &fakeAssets{cats: append([]string(nil), real.cats...), assets: map[string][]providers.AssetInfo{}}
+	for c, list := range real.assets {
+		f.assets[c] = append(f.assets[c], list...)
+	}
+	f.cats = append(f.cats, "custom")
+	for i, a := range real.assets["animals"] {
+		f.assets["custom"] = append(f.assets["custom"], providers.AssetInfo{
+			ID: fmt.Sprintf("upload-%02d", i), Category: "custom", Label: a.Label,
+			URL: fmt.Sprintf("https://cdn.test/uploads/upload-%02d.png", i), SHA256: "sha-animal-" + fmt.Sprint(i),
+		})
+	}
+	for c, list := range f.assets {
+		if c == "custom" {
+			continue
+		}
+		for i := range list {
+			f.assets[c][i].SHA256 = "sha-" + c + "-" + fmt.Sprint(i)
+		}
+	}
+	// Make the uploaded copies share the built-in hashes.
+	for i := range f.assets["custom"] {
+		f.assets["custom"][i].SHA256 = f.assets["animals"][i].SHA256
+	}
+
+	p := New()
+	ctx := context.Background()
+	for _, mode := range []string{"select_category", "odd_one_out", "pairs"} {
+		for _, grid := range []int{4, 6, 9} {
+			for iter := 0; iter < 60; iter++ {
+				cfg := domain.DefaultSiteConfig().Challenge
+				cfg.Image.Mode = mode
+				cfg.Image.GridSize = grid
+				cfg.Image.Categories = []string{"animals", "custom"}
+				res, err := p.Create(ctx, providers.CreateInput{
+					ChallengeID: "chl_test", SiteID: "site_x", Strength: providers.StrengthInteractive,
+					Config: cfg, Assets: f, AssetBaseURL: "https://captcha.test/api/v1/assets",
+				})
+				if err != nil {
+					t.Fatalf("%s grid %d: create: %v", mode, grid, err)
+				}
+				pub, _ := res.Public.(publicPayload)
+				// Pair tiles by content: derive the hash each tile renders via its URL.
+				byHash := map[string][]string{}
+				for _, tile := range pub.Tiles {
+					url := tile.Image
+					hash := url
+					for c, list := range f.assets {
+						for _, a := range list {
+							if a.URL == url {
+								hash = c + "|" + a.SHA256
+								if a.SHA256 == "" {
+									hash = url
+								} else if strings.HasPrefix(url, "https://cdn.test/uploads/") {
+									hash = "animal-hash:" + a.SHA256
+								}
+							}
+						}
+					}
+					byHash[hash] = append(byHash[hash], tile.ID)
+				}
+				sec, _ := res.Secret.(secretPayload)
+				answer := map[string]bool{}
+				for _, id := range sec.Answer {
+					answer[id] = true
+				}
+				for hash, ids := range byHash {
+					if len(ids) < 2 {
+						continue
+					}
+					if mode == "pairs" {
+						if len(ids) != 2 {
+							t.Fatalf("pairs grid %d: %d tiles share content %s (%v)", grid, len(ids), hash, ids)
+						}
+						// The duplicated content must be exactly the expected pair.
+						inAns := 0
+						for _, id := range ids {
+							if answer[id] {
+								inAns++
+							}
+						}
+						if inAns != 2 {
+							t.Fatalf("pairs grid %d: duplicate content %s has %d/2 tiles in the answer (%v)", grid, hash, inAns, ids)
+						}
+						continue
+					}
+					t.Fatalf("%s grid %d: %d tiles share identical content %s (%v); only one can be the right answer", mode, grid, len(ids), hash, ids)
+				}
+			}
+		}
+	}
+}

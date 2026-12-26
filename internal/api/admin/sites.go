@@ -228,6 +228,11 @@ func (h *Handler) DeleteSite(w http.ResponseWriter, r *http.Request, _ *adminSes
 		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
 		return
 	}
+	if h.Assets != nil {
+		if aerr := h.Assets.DeleteSiteUploads(id); aerr != nil {
+			h.Log.Error("delete site uploads failed", "site_id", id, "error", aerr)
+		}
+	}
 	h.audit(ctx, id, "site.deleted", "warn", "site deleted", map[string]any{"site_id": id})
 	w.WriteHeader(http.StatusNoContent)
 }

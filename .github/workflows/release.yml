@@ -127,11 +127,12 @@ jobs:
             ### Container image
 
             ```bash
+            export VERITY_ADMIN_PASSWORD="$(openssl rand -base64 24)"   # save this value somewhere safe
             docker run -d --name verity --restart unless-stopped \
               -p 8080:8080 -v verity-data:/data \
               -e VERITY_ENV=production \
               -e VERITY_BASE_URL=https://captcha.example.com \
-              -e VERITY_ADMIN_PASSWORD='use-a-long-random-password' \
+              -e VERITY_ADMIN_PASSWORD \
               ghcr.io/vaproh/verity:${{ github.ref_name }}
             ```
 

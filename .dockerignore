@@ -12,3 +12,9 @@ web/widget/test-results
 *.log
 .env
 verity.yaml
+loadtest
+test-results
+playwright-report
+web/e2e/test-results
+web/e2e/playwright-report
+docs

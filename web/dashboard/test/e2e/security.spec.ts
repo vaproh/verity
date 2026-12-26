@@ -68,10 +68,12 @@ test("security: changes the password with inline validation and mock-side checks
   await next.fill("new-verity-pass-1");
   await confirm.fill("new-verity-pass-1");
   await submit.click();
-  await expect(form.locator(".callout--danger")).toContainText("Current password is incorrect.");
+  await expect(form.locator(".callout--danger")).toContainText("current password is incorrect");
   await expect(form.locator(".callout--danger")).toContainText("Couldn’t update the password");
   await expect(current).toHaveAttribute("aria-invalid", "true");
-  await expect(page.locator(".toast").last()).toContainText("Current password is incorrect.");
+  await expect(page.locator(".toast").last()).toContainText("current password is incorrect");
+  // A 401 from a wrong current password must not sign the admin out.
+  await expect(page.locator(".sidebar .nav-link").first()).toBeVisible();
 
   // Too short, then mismatch.
   await current.fill("verity-admin-123");
@@ -101,7 +103,7 @@ test("security: changes the password with inline validation and mock-side checks
   await page.getByLabel("Username").fill("admin");
   await page.getByLabel("Password", { exact: true }).fill("verity-admin-123");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("alert")).toContainText("Incorrect username or password.");
+  await expect(page.locator(".login__alert")).toContainText("Incorrect username or password.");
   await page.getByLabel("Password", { exact: true }).fill("new-verity-pass-1");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.locator(".sidebar .nav-link").first()).toBeVisible();
@@ -125,7 +127,7 @@ test("security: filters the audit log by level, expands JSON data and refreshes"
   await expect(page.locator(".audit-filter[data-audit-filter='warn']")).toHaveAttribute("aria-pressed", "true");
   await expect(rows).toHaveCount(warnCount);
   for (const t of await rows.locator(".pill").allTextContents()) expect(t).toBe("Warn");
-  await expect(rows.first()).toBeFocused();
+  await expect(page.locator(".audit-filter[data-audit-filter='warn']")).toBeFocused();
 
   // Filter: errors.
   await page.locator(".audit-filter[data-audit-filter='error']").click();

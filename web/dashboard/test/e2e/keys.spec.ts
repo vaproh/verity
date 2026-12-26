@@ -30,13 +30,15 @@ test("shows the active public key, key history and copyable integration snippets
 
   await tabs.getByRole("tab", { name: "React" }).click();
   await expect(tabs.getByRole("tab", { name: "React" })).toHaveAttribute("aria-selected", "true");
-  await expect(panel).toContainText('import { VerityCaptcha } from "@verity/react"');
+  await expect(panel).toContainText('import { VerityCaptcha } from "./VerityCaptcha"');
+  await expect(panel).toContainText("onExpired=");
   await expect(panel).toContainText("pub_nm7Qk3xR2vL9pA4tYw8s");
 
   await tabs.getByRole("tab", { name: "Vue" }).click();
-  await expect(panel).toContainText("@verity/vue");
+  await expect(panel).toContainText('from "./VerityCaptcha.vue"');
+  await expect(panel).toContainText("@expired=");
   await tabs.getByRole("tab", { name: "Svelte" }).click();
-  await expect(panel).toContainText("@verity/svelte");
+  await expect(panel).toContainText('from "./VerityCaptcha.svelte"');
 
   // Arrow-key navigation between tabs.
   await page.keyboard.press("ArrowRight");

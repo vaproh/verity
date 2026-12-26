@@ -26,7 +26,6 @@ import (
 )
 
 const (
-	sessionCookieName = "verity_session"
 	maxSiteVerifyBody = 64 << 10
 	maxVerifyBody     = 64 << 10
 )
@@ -188,12 +187,12 @@ func (h *Handler) CreateChallenge(w http.ResponseWriter, r *http.Request) {
 			origins = cfg.Origins
 		}
 	}
-	if !h.applyCORS(w, origin, origins, true) {
+	if !h.applyCORS(w, origin, origins) {
 		middleware.WriteError(w, http.StatusForbidden, "origin_not_allowed", "origin is not allowed for this site")
 		return
 	}
 
-	token, cookie := sessionFromRequest(r, body.Session)
+	token := sessionFromRequest(r, body.Session)
 	browser := domain.BrowserReport{}
 	if body.Browser != nil {
 		browser.Present = true
@@ -223,21 +222,17 @@ func (h *Handler) CreateChallenge(w http.ResponseWriter, r *http.Request) {
 		Browser:       browser,
 		SessionToken:  token,
 		HTTP: engine.HTTPMeta{
-			UserAgent:     r.UserAgent(),
-			Header:        r.Header.Clone(),
-			IP:            ip,
-			Host:          r.Host,
-			Scheme:        h.IP.Scheme(r),
-			Origin:        origin,
-			CookieSession: cookie,
+			UserAgent: r.UserAgent(),
+			Header:    r.Header.Clone(),
+			IP:        ip,
+			Host:      r.Host,
+			Scheme:    h.IP.Scheme(r),
+			Origin:    origin,
 		},
 	})
 	if err != nil {
 		h.writeEngineError(w, err)
 		return
-	}
-	if resp.SessionToken != "" {
-		h.setSessionCookie(w, resp.SessionToken)
 	}
 	if resp.Status == "verified" {
 		middleware.WriteJSON(w, http.StatusOK, verifiedEnvelope{
@@ -280,7 +275,7 @@ func (h *Handler) VerifyChallenge(w http.ResponseWriter, r *http.Request) {
 			if _, cfg, cerr := h.Store.GetSiteWithConfig(r.Context(), ch.SiteID); cerr == nil {
 				origins = cfg.Origins
 			}
-			if !h.applyCORS(w, origin, origins, true) {
+			if !h.applyCORS(w, origin, origins) {
 				middleware.WriteError(w, http.StatusForbidden, "origin_not_allowed", "origin is not allowed for this site")
 				return
 			}
@@ -291,7 +286,7 @@ func (h *Handler) VerifyChallenge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, _ := sessionFromRequest(r, body.Session)
+	token := sessionFromRequest(r, body.Session)
 	resp, err := h.Engine.VerifyChallenge(r.Context(), engine.VerifyRequest{
 		ChallengeID:  id,
 		SessionToken: token,
@@ -443,7 +438,7 @@ func serveAsset(w http.ResponseWriter, r *http.Request, contentType, etag string
 	}
 	hdr.Set("Content-Type", contentType)
 	body := raw
-	if len(gz) > 0 && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+	if len(gz) > 0 && acceptsGzip(r.Header.Get("Accept-Encoding")) {
 		hdr.Set("Content-Encoding", "gzip")
 		body = gz
 	}
@@ -454,15 +449,42 @@ func serveAsset(w http.ResponseWriter, r *http.Request, contentType, etag string
 	}
 }
 
+// acceptsGzip reports whether Accept-Encoding permits a gzip response,
+// honouring q=0 (e.g. "gzip;q=0" or an explicit wildcard refusal).
+func acceptsGzip(header string) bool {
+	for _, part := range strings.Split(header, ",") {
+		token, params, _ := strings.Cut(strings.TrimSpace(part), ";")
+		token = strings.ToLower(strings.TrimSpace(token))
+		if token != "gzip" && token != "*" {
+			continue
+		}
+		q := 1.0
+		for _, p := range strings.Split(params, ";") {
+			k, v, ok := strings.Cut(strings.TrimSpace(p), "=")
+			if ok && strings.EqualFold(strings.TrimSpace(k), "q") {
+				if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
+					q = f
+				}
+			}
+		}
+		if q > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // Preflight answers CORS preflight requests for public API paths. The actual
-// request enforces the per-site origin allowlist.
+// request enforces the per-site origin allowlist and applies the same rules.
+// Public endpoints do not use cookies or HTTP credentials: the widget sends
+// its opaque session token in the request body/header, so no credentialed CORS
+// access is ever granted.
 func (h *Handler) Preflight(w http.ResponseWriter, r *http.Request) {
 	origin := r.Header.Get("Origin")
 	hdr := w.Header()
 	hdr.Add("Vary", "Origin")
 	if origin != "" && middleware.NormalizeOrigin(origin) != "" {
 		hdr.Set("Access-Control-Allow-Origin", origin)
-		hdr.Set("Access-Control-Allow-Credentials", "true")
 		hdr.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 		hdr.Set("Access-Control-Allow-Headers", "Content-Type, X-Verity-Session")
 		hdr.Set("Access-Control-Max-Age", "600")
@@ -477,42 +499,25 @@ func (h *Handler) NotFound(w http.ResponseWriter, r *http.Request) {
 
 // --- helpers ---
 
-func sessionFromRequest(r *http.Request, bodySession string) (token string, cookie string) {
-	if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" {
-		cookie = c.Value
-	}
+// sessionFromRequest extracts the opaque widget session token from the
+// X-Verity-Session header or the JSON body. No cookie is involved.
+func sessionFromRequest(r *http.Request, bodySession string) (token string) {
 	token = r.Header.Get("X-Verity-Session")
 	if token == "" {
 		token = bodySession
-	}
-	if token == "" {
-		token = cookie
 	}
 	// Bound the length to keep hashing cheap on hostile input.
 	if len(token) > 512 {
 		token = token[:512]
 	}
-	if len(cookie) > 512 {
-		cookie = cookie[:512]
-	}
-	return token, cookie
-}
-
-func (h *Handler) setSessionCookie(w http.ResponseWriter, token string) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookieName,
-		Value:    token,
-		Path:     "/",
-		MaxAge:   h.Cfg.Sessions.ExpirationSeconds,
-		HttpOnly: true,
-		Secure:   h.Cfg.IsHTTPS(),
-		SameSite: http.SameSiteLaxMode,
-	})
+	return token
 }
 
 // applyCORS writes CORS response headers when the request origin is allowed.
-// It returns false when the origin is not allowed.
-func (h *Handler) applyCORS(w http.ResponseWriter, origin string, allowlist []string, credentials bool) bool {
+// It returns false when the origin is not allowed. Credentials mode is never
+// allowed: responses are readable by scripts, but browsers never attach or
+// store cookies for these requests.
+func (h *Handler) applyCORS(w http.ResponseWriter, origin string, allowlist []string) bool {
 	if origin == "" {
 		return true
 	}
@@ -521,9 +526,6 @@ func (h *Handler) applyCORS(w http.ResponseWriter, origin string, allowlist []st
 	}
 	w.Header().Set("Access-Control-Allow-Origin", origin)
 	w.Header().Add("Vary", "Origin")
-	if credentials {
-		w.Header().Set("Access-Control-Allow-Credentials", "true")
-	}
 	return true
 }
 

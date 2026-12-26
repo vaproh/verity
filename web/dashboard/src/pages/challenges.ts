@@ -167,7 +167,7 @@ export function mount(ctx: PageCtx): void {
     if (c.interactive_order.length === 0) errs.push("Choose at least one interactive challenge.");
     if (c.strong_order.length === 0) errs.push("Choose at least one strong challenge.");
     if (c.arithmetic.operations.length === 0) errs.push("Choose at least one arithmetic operation.");
-    if (!int(c.pow.difficulty) || c.pow.difficulty < 10 || c.pow.difficulty > 26) errs.push("Proof of work difficulty must be between 10 and 26.");
+    if (!int(c.pow.difficulty) || c.pow.difficulty < 10 || c.pow.difficulty > 24) errs.push("Proof of work difficulty must be between 10 and 24.");
     if (c.image.categories.length === 0) errs.push("Choose at least one image category.");
     if (!int(c.image.max_attempts) || c.image.max_attempts < 1 || c.image.max_attempts > 10) errs.push("Image max attempts must be between 1 and 10.");
     if (!int(c.text.length) || c.text.length < 4 || c.text.length > 8) errs.push("Text length must be between 4 and 8.");
@@ -209,7 +209,7 @@ export function mount(ctx: PageCtx): void {
         interactiveGroup.setError(null);
       },
     });
-    const interactiveGroup = groupBlock({ label: "Interactive challenge order", control: interactiveChips.el, hint: "Tried in this order for visitors in the challenge band. Choose at least one." });
+    const interactiveGroup = groupBlock({ label: "Interactive challenge order", control: interactiveChips.el, hint: "One of the selected challenges is picked at random for visitors in the challenge band. Choose at least one." });
     const strongChips = chips({
       options: INTERACTIVE_TYPES.map((t) => ({ value: t as string, label: optionLabel(t) })),
       values: ch.strong_order,
@@ -219,7 +219,7 @@ export function mount(ctx: PageCtx): void {
         strongGroup.setError(null);
       },
     });
-    const strongGroup = groupBlock({ label: "Strong verification order", control: strongChips.el, hint: "Used for visitors in the strong band. Choose at least one." });
+    const strongGroup = groupBlock({ label: "Strong verification order", control: strongChips.el, hint: "One of the selected challenges is picked at random for visitors in the strong band. Choose at least one." });
 
     const policyCard = card({
       overline: "01 · Adaptive policy",
@@ -238,11 +238,11 @@ export function mount(ctx: PageCtx): void {
     const powRange = rangeNumber({
       label: "Proof of work difficulty",
       min: 10,
-      max: 26,
+      max: 24,
       value: ch.pow.difficulty,
       onChange: (v) => set((c) => (c.pow.difficulty = v)),
     });
-    const powGroup = groupBlock({ label: "Difficulty · leading zero bits (10–26)", control: powRange.el, hint: "Higher difficulty takes longer to solve in the visitor’s browser. 18 is a good default." });
+    const powGroup = groupBlock({ label: "Difficulty · leading zero bits (10–24)", control: powRange.el, hint: "Higher difficulty takes longer to solve in the visitor’s browser. 18 is a good default." });
 
     const arithChips = chips({
       options: ARITHMETIC_OPS.map((o) => ({ value: o.value as string, label: o.label })),

@@ -34,7 +34,7 @@
   --ink: #141416;
   --ink-2: #3f3f46;
   --ink-3: #63636c;
-  --ink-4: #8b8a93;
+  --ink-4: #6d6c76;
   --rule: #e3e1da;
   --rule-2: #d2cfc5;
   --rule-3: #bcb8ac;
@@ -2575,7 +2575,7 @@ textarea {
   white-space: nowrap;
 }
 .quickstart-snippet .code {
-  max-height: 132px;
+  max-height: none;
   font-size: 11.5px;
   padding: 12px 14px;
 }
@@ -3010,7 +3010,7 @@ textarea {
   border-radius: 0;
 }
 .snippet-panel .code {
-  max-height: 480px;
+  max-height: none;
 }
 .code-card--wrap .code code {
   white-space: pre-wrap;
@@ -3853,6 +3853,7 @@ textarea {
   color: var(--ink-3);
   font-style: normal;
   font-size: 11.5px;
+  white-space: nowrap;
 }
 .top-signals {
   display: flex;
@@ -4651,6 +4652,9 @@ textarea {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+.audit-filter[aria-pressed="true"] .audit-count {
+  color: #d4d3de;
+}
 .audit-count {
   font-family: var(--font-mono);
   font-size: 10.5px;
@@ -4823,14 +4827,12 @@ textarea {
     gap: 8px 10px;
     flex-wrap: wrap;
   }
+  /* Unwrap the right-hand cluster so the site picker can take a full row of its own. */
   .topbar__right {
-    flex: 1;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-    gap: 8px;
-    row-gap: 8px;
+    display: contents;
   }
   .topbar .top-action {
+    order: 2;
     margin-left: auto;
   }
   .site-picker {

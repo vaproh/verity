@@ -85,6 +85,24 @@ func New(cfg config.AssetsConfig, store storage.Store, builtin fs.FS, logger *sl
 // Config returns the effective asset limits.
 func (s *Service) Config() config.AssetsConfig { return s.cfg }
 
+// DeleteSiteUploads removes every uploaded file of a site. Call it after the
+// site row has been deleted (its asset rows are removed by foreign-key
+// cascade). Missing directories are not an error.
+func (s *Service) DeleteSiteUploads(siteID string) error {
+	if siteID == "" || strings.ContainsAny(siteID, `/\`) || siteID == "." || siteID == ".." {
+		return errors.New("assets: invalid site id")
+	}
+	base := filepath.Clean(filepath.Join(s.cfg.Dir, "uploads")) + string(os.PathSeparator)
+	dir := filepath.Clean(filepath.Join(s.cfg.Dir, "uploads", siteID))
+	if !strings.HasPrefix(dir+string(os.PathSeparator), base) {
+		return errors.New("assets: invalid site upload path")
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		return fmt.Errorf("assets: delete site uploads: %w", err)
+	}
+	return nil
+}
+
 type manifest struct {
 	Version     int            `json:"version"`
 	GeneratedBy string         `json:"generated_by"`

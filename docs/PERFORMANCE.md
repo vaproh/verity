@@ -17,12 +17,12 @@ Everything below was measured on the host machine used to build this release. No
 
 | Target | Measured | Verdict |
 |---|---|---|
-| Go binary < 15 MB | **16.86 MB** (16.08 MiB) stripped, linux/amd64 | ~12 % over. The pure-Go SQLite engine, embedded fonts, packs and audio dominate. Not chased further because a CGO SQLite build would win ~3 MB at the cost of CGO and cross-compilation. |
-| Idle RAM < 30 MB | **22.5 MB RSS** right after startup and seeding (154 assets) | Met. 57 MB RSS after a 15 s, 50-worker load test. |
-| Widget JS < 35 KB gzipped | **20.0 KB gzipped** (68.5 KB raw, 70,143 bytes) | Met. Includes six locales, embedded CSS and the PoW worker. |
-| Config API p95 < 20 ms | **0.52 ms/op** sequential in-process benchmark | Met with >30× margin. |
-| Local token verification p95 < 10 ms | **1.11 ms/op** isolated `siteverify` benchmark; **17 ms p50 / 61 ms p95** at 50 concurrent workers | Met sequentially; under saturation the queue dominates (see load test). |
-| Challenge creation p95 < 30 ms | **2.3–2.6 ms/op** sequential; **30 ms p50 / 72 ms p95** at 50 concurrent workers (~800 flows/s) | Met sequentially; under saturation latency is throughput-bound. |
+| Go binary < 15 MB | **16.90 MB** (16.11 MiB / 16,896,263 bytes) stripped, linux/amd64 | ~13 % over. The pure-Go SQLite engine, embedded fonts, packs and audio dominate. Not chased further because a CGO SQLite build would win ~3 MB at the cost of CGO and cross-compilation. |
+| Idle RAM < 30 MB | **22.2 MB RSS** right after startup and seeding (154 assets) | Met. 55.8 MB RSS after a 15 s, 50-worker load test. |
+| Widget JS < 35 KB gzipped | **20.0 KiB gzipped** (70,515 bytes raw, 20,455 bytes gzipped) | Met. Includes six locales, embedded CSS, PoW worker and the network-free preview mode. |
+| Config API p95 < 20 ms | **0.33 ms/op** sequential in-process benchmark | Met with >60× margin. |
+| Local token verification p95 < 10 ms | **0.92 ms/op** isolated `siteverify` benchmark; **17 ms p50 / 61 ms p95** at 50 concurrent workers | Met sequentially; under saturation the queue dominates (see load test). |
+| Challenge creation p95 < 30 ms | **1.9–2.3 ms/op** sequential; **30 ms p50 / 74 ms p95** at 50 concurrent workers (~817 flows/s) | Met sequentially; under saturation latency is throughput-bound. |
 
 ## Micro-benchmarks (`make bench`)
 
@@ -34,12 +34,12 @@ goos: linux
 goarch: amd64
 pkg: github.com/vaproh/verity/internal/api
 cpu: Intel(R) Xeon(R) CPU E3-1240 V2 @ 3.40GHz
-BenchmarkSiteConfigAPI-8               2677     517714 ns/op   15947 B/op   176 allocs/op
-BenchmarkCreateChallengePassive-8       474    2604981 ns/op   86387 B/op   796 allocs/op
-BenchmarkCreateChallengeBot-8           484    2303777 ns/op   95045 B/op   771 allocs/op
-BenchmarkTokenVerificationIsolated-8   1404    1113438 ns/op   21221 B/op   368 allocs/op
-BenchmarkPassiveFlow-8                  345    3749397 ns/op  110197 B/op  1188 allocs/op
-BenchmarkHealth-8                      5750     269799 ns/op   10063 B/op   128 allocs/op
+BenchmarkSiteConfigAPI-8               3223      333605 ns/op   15830 B/op   175 allocs/op
+BenchmarkCreateChallengePassive-8       673     1876783 ns/op   81050 B/op   781 allocs/op
+BenchmarkCreateChallengeBot-8           646     2306940 ns/op   92757 B/op   765 allocs/op
+BenchmarkTokenVerificationIsolated-8   1462      915051 ns/op   21154 B/op   368 allocs/op
+BenchmarkPassiveFlow-8                  402     3429421 ns/op  107473 B/op  1175 allocs/op
+BenchmarkHealth-8                      6854      246609 ns/op   10058 B/op   128 allocs/op
 PASS
 ```
 
@@ -69,23 +69,23 @@ VERITY_DB_MAX_CONNS=16 VERITY_LOG_LEVEL=warn ./bin/verity serve
 
 ```
 $ go run ./scripts/loadtest -url http://127.0.0.1:8098 -admin-password … -concurrency 50 -duration 15s
-provisioned site: sitekey=pub_ziLSnJn8Nltk7XT54r-1xg
+provisioned site: sitekey=pub_VqbEXr3Pr5dxjPownhiilQ
 
-Verity load test — http://127.0.0.1:8098, 50 workers, 15.2s
-challenges             n=12193   avg=36.67ms p50=29.71ms p95=71.55ms p99=154.19ms max=1557.46ms
-siteverify             n=12193   avg=24.88ms p50=17.40ms p95=60.85ms p99=150.27ms max=1046.91ms
-challenges: 200=12193  429=0  5xx=0  other=0  statuses=map[200:12193]
-outcomes:   passive_tokens=12193  interactive_challenges=0  siteverify_ok=12193  siteverify_fail=0  siteverify_429=0
-throughput: 804 challenge req/s, 804 siteverify req/s, 804 completed flows/s
+Verity load test — http://127.0.0.1:8098, 50 workers, 15.1s
+challenges             n=12367   avg=36.37ms p50=29.55ms p95=74.46ms p99=159.51ms max=1657.10ms
+siteverify             n=12367   avg=24.27ms p50=17.08ms p95=60.70ms p99=147.83ms max=1352.30ms
+challenges: 200=12367  429=0  5xx=0  other=0  statuses=map[200:12367]
+outcomes:   passive_tokens=12367  interactive_challenges=0  siteverify_ok=12367  siteverify_fail=0  siteverify_429=0
+throughput: 817 challenge req/s, 817 siteverify req/s, 817 completed flows/s
 ```
 
-- **804 completed flows/s** = 1,608 HTTP requests/s end to end (create + redeem), zero errors, zero unexpected challenges.
-- Idle RSS before the run: 22.5 MB. RSS after: 57.4 MB.
+- **817 completed flows/s** = 1,634 HTTP requests/s end to end (create + redeem), zero errors, zero unexpected challenges.
+- Idle RSS before the run: 22.2 MB. RSS after: 55.8 MB.
 - Beyond ~50 workers the single SQLite writer becomes the ceiling: every flow performs two write transactions (one for the passive challenge + token, one for the atomic token consumption), and the remaining work is request parsing, risk evaluation and JSON.
 
 ### What changed after profiling
 
-The first load test on the same host produced **524 flows/s**, p95 133 ms for challenges and p95 53 ms for `siteverify`. A CPU profile (`go tool pprof`) showed SQLite statement preparation and multiple small write transactions dominating the request path: session insert, challenge insert, issue update, passive completion, two audit inserts and a session touch were separate commits.
+The first load test on the same host produced **524 flows/s**, p95 133 ms for challenges and p95 53 ms for `siteverify`. Repeated final runs on the same code and host measured 804–817 flows/s. A CPU profile (`go tool pprof`) showed SQLite statement preparation and multiple small write transactions dominating the request path: session insert, challenge insert, issue update, passive completion, two audit inserts and a session touch were separate commits.
 
 Changes kept:
 
@@ -93,7 +93,7 @@ Changes kept:
 2. **Batched audit writes.** Engine audit entries (risk decisions, challenge issued/verified/failed, token events) go through a bounded queue and are written by a background goroutine in batches of up to 128 every 20 ms using a single prepared statement per batch. The queue never blocks requests: if it is full, the entry is written synchronously. Admin actions and rate-limit/token-reuse events remain synchronous. `FlushAudits` is used by tests and `Engine.Close` drains the queue on shutdown. The trade-off is documented under known limitations: a hard crash can lose the last few milliseconds of audit rows.
 3. **No separate session row for brand-new visitors until an action is chosen.** Blocked or rejected requests no longer leave orphan session rows, and the passive path needs only one transaction.
 
-Result: 524 → 804 flows/s (+53 %), challenge p95 133 → 72 ms, `siteverify` p95 53 → 61 ms (the latter now waits behind more concurrent writers).
+Result: 524 → 804–817 flows/s (+53–56 %), challenge p95 133 → 72–74 ms, `siteverify` p95 53 → 61 ms (the latter now waits behind more concurrent writers).
 
 ### Where the remaining time goes
 
@@ -105,14 +105,14 @@ Result: 524 → 804 flows/s (+53 %), challenge p95 133 → 72 ms, `siteverify` p
 
 | Artifact | Raw | Gzip |
 |---|---|---|
-| `web/widget/dist/widget.js` | 70.1 KB | **20.0 KB** |
+| `web/widget/dist/widget.js` | 70.5 KB | **20.0 KiB** (20,455 bytes) |
 | `web/widget/dist/widget.css` | 0.6 KB | 0.35 KB |
 | `web/dashboard/dist/app.js` | 170.6 KB | 54.9 KB |
 | `web/dashboard/dist/app.css` | 76.7 KB | 15.0 KB |
 | Dashboard fonts (Inter variable, JetBrains Mono regular/semibold, woff2) | 525 KB | — |
 | 154 built-in PNG illustrations + manifest + README | 748 KB | — |
 | Embedded audio digit samples (6 languages × 10 digits) | 748 KB | — |
-| `verity` Linux amd64 binary (stripped, `-trimpath -buildid=`) | 16.86 MB | — |
+| `verity` Linux amd64 binary (stripped, `-trimpath`) | 16.90 MB (16.11 MiB) | — |
 
 The widget bundle is enforced by `web/widget/build.mjs`: the build fails above 35 KB gzipped.
 

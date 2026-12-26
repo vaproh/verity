@@ -29,8 +29,8 @@ Your backend ──POST /siteverify──▶ Engine ──▶ atomic single-use 
 |---|---|---|
 | 0–19 | passive | issue a verification token after server-side assessment, no interaction |
 | 20–39 | monitor | silent proof-of-work solved in a Web Worker |
-| 40–69 | challenge | interactive challenge from `interactive_order` |
-| 70–89 | strong | stronger challenge from `strong_order` |
+| 40–69 | challenge | random interactive challenge from `interactive_order` |
+| 70–89 | strong | random stronger challenge from `strong_order` |
 | 90–100 | block | reject with `429 risk_blocked` |
 
 Scores are sums of deterministic rule contributions (`points × confidence × weight`). Every signal records name, category, value, confidence, availability, disposition (`normal`, `suspicious`, `confirmed_abuse`, `unknown`) and explanation. Unavailable signals contribute zero; missing evidence never increases risk by itself. Rules live in `internal/risk/policies`; collectors live in `internal/risk/collectors`.
@@ -40,6 +40,8 @@ Client telemetry (`browser` object) is a claim, never proof: it can only be one 
 ## Challenge lifecycle
 
 `CREATED → ISSUED → VERIFYING → VERIFIED | FAILED`, with `FAILED → VERIFYING` while attempts remain, `FAILED → EXHAUSTED` when attempts run out, and `ISSUED | FAILED → EXPIRED` on timeout. Transitions are guarded by conditional SQL `UPDATE ... WHERE state = ?`, so concurrent verifies cannot both win.
+
+Once `BeginChallengeVerify` commits, the rest of verification runs on a detached context (up to 10 s) so a client disconnect cannot lose the claimed attempt; if the process still fails mid-verification, a deferred `AbortChallengeVerify` moves the row to `FAILED`/`EXHAUSTED`, and a `VERIFYING` row older than 30 s is treated as abandoned and released on the next verify attempt. The cleanup job also removes abandoned `VERIFYING` rows.
 
 ## Providers
 

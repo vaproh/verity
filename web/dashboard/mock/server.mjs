@@ -103,21 +103,25 @@ function parseMultipart(buffer, boundary) {
   const parts = [];
   let start = buffer.indexOf(delimiter);
   while (start !== -1) {
-    let next = buffer.indexOf(delimiter, start + delimiter.length);
-    if (next === -1) next = buffer.length;
+    const nextFound = buffer.indexOf(delimiter, start + delimiter.length);
+    const isLast = nextFound === -1;
+    const next = isLast ? buffer.length : nextFound;
     let part = buffer.subarray(start + delimiter.length, next);
     if (part.subarray(0, 2).toString() === "\r\n") part = part.subarray(2);
     if (part.subarray(part.length - 2).toString() === "\r\n") part = part.subarray(0, part.length - 2);
-    const headerEnd = part.indexOf("\r\n\r\n");
-    if (headerEnd !== -1) {
-      const headers = part.subarray(0, headerEnd).toString("utf8");
-      const data = part.subarray(headerEnd + 4);
-      const nameM = /name="([^"]*)"/.exec(headers);
-      const fileM = /filename="([^"]*)"/.exec(headers);
-      const ctM = /content-type:\s*([^\r\n]+)/i.exec(headers);
-      parts.push({ name: nameM ? nameM[1] : "", filename: fileM ? fileM[1] : undefined, contentType: ctM ? ctM[1].trim() : "", data });
+    if (part.length > 0) {
+      const headerEnd = part.indexOf("\r\n\r\n");
+      if (headerEnd !== -1) {
+        const headers = part.subarray(0, headerEnd).toString("utf8");
+        const data = part.subarray(headerEnd + 4);
+        const nameM = /name="([^"]*)"/.exec(headers);
+        const fileM = /filename="([^"]*)"/.exec(headers);
+        const ctM = /content-type:\s*([^\r\n]+)/i.exec(headers);
+        parts.push({ name: nameM ? nameM[1] : "", filename: fileM ? fileM[1] : undefined, contentType: ctM ? ctM[1].trim() : "", data });
+      }
     }
-    start = next;
+    if (isLast) break;
+    start = nextFound;
   }
   return parts;
 }
@@ -241,7 +245,19 @@ function applyConfigPatch(current, patch, defaults = defaultConfig()) {
         delete dst[k];
       } else if (isPlainObject(v)) {
         if (!isPlainObject(dst[k])) return `invalid config: ${path ? `${path}.${k}` : k} must be an object`;
-        const err = apply(dst[k], v, path ? `${path}.${k}` : k);
+        const childPath = path ? `${path}.${k}` : k;
+        // weight_overrides is a free-form map keyed by signal names (which contain dots).
+        // Merge-patch semantics: null removes that override.
+        if (childPath === "risk.weight_overrides") {
+          const base = isPlainObject(dst[k]) ? dst[k] : {};
+          for (const [wk, wv] of Object.entries(v)) {
+            if (wv === null) delete base[wk];
+            else base[wk] = cloneJson(wv);
+          }
+          dst[k] = base;
+          continue;
+        }
+        const err = apply(dst[k], v, childPath);
         if (err) return err;
       } else {
         dst[k] = cloneJson(v);
@@ -367,7 +383,7 @@ const findAsset = (id) => state.assets.find((a) => a.id === id);
 
 const SITE_PROFILES = {
   site_nimbus: { hourly: 38, daily: 960, seed: 7331, types: { pow: 0.32, image: 0.27, arithmetic: 0.22, text: 0.13, audio: 0.06 } },
-  site_harbor: { hourly: 9, daily: 235, seed: 9117, types: { pow: 0.3, image: 0.24, arithmetic: 0.3, text: 0.16, audio: 0.0 } },
+  site_harbor: { hourly: 9, daily: 235, seed: 9117, types: { pow: 0.3, image: 0.24, arithmetic: 0.3, text: 0.13, audio: 0.03 } },
 };
 
 function seedSites() {
@@ -888,9 +904,9 @@ async function handleAdmin(req, res, url) {
     const { body } = await readJson(req);
     const cur = body && typeof body.current_password === "string" ? body.current_password : "";
     const next = body && typeof body.new_password === "string" ? body.new_password : "";
-    if (cur !== state.admin.password) return apiError(res, 400, "invalid_request", "Current password is incorrect.");
-    if (next.length < 10) return apiError(res, 400, "invalid_request", "New password must be at least 10 characters.");
-    if (next === cur) return apiError(res, 400, "invalid_request", "New password must be different from the current password.");
+    if (cur !== state.admin.password) return apiError(res, 401, "invalid_credentials", "current password is incorrect");
+    if (next.length < 10) return apiError(res, 422, "validation_failed", "new password must be between 10 and 200 characters");
+    if (next === cur) return apiError(res, 422, "validation_failed", "new password must differ from the current password");
     state.admin.password = next;
     audit("auth.password_changed", "info", "Administrator password changed", { actor: sess.username });
     return json(res, 200, { ok: true });
@@ -905,7 +921,7 @@ async function handleAdmin(req, res, url) {
     const { body } = await readJson(req);
     const name = body && typeof body.name === "string" ? body.name.trim() : "";
     if (!name) return apiError(res, 422, "invalid_request", "name is required");
-    if (name.length > 80) return apiError(res, 422, "invalid_request", "name must be at most 80 characters");
+    if (name.length > 64) return apiError(res, 422, "validation_failed", "name must be at most 64 characters");
     const now = nowIso();
     const site = { id: `site_${randHex(5)}`, name, created_at: now, updated_at: now, config: defaultConfig() };
     const key = { id: `key_${randHex(6)}`, site_id: site.id, public_key: `pub_${randB64u(11).replace(/[^A-Za-z0-9]/g, "").slice(0, 18)}${randHex(2)}`, secret_key: `vsk_${randB64u(30).replace(/[^A-Za-z0-9]/g, "")}`, created_at: now, revoked_at: null };
@@ -915,9 +931,8 @@ async function handleAdmin(req, res, url) {
     audit("site.created", "info", `Site “${name}” created`, { actor: sess.username, site_id: site.id, data: { site_id: site.id, name } });
     return json(res, 201, {
       site: siteView(site),
-      key: { id: key.id, site_id: site.id, public_key: key.public_key, secret_key: key.secret_key, created_at: now },
-      public_key: key.public_key,
-      secret_key: key.secret_key,
+      config: site.config,
+      keys: { key_id: key.id, public_key: key.public_key, secret_key: key.secret_key },
     });
   }
 
@@ -997,10 +1012,8 @@ async function handleAdmin(req, res, url) {
       state.keys.push(key);
       site.updated_at = now;
       audit("site.keys_rotated", "info", `Keys rotated for “${site.name}”`, { actor: sess.username, site_id: site.id, data: { site_id: site.id, revoked } });
-      return json(res, 200, {
-        key: { id: key.id, site_id: site.id, public_key: key.public_key, secret_key: key.secret_key, created_at: now },
-        public_key: key.public_key,
-        secret_key: key.secret_key,
+      return json(res, 201, {
+        keys: { key_id: key.id, public_key: key.public_key, secret_key: key.secret_key },
         revoked,
       });
     }

@@ -797,7 +797,7 @@ func TestPublicChallengeFlowAndCORS(t *testing.T) {
 	pre.Body.Close()
 	if pre.StatusCode != 204 || pre.Header.Get("Access-Control-Allow-Origin") != "https://good.example" ||
 		!strings.Contains(pre.Header.Get("Access-Control-Allow-Headers"), "X-Verity-Session") ||
-		pre.Header.Get("Access-Control-Allow-Credentials") != "true" {
+		pre.Header.Get("Access-Control-Allow-Credentials") != "" {
 		t.Fatalf("bad preflight response: %d %v", pre.StatusCode, pre.Header)
 	}
 
@@ -805,7 +805,7 @@ func TestPublicChallengeFlowAndCORS(t *testing.T) {
 	resp, data = a.json("POST", "/api/v1/challenges", chromePayload(site.PublicKey), chromeHeaders("https://good.example"))
 	expectStatus(t, resp, data, 200)
 	if resp.Header.Get("Access-Control-Allow-Origin") != "https://good.example" ||
-		resp.Header.Get("Access-Control-Allow-Credentials") != "true" || !strings.Contains(resp.Header.Get("Vary"), "Origin") {
+		resp.Header.Get("Access-Control-Allow-Credentials") != "" || !strings.Contains(resp.Header.Get("Vary"), "Origin") {
 		t.Fatalf("missing CORS headers on challenge response: %v", resp.Header)
 	}
 	if resp.Header.Get("Cache-Control") != "no-store" {
@@ -816,8 +816,10 @@ func TestPublicChallengeFlowAndCORS(t *testing.T) {
 		t.Fatalf("expected passive verification: %s", data)
 	}
 	passiveToken := pm["token"].(string)
-	if resp.Header.Get("Set-Cookie") == "" || !strings.Contains(resp.Header.Get("Set-Cookie"), "verity_session=") || !strings.Contains(resp.Header.Get("Set-Cookie"), "HttpOnly") {
-		t.Fatalf("session cookie missing or insecure: %q", resp.Header.Get("Set-Cookie"))
+	// Public endpoints must not set cookies: the widget carries its opaque
+	// session token in the request body / X-Verity-Session header.
+	if sc := resp.Header.Get("Set-Cookie"); sc != "" {
+		t.Fatalf("public challenge responses must not set cookies, got %q", sc)
 	}
 	// Siteverify with JSON.
 	resp, data = a.json("POST", "/api/v1/siteverify", map[string]string{"secret": site.SecretKey, "response": passiveToken, "remoteip": "203.0.113.5"}, nil)
@@ -1299,5 +1301,28 @@ func TestAdminInsightsAndPassword(t *testing.T) {
 	expectStatus(t, resp, data, 200)
 	if decode(t, data)["posture"].(map[string]any)["admin_password_source"] != "database" {
 		t.Fatalf("password source should be database after change: %s", data[:200])
+	}
+}
+
+func TestDeleteSiteRemovesUploadedFiles(t *testing.T) {
+	a := newAPITest(t, nil)
+	csrf := a.login()
+	site := a.createSite(csrf, "Delete Me", nil)
+	auth := map[string]string{"X-CSRF-Token": csrf}
+
+	ct, body := multipartBody(t, map[string]string{"site_id": site.ID, "category": "animals"}, "file", "one.png", solidPNG(t, 24, 24, color.RGBA{9, 80, 200, 255}))
+	resp, data := a.do("POST", "/api/v1/admin/assets", ct, body, auth)
+	expectStatus(t, resp, data, 201)
+
+	uploadDir := filepath.Join(a.cfg.Assets.Dir, "uploads", site.ID)
+	entries, err := os.ReadDir(uploadDir)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("expected uploaded file under %s, got %v (err %v)", uploadDir, entries, err)
+	}
+
+	resp, data = a.do("DELETE", "/api/v1/admin/sites/"+site.ID, "", nil, auth)
+	expectStatus(t, resp, data, 204)
+	if _, err := os.Stat(uploadDir); !os.IsNotExist(err) {
+		t.Fatalf("upload directory should be removed with the site, stat err = %v", err)
 	}
 }

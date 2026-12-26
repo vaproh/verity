@@ -62,6 +62,7 @@ func (c *assetCache) get(cat string) ([]providers.AssetInfo, error) {
 	}
 	seenID := map[string]bool{}
 	seenURL := map[string]bool{}
+	seenSHA := map[string]bool{}
 	clean := make([]providers.AssetInfo, 0, len(picked))
 	for _, a := range picked {
 		if a.ID == "" {
@@ -71,11 +72,14 @@ func (c *assetCache) get(cat string) ([]providers.AssetInfo, error) {
 		if key == "" {
 			key = a.ID
 		}
-		if seenID[a.ID] || seenURL[key] {
+		if seenID[a.ID] || seenURL[key] || (a.SHA256 != "" && seenSHA[a.SHA256]) {
 			continue
 		}
 		seenID[a.ID] = true
 		seenURL[key] = true
+		if a.SHA256 != "" {
+			seenSHA[a.SHA256] = true
+		}
 		clean = append(clean, a)
 	}
 	c.items[cat] = clean
@@ -142,6 +146,15 @@ func (*Provider) Create(ctx context.Context, in providers.CreateInput) (*provide
 		}
 		return baseURL + "/" + a.ID + "/image"
 	}
+	// imageKey identifies the visible content. Byte-identical uploads can exist
+	// under different IDs or owners (e.g. an upload copying a built-in), so all
+	// within-challenge uniqueness checks use the content hash when available.
+	imageKey := func(a providers.AssetInfo) string {
+		if a.SHA256 != "" {
+			return "sha:" + a.SHA256
+		}
+		return "url:" + imageURL(a)
+	}
 
 	maxAttempts := cfg.MaxAttempts
 	if maxAttempts < 1 {
@@ -201,12 +214,22 @@ func (*Provider) Create(ctx context.Context, in providers.CreateInput) (*provide
 		if err := shuffle(targetAssets); err != nil {
 			return nil, fmt.Errorf("image: shuffle: %w", err)
 		}
-		targets := targetAssets[:k]
+		targets := make([]providers.AssetInfo, 0, k)
 		usedID := map[string]bool{}
-		usedURL := map[string]bool{}
-		for _, a := range targets {
+		usedKey := map[string]bool{}
+		for _, a := range targetAssets {
+			if usedID[a.ID] || usedKey[imageKey(a)] {
+				continue
+			}
+			targets = append(targets, a)
 			usedID[a.ID] = true
-			usedURL[imageURL(a)] = true
+			usedKey[imageKey(a)] = true
+			if len(targets) == k {
+				break
+			}
+		}
+		if len(targets) < k {
+			return nil, fmt.Errorf("image: category %q has fewer than %d distinct images", targetCat, k)
 		}
 
 		pool := make([]providers.AssetInfo, 0, 64)
@@ -228,7 +251,7 @@ func (*Provider) Create(ctx context.Context, in providers.CreateInput) (*provide
 				return nil, err
 			}
 			for _, a := range assets {
-				if usedID[a.ID] || usedURL[imageURL(a)] {
+				if usedID[a.ID] || usedKey[imageKey(a)] {
 					continue
 				}
 				pool = append(pool, a)
@@ -293,10 +316,20 @@ func (*Provider) Create(ctx context.Context, in providers.CreateInput) (*provide
 			if err := shuffle(assets); err != nil {
 				return nil, fmt.Errorf("image: shuffle: %w", err)
 			}
-			maj := assets[:5]
-			majURL := map[string]bool{}
-			for _, a := range maj {
-				majURL[imageURL(a)] = true
+			maj := make([]providers.AssetInfo, 0, 5)
+			majKeys := map[string]bool{}
+			for _, a := range assets {
+				if majKeys[imageKey(a)] {
+					continue
+				}
+				maj = append(maj, a)
+				majKeys[imageKey(a)] = true
+				if len(maj) == 5 {
+					break
+				}
+			}
+			if len(maj) < 5 {
+				continue
 			}
 			for _, oc := range oddCatsPool {
 				if oc == cat {
@@ -307,7 +340,7 @@ func (*Provider) Create(ctx context.Context, in providers.CreateInput) (*provide
 					return nil, err
 				}
 				for _, a := range oddAssets {
-					if majURL[imageURL(a)] {
+					if majKeys[imageKey(a)] {
 						continue
 					}
 					majority = maj
@@ -356,19 +389,18 @@ func (*Provider) Create(ctx context.Context, in providers.CreateInput) (*provide
 		}
 		pool := make([]providers.AssetInfo, 0, 64)
 		seenID := map[string]bool{}
-		seenURL := map[string]bool{}
+		seenKey := map[string]bool{}
 		for _, cat := range allCats {
 			assets, err := cache.get(cat)
 			if err != nil {
 				return nil, err
 			}
 			for _, a := range assets {
-				u := imageURL(a)
-				if seenID[a.ID] || seenURL[u] {
+				if seenID[a.ID] || seenKey[imageKey(a)] {
 					continue
 				}
 				seenID[a.ID] = true
-				seenURL[u] = true
+				seenKey[imageKey(a)] = true
 				pool = append(pool, a)
 			}
 		}

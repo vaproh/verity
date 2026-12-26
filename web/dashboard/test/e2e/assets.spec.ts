@@ -34,7 +34,7 @@ test("assets: stats, pagination, scope/category filters, search and empty filter
   await page.getByRole("button", { name: /Load more \(94 remaining\)/ }).click();
   await secondPage;
   await expect(page.locator(".asset-card")).toHaveCount(120);
-  await expect(page.locator(".asset-count")).toHaveText("60 shown · 120 of 154 loaded");
+  await expect(page.locator(".asset-count")).toHaveText("120 shown · 120 of 154 loaded");
 
   // Scope: site uploads is empty for a fresh site.
   await page.getByRole("radiogroup", { name: "Asset scope" }).getByText("Site uploads", { exact: true }).click();
@@ -97,7 +97,7 @@ test("assets: uploads a PNG via multipart, shows it under site uploads, and dele
 
   // Stats refresh in the background.
   await expect(page.locator(".asset-stat").nth(1).locator(".asset-stat__value")).toContainText("1");
-  await expect(page.locator(".asset-stat").nth(2)).toContainText("1 / 500");
+  await expect(page.locator(".asset-stat").nth(2).locator(".asset-stat__value")).toHaveText(/^1\s*\/\s*500$/);
 
   // The upload appears under "Site uploads" with a working thumbnail.
   await page.getByRole("radiogroup", { name: "Asset scope" }).getByText("Site uploads", { exact: true }).click();

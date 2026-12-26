@@ -90,18 +90,12 @@ function svgTile(kind, i) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200"><rect width="200" height="200" fill="${bg}"/><rect x="10" y="10" width="180" height="180" rx="18" fill="none" stroke="${light}" stroke-width="4"/>${shape}</svg>`;
 }
 
-function textImageDataUrl(code) {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="260" height="84" viewBox="0 0 260 84">
-  <rect width="260" height="84" rx="8" fill="#f8fafc"/>
-  <path d="M8 58 C 60 22, 110 78, 252 30" stroke="#94a3b8" stroke-width="2" fill="none"/>
-  <path d="M4 28 C 80 62, 150 12, 256 56" stroke="#cbd5e1" stroke-width="2" fill="none"/>
-  <g transform="rotate(-4 130 46)" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="44" letter-spacing="10" fill="#0f172a">
-    <text x="26" y="62">${code}</text>
-  </g>
-  <path d="M18 68 L 240 14" stroke="#64748b" stroke-width="1.6" opacity=".55"/>
-  <circle cx="30" cy="18" r="2" fill="#475569"/><circle cx="214" cy="68" r="2.4" fill="#475569"/><circle cx="126" cy="40" r="1.6" fill="#475569"/>
-</svg>`;
-  return "data:image/svg+xml;base64," + Buffer.from(svg).toString("base64");
+// A real raster data URL: the widget only accepts base64 raster images from
+// challenge payloads (never SVG). 260x84 matches the payload dimensions.
+const TINY_CAPTCHA_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAQQAAABUCAAAAABBmhaVAAAAnUlEQVR42u3UsQ0AMAgDQfbfMlukRFEqz+CjpeIlbk7MjWnZjQgi/AidZ+dOhBfBOzCBCUwQAYxgBCMTmMAEEcAIRjAygQlMEAGMYAQjE5jABBHACEYwMoEJTBABjGAEIxOYwAQRwAhGMDKBCUwQAYxgBCMTmMAEEcAIRjAygQlMEAGMYAQjE5jABBHACEYwMoEJTBABjGAEIxOaIiz4DdT7TIRqggAAAABJRU5ErkJggg==";
+function textImageDataUrl(_code) {
+  return "data:image/png;base64," + TINY_CAPTCHA_PNG;
 }
 
 function wavDataUrl(freq = 520, duration = 0.45, rate = 8000) {

@@ -130,7 +130,7 @@ export function mount(ctx: PageCtx): void {
         current.value = "";
         next.value = "";
         confirm.value = "";
-        replace(alertSlot, callout("ok", "Password updated", "Use the new password the next time you sign in. Existing sessions stay signed in until they expire or you sign out."));
+        replace(alertSlot, callout("ok", "Password updated", "Use the new password the next time you sign in. All other admin sessions have been signed out."));
         toast("Password updated.", "success");
       } catch (err) {
         setBusy(submit, false);

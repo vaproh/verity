@@ -161,7 +161,7 @@ function buildShell(): void {
     nav.append(list);
   }
 
-  const brand = h("a", { class: "sidebar__brand", attrs: { href: "#/overview", "aria-label": "Verity console home" } }, brandMark(30), h("span", { class: "brand-name", text: "Verity" }), h("span", { class: "brand-tag", text: "CONSOLE" }));
+  const brand = h("a", { class: "sidebar__brand", attrs: { href: "#/overview" } }, brandMark(30), h("span", { class: "brand-name", text: "Verity" }), h("span", { class: "brand-tag", text: "CONSOLE" }));
   const sidebar = h(
     "aside",
     { class: "sidebar", id: "sidebar", attrs: { "aria-label": "Sidebar" } },
@@ -270,6 +270,8 @@ function showLogin(notice?: string): void {
   renderedSiteId = null;
   drawerOpen = false;
   firstRender = true;
+  // Notifications belong to the signed-in session; don't carry them onto the login screen.
+  document.getElementById("toasts")?.replaceChildren();
 
   const route = parseRoute(location.hash);
   intendedHash = route.known && route.page !== "login" ? location.hash : null;

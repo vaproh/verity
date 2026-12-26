@@ -1,12 +1,14 @@
 package verity
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTokenFromRequestOrder(t *testing.T) {
@@ -129,6 +131,53 @@ func TestTokenFromRequestBodyCap(t *testing.T) {
 	}
 	if got := TokenFromRequest(r, Config{}); got != "" {
 		t.Fatalf("oversized form body should be skipped, got %q", got)
+	}
+}
+
+func TestTokenFromRequestChunkedBodyIsBounded(t *testing.T) {
+	big := url.Values{"verity_token": {"token"}, "pad": {strings.Repeat("a", maxFormBodyBytes+10)}}.Encode()
+	r := httptest.NewRequest(http.MethodPost, "/x", strings.NewReader(big))
+	r.ContentLength = -1 // simulate Transfer-Encoding: chunked
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if got := TokenFromRequest(r, Config{}); got != "" {
+		t.Fatalf("oversized chunked form body must not yield a token, got %q", got)
+	}
+	// Small chunked bodies still work.
+	small := httptest.NewRequest(http.MethodPost, "/x", strings.NewReader("verity_token=chunked-ok"))
+	small.ContentLength = -1
+	small.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if got := TokenFromRequest(small, Config{}); got != "chunked-ok" {
+		t.Fatalf("small chunked form body: got %q", got)
+	}
+}
+
+func TestTimeoutCapsLongerCallerDeadline(t *testing.T) {
+	if testing.Short() {
+		t.Skip("uses a slow test server")
+	}
+	var elapsed time.Duration
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(1500 * time.Millisecond):
+		case <-r.Context().Done():
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	c, err := NewClient(Config{SecretKey: "vsk_test", ServerURL: srv.URL, Timeout: 200 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute) // much longer than cfg.Timeout
+	defer cancel()
+	start := time.Now()
+	_, err = c.SiteVerify(ctx, "vfy_x", "")
+	elapsed = time.Since(start)
+	if err == nil {
+		t.Fatal("expected timeout error")
+	}
+	if elapsed > 1200*time.Millisecond {
+		t.Fatalf("client Timeout was not applied over a longer caller deadline (took %s)", elapsed)
 	}
 }
 

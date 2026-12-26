@@ -181,7 +181,7 @@ export function mount(ctx: PageCtx): void {
                   h(
                     "tr",
                     {},
-                    h("td", {}, h("span", { class: "key-cell" }, h("code", { text: k.public_key, style: { maxWidth: "none", whiteSpace: "normal", wordBreak: "break-all" } }), copyIconButton(() => k.public_key, "Copy public key"))),
+                    h("td", {}, h("span", { class: "key-cell" }, h("code", { text: k.public_key, style: { maxWidth: "none", whiteSpace: "normal", wordBreak: "break-all", minWidth: "220px", display: "inline-block" } }), copyIconButton(() => k.public_key, "Copy public key"))),
                     h("td", { class: "nowrap" }, fmtDate(k.created_at)),
                     h("td", {}, k.active ? pill("Active", "ok", true) : pill("Revoked", "neutral")),
                     h("td", { class: "nowrap muted" }, k.revoked_at ? fmtDate(k.revoked_at) : "—"),

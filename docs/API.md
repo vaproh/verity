@@ -8,7 +8,7 @@ All request and response bodies are JSON unless noted. Errors always use the sha
 { "error": { "code": "invalid_request", "message": "field 'sitekey' is required" } }
 ```
 
-Common error codes: `invalid_request` (400), `invalid_sitekey` (400), `origin_not_allowed` (403), `session_mismatch` (403), `not_found` (404), `challenge_expired` (410), `challenge_exhausted` (410), `already_verified` (409), `verification_in_progress` (409), `payload_too_large` (413), `unsupported_media_type` (415), `rate_limited` (429), `risk_blocked` (429), `internal_error` (500).
+Common error codes: `invalid_request` (400), `invalid_sitekey` (400), `origin_not_allowed` (403), `session_mismatch` (403), `challenge_not_found` (404), `challenge_expired` (410), `challenge_exhausted` (410), `already_verified` (409), `verification_in_progress` (409), `invalid_state` (409), `payload_too_large` (413), `unsupported_media_type` (415), `rate_limited` (429), `risk_blocked` (429), `internal_error` (500). Admin endpoints additionally use `unauthorized` (401), `csrf_failed` (403), `invalid_credentials` (401), `rate_limited` (429), `not_found` (404), `duplicate_asset` (409) and `validation_failed` (422).
 
 Timestamps on the wire are Unix seconds unless stated. IDs are opaque strings.
 
@@ -62,9 +62,9 @@ Request body:
 
 - `sitekey` (required), `action` (optional, `[A-Za-z0-9_.:-]{1,64}`, default `default`).
 - `hostname`: page hostname. The server prefers the `Origin` header when present.
-- `preferred_type`: optional provider hint (for example `audio`), only honoured when the site allows it.
-- `session`: previous session token. Also accepted via `X-Verity-Session` header or `verity_session` cookie.
-- `browser`: optional, privacy-preserving client telemetry (`js`, `webcrypto`, `worker`, `init_ms`). It is treated as an unverified claim and can never grant verification on its own or lower the risk score.
+- `preferred_type`: optional provider hint (for example `audio`). Honoured only when that provider is in the order chosen for the request's risk band (or is `audio` with `audio_alternative` enabled). A client cannot downgrade its band's challenge — for example requesting `pow` during an interactive band is ignored.
+- `session`: previous session token. Also accepted via the `X-Verity-Session` header. Public endpoints never set or read cookies.
+- `browser`: optional, privacy-preserving client telemetry (`js`, `webcrypto`, `worker`, `init_ms`). It is an unverified claim: a missing or implausible report adds friction (for example moving a clean browser profile into the silent PoW monitor band), while a plausible report only waives that friction. It never overrides server-observed signals — if those alone place a request at 20 or above, no report can lower it back into the passive band.
 
 Responses (`200`):
 
@@ -105,13 +105,14 @@ Proof of work: find a decimal nonce `n` (`0 <= n < 2^32`) such that
 
 Image modes:
 
+- `grid_size` (4, 6 or 9) controls the tile count for `select_category`. `odd_one_out` and `pairs` always use 6 tiles. Tiles never share identical image content within one challenge.
 - `select_category`: select every tile whose image belongs to `category`.
 - `odd_one_out`: select the one tile that does not belong with the others.
 - `pairs`: select the two tiles that show the same image.
 
 ### `POST /api/v1/challenges/{id}/verify`
 
-Send the session token in `X-Verity-Session` (preferred), body `session`, or the `verity_session` cookie.
+Send the session token in `X-Verity-Session` (preferred) or body `session`. No cookie is used; cross-origin access never grants credentialed CORS.
 
 ```json
 { "answer": "75" }
@@ -123,7 +124,7 @@ Responses:
 - `200` `{"status":"failed","attempts_left":2}` — wrong answer, challenge may be retried
 - `409` `already_verified` / `verification_in_progress`
 - `410` `challenge_expired` / `challenge_exhausted`
-- `403` `session_mismatch`, `404` `not_found`
+- `403` `session_mismatch`, `404` `challenge_not_found`
 
 ### `POST /api/v1/siteverify`
 
@@ -133,7 +134,7 @@ Server-to-server token redemption. Accepts JSON or `application/x-www-form-urlen
 { "secret": "vsk_...", "response": "vfy_...", "remoteip": "203.0.113.10" }
 ```
 
-`remoteip` is accepted for client compatibility but never trusted: rate limiting and reuse tracking always use the connecting client address. The response is always HTTP `200` (except rate limiting, `429`) with reCAPTCHA-style semantics:
+`remoteip` is accepted for client compatibility but never trusted: rate limiting and reuse tracking always use the connecting client address. Every valid request gets HTTP `200` with reCAPTCHA-style semantics; malformed JSON or an oversized body gets `400`/`413`, rate limiting gets `429`, and internal storage failures get `500` (never disguised as a bad token):
 
 ```json
 { "success": true, "sitekey": "pub_...", "action": "signup", "hostname": "app.example.com", "challenge_ts": "2026-01-01T00:00:00Z", "challenge_type": "image", "error-codes": [] }
@@ -206,9 +207,11 @@ All admin endpoints live under `/api/v1/admin`. Authentication is a cookie sessi
 ```
 
 - `thresholds` are exclusive upper bounds: score `< passive_approve` → passive approval, `< monitor` → silent proof of work, `< challenge` → interactive challenge, `< strong` → stronger challenge, otherwise block.
+- `interactive_order` / `strong_order`: the providers allowed for that band. One of the listed providers is selected **at random** for each challenge (it is a set, not a priority list).
 - `origins`: allowed browser origins (`https://app.example.com`). Empty allows any origin for this public site key. Non-browser requests without an `Origin` header are unaffected.
 - `hostnames`: optional extra hostnames to accept when `Origin` is absent.
-- `weight_overrides`: multiplier per signal name (`0` removes a signal's contribution).
+- `weight_overrides`: multiplier per signal name (`0` removes a signal's contribution). Because config updates are JSON merge-patches, removing an override requires sending `null` for that key (for example `{"ua.crawler": null}`); sending an empty object keeps existing overrides.
+- `widget.font`: at most 120 characters from `A-Z a-z 0-9 space , " ' - . _`. `widget.background`: at most 240 characters, no `url()`, `expression()`, `javascript:` or `< > { } ; \`. These are the same rules the widget applies.
 - `network` collector needs a server-side reputation feed (`risk.network` in `verity.yaml`); without one it stays unavailable and unavailability never raises risk.
 
 ### Analytics response
@@ -242,12 +245,13 @@ All analytics values are computed on demand from indexed tables, off the verific
 - `GET /admin/sites/{id}` → `{ "site": {…}, "config": {…}, "keys": [ {id,site_id,public_key,created_at,revoked_at} ], "stats": {…} }` — never contains secret keys or hashes.
 - `PATCH /admin/sites/{id}` → `{ "site": {…}, "config": {…} }`
 - `POST /admin/sites/{id}/keys/rotate` → `201 { "keys": {"key_id","public_key","secret_key"}, "revoked": 1 }`
+- `DELETE /admin/sites/{id}` → `204`; deletes the site, its keys, sessions, challenges, tokens, assets rows and uploaded asset files.
 - `GET /admin/sites/{id}/keys` → `{ "keys": [ … ] }` (newest first)
 - `GET /admin/assets` → `{ "assets": [ {id,site_id,pack,category,label,mime,width,height,size_bytes,sha256,license,provenance,created_at,builtin,url} ], "total": 154, "limit": 50, "offset": 0, "quota": {"used": 0, "limit": 500} }`
 - `POST /admin/assets` → `201 { "imported": 1, "skipped": 0, "assets": [ … ], "errors": [] }`; ZIP imports report per-entry `errors: [{file, message}]`. Additional errors: `409 duplicate_asset`, `413 payload_too_large`, `415 unsupported_media_type`, `422 validation_failed | quota_exceeded | no_valid_assets`.
 - `DELETE /admin/assets/{id}?site_id=…` → `204`; built-ins return `403 builtin_asset_readonly`.
 - `GET /admin/risk/decisions` → `{ "decisions": [ {ts,site_id,session_id,challenge_id,action,score,band,signals:[{name,category,value,confidence,available,explanation,disposition,points}],summary} ] }`
-- `GET /admin/security` → `{ "posture": {environment,base_url,tls_mode,https,admin_username,admin_password_source,token_ttl_seconds,session_ttl_seconds,trusted_proxies,cookie_secure,cookie_samesite,rate_limits:{challenge_per_minute_ip,challenge_per_minute_session,verify_per_minute_session,verify_per_minute_ip,siteverify_per_minute,admin_login_per_minute},audit_retention_days,version,network_feeds}, "audit": [ {id,ts,site_id,actor,event,level,message,data} ] }`
+- `GET /admin/security` → `{ "posture": {environment,base_url,tls_mode,https,admin_username,admin_password_source,token_ttl_seconds,session_ttl_seconds,trusted_proxies (count),cookie_secure,cookie_samesite,rate_limits:{challenge_per_minute_ip,challenge_per_minute_session,verify_per_minute_session,verify_per_minute_ip,siteverify_per_minute,admin_login_per_minute},audit_retention_days,version,network_feeds}, "audit": [ {id,ts,site_id,actor,event,level,message,data} ] }`
 - `GET /admin/me` → `{username, csrf_token, version, environment, base_url}`
 - `POST /admin/login` → `{username, csrf_token}` and the `verity_admin` cookie (`HttpOnly; SameSite=Strict; Path=/; Max-Age=43200`, `Secure` on HTTPS).
 
@@ -271,7 +275,7 @@ All analytics values are computed on demand from indexed tables, off the verific
 
 Global helpers: `Verity.render(target, options)`, `Verity.reset(target)`, `Verity.destroy(target)`, `Verity.getResponse(target)`.
 
-Render options: `sitekey` (required), `action`, `theme` (`auto|light|dark`), `size` (`compact|normal|expanded`), `colors`, `radius`, `font`, `logo`, `background`, `branding`, `locale` (`auto|en|hi|es|fr|de|pt`), `apiBase`, `preferredType`, `reducedMotion`, `callback(token)`, `expired()`, `error(err)`.
+Render options: `sitekey` (required), `action`, `theme` (`auto|light|dark`), `size` (`compact|normal|expanded`), `colors`, `radius`, `font`, `logo`, `background`, `branding`, `locale` (`auto|en|hi|es|fr|de|pt`), `apiBase`, `preferredType`, `reducedMotion`, `preview` (render the verified state with no network requests, for previews), `callback(token)`, `expired()`, `error(err)`.
 
 Options override values from `GET /sites/{sitekey}/config`. Styling uses CSS custom properties (`--v-primary`, `--v-background`, `--v-text`, `--v-border`, `--v-radius`, `--v-font`, ...) that can also be set on the container element. The widget isolates its DOM and styles in a Shadow DOM and never creates global variables other than `window.Verity`.
 

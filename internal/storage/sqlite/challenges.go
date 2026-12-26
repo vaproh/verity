@@ -129,8 +129,9 @@ func (s *Store) ExpireChallengeIfOpen(ctx context.Context, id string, now time.T
 	nowMs := ms(now)
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE challenges SET state = 'EXPIRED', updated_at = ?
-		 WHERE id = ? AND state IN ('CREATED', 'ISSUED', 'FAILED') AND expires_at <= ?`,
-		nowMs, id, nowMs)
+		 WHERE id = ? AND (state IN ('CREATED', 'ISSUED', 'FAILED') OR (state = 'VERIFYING' AND COALESCE(verify_started_at, created_at) < ?))
+		   AND expires_at <= ?`,
+		nowMs, id, nowMs-60_000, nowMs)
 	if err != nil {
 		return false, fmt.Errorf("sqlite: expire challenge: %w", err)
 	}
@@ -172,6 +173,23 @@ func (s *Store) BeginChallengeVerify(ctx context.Context, id string, now time.Ti
 		return false, fmt.Errorf("sqlite: begin challenge verify: %w", err)
 	}
 	return n == 1, nil
+}
+
+// AbortChallengeVerify releases a stuck VERIFYING challenge after an
+// interrupted or failed verification, without touching session counters.
+func (s *Store) AbortChallengeVerify(ctx context.Context, id string, now time.Time) (bool, error) {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE challenges SET state = CASE WHEN attempts >= max_attempts THEN 'EXHAUSTED' ELSE 'FAILED' END, updated_at = ?
+		 WHERE id = ? AND state = 'VERIFYING'`,
+		ms(now), id)
+	if err != nil {
+		return false, fmt.Errorf("sqlite: abort challenge verify: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("sqlite: abort challenge verify: %w", err)
+	}
+	return n > 0, nil
 }
 
 // FailChallengeVerify transitions VERIFYING → FAILED or EXHAUSTED and records session failure.

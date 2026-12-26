@@ -50,7 +50,11 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props?: Props |
       for (const [k, v] of Object.entries(props.dataset)) if (v !== undefined) el.dataset[k] = String(v);
     }
     if (props.style) {
-      for (const [k, v] of Object.entries(props.style)) el.style.setProperty(k, v);
+      for (const [k, v] of Object.entries(props.style)) {
+        // Accept camelCase keys (marginTop) as well as CSS custom properties (--x).
+        const prop = k.startsWith("--") ? k : k.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
+        el.style.setProperty(prop, v);
+      }
     }
     if (props.on) {
       for (const [k, fn] of Object.entries(props.on)) {

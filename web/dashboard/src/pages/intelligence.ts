@@ -577,7 +577,14 @@ export function mount(ctx: PageCtx): void {
     const current = store.selectedSite();
     if (!current) return;
     const ws = validateWeights(state.weights);
-    const payload: RiskConfig = { thresholds: { ...state.thresholds }, collectors: { ...state.collectors }, weight_overrides: ws.overrides };
+    // Config patches are JSON merge-patches, so deleted overrides must be sent
+    // as explicit nulls (an absent key would keep the previous value).
+    const overridePatch: Record<string, number | null> = { ...ws.overrides };
+    for (const row of savedState.weights) {
+      const savedName = row.name.trim();
+      if (savedName && !(savedName in ws.overrides)) overridePatch[savedName] = null;
+    }
+    const payload = { thresholds: { ...state.thresholds }, collectors: { ...state.collectors }, weight_overrides: overridePatch };
     saving = true;
     setBusy(saveBtn, true);
     setBusy(topSave, true);
@@ -589,9 +596,11 @@ export function mount(ctx: PageCtx): void {
         state = stateFromRisk(detail.config.risk);
         savedThresholds = { ...detail.config.risk.thresholds };
       } catch {
-        state = stateFromRisk(payload);
+        // Fall back to what we sent, minus the null tombstones (they only mean "delete").
+        state = stateFromRisk({ thresholds: payload.thresholds, collectors: payload.collectors, weight_overrides: ws.overrides });
         savedThresholds = { ...payload.thresholds };
       }
+      savedState = clone(state);
       savedSnapshot = snapshot(state);
       validationShown = false;
       saving = false;

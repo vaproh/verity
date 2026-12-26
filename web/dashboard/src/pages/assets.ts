@@ -160,7 +160,7 @@ export function mount(ctx: PageCtx): void {
           "div",
           { class: "asset-stat" },
           h("div", { class: "overline", text: "Site uploads" }),
-          h("div", { class: "asset-stat__value" }, fmtNumber(stats.uploads), h("small", { text: "images" })),
+          h("div", { class: "asset-stat__value" }, fmtNumber(stats.uploads), h("small", { text: stats.uploads === 1 ? "image" : "images" })),
           h("div", { class: "asset-stat__caption", text: site ? `Uploaded for ${site.name}` : "Select a site to add uploads" }),
         ),
         h(
@@ -310,6 +310,13 @@ export function mount(ctx: PageCtx): void {
   const loadGrid = async (reset: boolean): Promise<void> => {
     const site = store.selectedSite();
     const mySeq = ++seq;
+    if (scope === "site" && !site) {
+      // No site selected: show the empty state instead of sending an invalid request.
+      items = [];
+      total = 0;
+      if (reset) renderGrid();
+      return;
+    }
     if (reset) {
       items = [];
       total = 0;

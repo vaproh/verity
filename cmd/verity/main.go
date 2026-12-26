@@ -170,6 +170,13 @@ func backupCmd(args []string) error {
 	if dest == "" {
 		return errors.New("usage: verity backup [--config path] <destination>")
 	}
+	// Never create (and then "back up") an empty database when the configured
+	// path is mistyped or the data volume is not mounted.
+	if st, serr := os.Stat(cfg.Database.Path); serr != nil {
+		return fmt.Errorf("database %s is not accessible: %w", cfg.Database.Path, serr)
+	} else if !st.Mode().IsRegular() {
+		return fmt.Errorf("database path %s is not a regular file", cfg.Database.Path)
+	}
 	store, err := sqlite.Open(cfg.Database.Path, 1)
 	if err != nil {
 		return err
@@ -250,7 +257,12 @@ func serveCmd(args []string) error {
 	}
 
 	// Background maintenance: cleanup job runs immediately and then periodically.
+	// Its lifetime is tracked so shutdown can stop it before closing the store.
+	bgCtx, bgCancel := context.WithCancel(context.Background())
+	defer bgCancel()
+	cleanupDone := make(chan struct{})
 	go func() {
+		defer close(cleanupDone)
 		cleanup := func() {
 			cctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
@@ -267,7 +279,7 @@ func serveCmd(args []string) error {
 		defer t.Stop()
 		for {
 			select {
-			case <-ctx.Done():
+			case <-bgCtx.Done():
 				return
 			case <-t.C:
 				cleanup()
@@ -296,6 +308,11 @@ func serveCmd(args []string) error {
 		errCh <- nil
 	}()
 
+	stopBackground := func() {
+		bgCancel()
+		<-cleanupDone
+	}
+
 	select {
 	case <-ctx.Done():
 		logger.Info("shutting down")
@@ -305,8 +322,11 @@ func serveCmd(args []string) error {
 			logger.Error("graceful shutdown failed", "error", err)
 			_ = httpSrv.Close()
 		}
+		// Stop background work before deferred eng.Close() and store.Close().
+		stopBackground()
 		return nil
 	case err := <-errCh:
+		stopBackground()
 		if err != nil {
 			return fmt.Errorf("http server: %w", err)
 		}

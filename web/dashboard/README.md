@@ -16,7 +16,7 @@ static, trusted SVG icon markup and the brand mark.
 ```bash
 npm run build:dashboard        # node web/dashboard/build.mjs → web/dashboard/dist
 npx tsc -p web/dashboard/tsconfig.json --noEmit
-npm run test:dashboard         # node --test web/dashboard/test/ (unit tests)
+npm run test:dashboard         # node --test "web/dashboard/test/*.test.mjs" (unit tests)
 npm run test:e2e:dashboard     # playwright test -c web/dashboard/playwright.config.ts
 node web/dashboard/mock/server.mjs   # mock API + dashboard + widget on :4173
 ```
@@ -102,8 +102,8 @@ A calm, editorial security instrument rather than a template dashboard:
 | `#/analytics` | Range segmented (24h/7d/30d) + refresh; 8 stat cards; SVG time-series with legend toggles, hover/keyboard tooltip, `role="img"` summary and an expandable data-table alternative; challenge-type table; risk-band distribution; latency/completion tiles; top actions; empty state for zero traffic. |
 | `#/sites` | Sites table (name, id, active public key with copy, 24h requests/verified, created, actions). Create dialog shows the secret key once with embed snippet. Detail drawer with stats, key, config shortcuts and delete. Delete requires typing the exact site name. |
 | `#/keys` | Active public key with copy, key history, rotate flow (confirm → secret shown once), six copyable snippet tabs: HTML, React, Vue, Svelte, Verify (Go), Verify (cURL). |
-| `#/challenges` | Adaptive policy (passive approval, audio alternative, interactive/strong order chips), provider settings (PoW 10–26, arithmetic ops + difficulty, image mode/categories/grid/attempts, text length/font/background/attempts, audio language/length/attempts), origins + hostnames with line validation. Save bar with dirty state; PATCH sends only `{challenge, origins, hostnames}`. |
-| `#/appearance` | Theme, size, locale, branding, 7-color palette (swatches + validated hex, presets Indigo/Emerald/Rose/Mono), radius 0–24, font, logo, background. Live preview renders the real `/widget.js` with unsaved options (`Verity.render(mount, {theme, size, colors, radius, font, logo, background, branding, locale, apiBase})`), canvas switch (Paper/Ink/Checker; `auto` resolves against the canvas), friendly placeholder if the widget is missing or renders nothing. Save bar: Restore defaults, Reset to saved, Save. |
+| `#/challenges` | Adaptive policy (passive approval, audio alternative, interactive/strong order chips), provider settings (PoW 10–24, arithmetic ops + difficulty, image mode/categories/grid/attempts, text length/font/background/attempts, audio language/length/attempts), origins + hostnames with line validation. Save bar with dirty state; PATCH sends only `{challenge, origins, hostnames}`. |
+| `#/appearance` | Theme, size, locale, branding, 7-color palette (swatches + validated hex, presets Indigo/Emerald/Rose/Mono), radius 0–24, font, logo, background. Live preview renders the real `/widget.js` with unsaved options in preview mode (`Verity.render(mount, {theme, size, colors, radius, font, logo, background, branding, locale, apiBase, preview: true})`), which shows the verified card **without any network request** (no config fetch, challenge creation or verify), canvas switch (Paper/Ink/Checker; `auto` resolves against the canvas), friendly placeholder if the widget is missing or renders nothing. Save bar: Restore defaults, Reset to saved, Save. |
 | `#/intelligence` | Live 0–100 band meter with 5 bands driven by four threshold inputs (strictly ascending validation), six collector cards with toggles and the real signal names, dispositions legend, collapsible "Advanced: signal weights" table (0–10, duplicate/empty validation), save bar, and recent decisions table (limit 25) with inline expansion showing every signal (category, disposition, value, confidence, signed points, "unavailable — contributes 0", explanation). |
 | `#/assets` | Built-in library + per-site uploads. Stats (built-ins, site uploads, quota), scope segmented, category filter chips (7 + Custom), debounced search, pack select, responsive card grid with lazy images and error fallback, Load more pagination (60/page), upload dialog (single file via FormData; drag & drop; 413/415/422 friendly errors; result summary), delete uploads with confirmation. Built-ins are read-only. |
 | `#/security` | Change password form (inline + server errors), 15 posture tiles, rate limit table, hardening checklist, audit log with All/Warn/Error filters, expandable pretty-printed JSON `data` in `<pre>` and refresh. |
@@ -153,10 +153,10 @@ Plain Node `http`, no dependencies, in-memory state, resets on restart:
 - Serves `dist/*` at `/admin/` (SPA fallback for extension-less paths), `/widget.js` from
   `web/widget/dist/widget.js` when built, otherwise a small preview stub that implements
   `window.Verity.render/reset/destroy/getResponse` with a styled placeholder card.
-- Also implements the public widget endpoints the preview needs:
-  `GET /api/v1/sites/{public_key}/config`, `GET /api/v1/assets/{id}/image`,
-  `POST /api/v1/challenges` (mock: immediately returns a verified `vfy_mock_…` token so
-  the real widget shows its verified state), and `POST /api/v1/siteverify`.
+- Also implements the public widget endpoints (`GET /api/v1/sites/{public_key}/config`,
+  `GET /api/v1/assets/{id}/image`, `POST /api/v1/challenges` returning a verified
+  `vfy_mock_…` token, `POST /api/v1/siteverify`). The appearance preview itself does not
+  call them: it renders the widget with `preview: true`.
 - Test helper: `POST /__mock/reset` (optional `?empty=1`) wipes mutable state and reseeds;
   used by every e2e test for isolation.
 
@@ -184,14 +184,14 @@ alternatives (raw arrays, `{sites: […]}` / `{keys: […]}` / `{decisions: […
 
 ## Assumptions & contract ambiguities
 
-1. **Admin response envelopes.** `docs/API.md` lists endpoints but not every JSON envelope.
-   The mock uses: `GET /sites → {sites:[…flat site + public_key + *_24h stats]}`,
-   `POST /sites → {site, key:{public_key, secret_key}, public_key, secret_key}`,
-   `GET /sites/{id} → {site:{id,name,created_at,updated_at}, public_key, keys, config, stats_24h}`,
-   `GET /sites/{id}/keys → {keys:[…]}`, `POST …/keys/rotate → {key:{public_key, secret_key}, public_key, secret_key}`,
+1. **Admin response envelopes.** These now mirror the real backend (see `docs/API.md` → "Admin response shapes") and are covered end to end by `web/e2e/tests/zz-dashboard.spec.ts`:
+   `GET /sites → {sites:[…]}`,
+   `POST /sites → {site, config, keys:{key_id, public_key, secret_key}}`,
+   `GET /sites/{id} → {site, config, keys:[…], stats}`,
+   `GET /sites/{id}/keys → {keys:[…]}`, `POST …/keys/rotate → 201 {keys:{…}, revoked}`,
    `GET /risk/decisions → {decisions:[…]}`, `GET /assets → {assets, total, limit, offset, quota:{used, limit}}`,
-   `POST /assets → {imported, skipped, errors, assets?}`, `GET /security → {posture, audit}`.
-   The client tolerates missing `total`/`quota`, raw arrays and nested wrappers.
+   `POST /assets → {imported, skipped, errors, assets}`, `GET /security → {posture, audit}`.
+   `normalizeKeyPair` accepts both the real `{keys:{…}}` envelope and the older flat shapes.
 2. **Sites list stats.** The list endpoint is not documented to include 24h counters. If
    flat `requests_24h`/`verified_24h` or `stats_24h` are absent, the Sites page fetches
    `GET /sites/{id}` per row to fill stats.
@@ -202,9 +202,11 @@ alternatives (raw arrays, `{sites: […]}` / `{keys: […]}` / `{decisions: […
    `used` from the site-scope total and assumes the documented default limit of 500.
    `category=custom` filtering is done client-side for that chip, as the backend list may
    only know built-in categories.
-5. **Password errors.** Wrong current password is expected to be a `400`/`422` validation
-   error (the mock returns 400). A `401` from `POST /admin/password` is treated as an
-   expired session like any other admin call.
+5. **Password errors.** A wrong current password returns `401 invalid_credentials`
+   (matching the real backend). `changePassword` opts out of the global 401 → login
+   redirect (`authRedirect: false`), so the form shows an inline error and the admin stays
+   signed in. Other admin calls still treat 401 as an expired session. New-password rule
+   violations return `422 validation_failed`.
 6. **Change-password session.** Assumed the existing session and CSRF token stay valid
    after a successful password change.
 7. **Strong verification order.** The server allows an empty `strong_order`; the UI
@@ -216,17 +218,20 @@ alternatives (raw arrays, `{sites: […]}` / `{keys: […]}` / `{decisions: […
    `confidence`; applied weight-overrides are not part of the persisted decision. The
    expanded table shows the signal's signed `points` (with confidence in its own column)
    rather than recomputing a weighted value that might differ from what was applied.
-10. **Integrations snippets.** React/Vue/Svelte snippets assume wrapper packages
-    `@verity/react`, `@verity/vue`, `@verity/svelte` exporting `VerityCaptcha` with
-    `sitekey`, `action`, `serverUrl` props and `onVerify`/`onExpire` callbacks (the
-    `integrations/` directory was not present when this was written). The Go snippet
-    mirrors the `verity.Middleware(cfg, handler)` example in `docs/API.md`.
+10. **Integrations snippets.** React/Vue/Svelte snippets import the local wrapper files
+    from `integrations/` (`./VerityCaptcha`, `./VerityCaptcha.vue`, `./VerityCaptcha.svelte`
+    — copy the matching folder next to your component), use `apiBase` (`api-base` in Vue)
+    and the real `onVerify` / `onExpired` callbacks (`@verify` / `@expired` in Vue). The
+    short overview embed line has no `defer`, so the inline `Verity.render(...)` call runs
+    after `widget.js`; the full HTML snippet keeps `defer` and wraps the call in
+    `DOMContentLoaded`. The Go snippet mirrors `verity.Middleware(cfg, handler)`.
 11. **`/admin/me` environment/version.** Shown in the sidebar chip and footer when
     provided; hidden/neutral when absent.
-12. **Widget preview detection.** The real widget attaches an open Shadow DOM to the host
-    element and renders asynchronously, so success is detected by child nodes *or* a
-    non-empty `shadowRoot`; if neither appears within ~350 ms a friendly "Preview
-    unavailable" placeholder is shown instead of an empty canvas.
+12. **Widget preview detection.** The real widget is rendered with `preview: true`
+    (verified state, no network requests). It attaches an open Shadow DOM to the host
+    element, so success is detected by child nodes *or* a non-empty `shadowRoot`; if
+    neither appears within ~350 ms a friendly "Preview unavailable" placeholder is shown
+    instead of an empty canvas.
 13. **Landing route for `#/login`.** Authenticated visits redirect to `#/overview`;
     unauthenticated visits to any other route remember the intended hash.
 

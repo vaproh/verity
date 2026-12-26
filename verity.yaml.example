@@ -6,7 +6,7 @@
 env: production                      # production | development
 listen: ":8080"
 base_url: "https://captcha.example.com"   # public origin, no trailing slash
-data_dir: "/data"                    # SQLite database + uploaded assets live here
+data_dir: "/var/lib/verity"          # SQLite database + uploaded assets live here (Docker: /data)
 log_level: "info"                    # debug | info | warn | error
 
 admin:

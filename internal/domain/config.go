@@ -175,7 +175,8 @@ func (c SiteConfig) MarshalJSON() ([]byte, error) {
 var (
 	hexColorRe  = regexp.MustCompile(`^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`)
 	safeTokenRe = regexp.MustCompile(`^[a-z0-9_-]+$`)
-	fontRe      = regexp.MustCompile(`^[^<>{};\\]{0,120}$`)
+	fontRe      = regexp.MustCompile(`^[A-Za-z0-9 _,"'\-.]{0,120}$`)
+	badBgRe     = regexp.MustCompile(`(?i)url\s*\(|expression\s*\(|javascript:`)
 )
 
 // Validate checks the configuration for security and sanity. It returns a
@@ -216,8 +217,8 @@ func (c *SiteConfig) Validate() error {
 			return fmt.Errorf("widget.logo: %w", err)
 		}
 	}
-	if len(w.Background) > 512 || strings.ContainsAny(w.Background, "<>{};\\") {
-		return fmt.Errorf("widget.background contains unsupported characters")
+	if len(w.Background) > 240 || strings.ContainsAny(w.Background, "<>{};\\\r\n") || badBgRe.MatchString(w.Background) {
+		return fmt.Errorf("widget.background must be at most 240 characters and cannot contain url(), expression(), javascript: or < > { } ; \\")
 	}
 
 	ch := &c.Challenge

@@ -13,7 +13,7 @@ Open a private security advisory on GitHub (`Security → Report a vulnerability
 | Token theft / cross-site use | 256-bit random opaque tokens, stored hashed, short-lived (120 s default), bound to site, session, action and hostname. Siteverify requires the matching site secret. |
 | Challenge replay / concurrent verify | State machine guarded by conditional updates; a challenge issues at most one token (`UNIQUE(challenge_id)`). |
 | Brute force on answers | Attempt limits enforced server-side, short expiry, rate limits, behavior signals. |
-| Client-forged approval | Risk is computed from server-observed data. The browser telemetry object is an unverified claim with limited weight and can never approve a request. |
+| Client-forged approval | Risk is computed from server-observed data (user agent, headers, session, behavior, optional network feeds). The browser telemetry object is an unverified claim that can only add friction when missing or implausible; it never overrides server-observed risk and cannot move a request whose server-observed score is 20 or more into the passive band. |
 | Secret leakage | Secret keys are stored as SHA-256 hashes and only returned once (creation/rotation). Admin endpoints never return hashes, secrets or challenge answers. |
 | Admin CSRF | SameSite=Strict cookie plus per-session CSRF token required on every mutating request. |
 | Admin brute force | Login rate limit per IP, constant-time compare of password verifier, generic error messages. |
@@ -21,17 +21,17 @@ Open a private security advisory on GitHub (`Security → Report a vulnerability
 | Malicious uploads | Content-based MIME detection, full decode, no SVG/executables, size and dimension limits, ZIP bombs bounded by entry count and decompressed byte caps, traversal/symlink/encryption rejection. |
 | Spoofed client IP | `X-Forwarded-For` is only honoured when the direct peer is inside `trusted_proxies`; right-most untrusted address is used. |
 | SQL injection | Prepared statements with bound parameters everywhere. |
-| DoS | Body limits, rate limits, bounded worker/connection limits, HTTP timeouts, PoW difficulty cap, request deadlines. |
+| DoS | Per-IP verify limiting happens before any lookup or abuse-event write; rate-limited and abuse events are throttled; body limits, rate limits, bounded worker/connection limits, HTTP timeouts, PoW difficulty cap, request deadlines; verification attempts are finished on a detached context so a disconnect cannot wedge a challenge. |
 | Path traversal | Asset storage keys are server-generated from random IDs and SHA-256 hashes; upload filenames are never used as paths. |
 
 ## Production safety
 
 When `env: production` (the default), Verity refuses to start if:
 
-- the admin password is missing, shorter than 10 characters, or a known placeholder;
-- `base_url` is not `https://`;
-- a configured session cookie would be sent without `Secure`;
-- `trusted_proxies` contains an invalid CIDR.
+- the admin password is missing, shorter than 10 characters, or an obvious placeholder (anything matching `change-me`, `change-this`, `use-a-long-random`, `replace-me`, `your-password`, `example-password`, `password123` and similar, ignoring case and punctuation);
+- `base_url` is not `https://` or contains credentials;
+- `trusted_proxies` contains an invalid CIDR;
+- limits, timeouts, ZIP caps or retention intervals are outside their allowed ranges (so a zero value cannot silently disable protection).
 
 Development mode (`env: development`) prints a warning and allows plain HTTP on localhost. Never expose a development instance to the internet.
 
@@ -53,11 +53,12 @@ All randomness comes from `crypto/rand`. Verification tokens live 120 seconds by
 
 ## Risk and privacy
 
-- No cookies beyond the first-party `verity_session` (widget) and `verity_admin` (dashboard).
+- Public API endpoints set no cookies. The widget carries its opaque session token in request bodies / `X-Verity-Session`; only the dashboard uses a first-party `verity_admin` cookie. Cross-origin responses never allow credentials.
 - No canvas, audio, font or hardware fingerprinting. The browser report is limited to booleans (`js`, `webcrypto`, `worker`) and an initialization time.
-- Raw IPs and raw user agents are not stored in the database.
+- Raw IPs and raw user agents are not stored in the database. IPv6 addresses are grouped by /64 for hashing and rate limiting, because one client typically controls an entire /64.
 - Session records store a hash of the IP, a hash of the User-Agent and counters.
 - `audit_logs` keep decisions, scores, reasons and signal summaries for administrator visibility and are pruned by the retention job (default 30 days). They never contain cookies, session tokens or full headers. Non-critical audit rows are written from an in-memory queue in small batches (20 ms); admin actions and abuse events are synchronous. A hard crash can lose the last few milliseconds of queued audit rows — never tokens, rate limits or consumption state.
+- Deleting a site removes its uploaded asset files from disk as well as all database rows, and the maintenance job prunes abandoned `VERIFYING` challenges.
 
 ## Secure deployment checklist
 

@@ -348,8 +348,10 @@ func ContentTypeByExt(name string) string {
 	case strings.HasSuffix(name, ".ico"):
 		return "image/x-icon"
 	}
-	if ct := mime.TypeByExtension(name[strings.LastIndex(name, "."):]); ct != "" {
-		return ct
+	if i := strings.LastIndex(name, "."); i >= 0 {
+		if ct := mime.TypeByExtension(name[i:]); ct != "" {
+			return ct
+		}
 	}
 	return "application/octet-stream"
 }

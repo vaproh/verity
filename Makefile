@@ -5,7 +5,7 @@ BIN := bin/verity
 GOFILES := cmd internal sdk examples/go
 
 .DEFAULT_GOAL := help
-.PHONY: help setup build build:web build:widget build:dashboard run test test:go test:web test:e2e lint fmt vet bench load docker docker:run assets audio clean check
+.PHONY: help setup build web build-web build-widget build-dashboard run test test-go test-web test-e2e test-e2e-widget test-e2e-dashboard test-e2e-stack lint fmt vet bench load docker docker-run assets audio clean check
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_:.-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -18,29 +18,40 @@ build: ## Build the standalone binary (uses committed web bundles)
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/verity
 	@ls -la $(BIN)
 
-build:web: ## Rebuild the widget and dashboard bundles
+web: build-web ## Rebuild the widget and dashboard bundles (alias)
+
+build-web: ## Rebuild the widget and dashboard bundles
 	npm run build
 
-build:widget: ## Rebuild the embeddable widget only
+build-widget: ## Rebuild the embeddable widget only
 	npm run build:widget
 
-build:dashboard: ## Rebuild the admin dashboard only
+build-dashboard: ## Rebuild the admin dashboard only
 	npm run build:dashboard
 
 run: build ## Run in development mode on http://localhost:8080 (admin / dev-password unless set)
 	VERITY_ENV=development VERITY_ADMIN_PASSWORD=$${VERITY_ADMIN_PASSWORD:-dev-password} VERITY_DATA_DIR=$${VERITY_DATA_DIR:-./data} $(BIN) serve
 
-test: test:go test:web ## Run all Go and frontend unit tests
+test: test-go test-web ## Run all Go and frontend unit tests
 
-test:go: ## Run Go tests with the race detector
+test-go: ## Run Go tests with the race detector
 	go test -race -count=1 ./...
 	cd examples/go && go build ./... && go vet ./...
 
-test:web: ## Run widget and dashboard unit tests
+test-web: ## Run widget and dashboard unit tests
 	npm run test
 
-test:e2e: ## Run Playwright suites (widget, dashboard, full-stack)
+test-e2e: ## Run Playwright suites (widget, dashboard, full-stack)
 	npm run test:e2e
+
+test-e2e-widget: ## Run the widget Playwright suite (mocked API)
+	npm run test:e2e:widget
+
+test-e2e-dashboard: ## Run the dashboard Playwright suite (mocked API)
+	npm run test:e2e:dashboard
+
+test-e2e-stack: ## Run the full-stack Playwright suite against the real binary
+	npm run test:e2e:stack
 
 lint: ## Formatting, vet and type checks
 	@out=$$(gofmt -l $(GOFILES)); if [ -n "$$out" ]; then echo "gofmt needed for:"; echo "$$out"; exit 1; fi
@@ -66,7 +77,7 @@ load: build ## Run the HTTP load test (defaults: 50 conns, 15s against localhost
 docker: ## Build the container image locally
 	docker build --build-arg VERSION=$(VERSION) -t verity:$(VERSION) -t verity:local .
 
-docker:run: docker ## Run the image locally in development mode
+docker-run: docker ## Run the image locally in development mode
 	docker run --rm -p 8080:8080 -e VERITY_ENV=development -e VERITY_ADMIN_PASSWORD=dev-password -v verity-local-data:/data verity:local
 
 assets: ## Regenerate the built-in illustration packs (needs rsvg-convert)

@@ -56,7 +56,7 @@ No Redis. No Postgres. No third-party verification APIs. No telemetry phoning ho
 - **Explainable by design.** Every decision lists its signals — name, category, value, confidence, availability, disposition, points and a plain-English explanation. No opaque "risk: 0.73".
 - **Five challenge providers.** Proof of work (Web Worker), arithmetic, image selection (3 modes), text recognition and an accessibility audio challenge. All answers stay server-side.
 - **Beautiful, accessible widget.** 20 KB gzipped, Shadow DOM isolated, light/dark/auto themes, size variants, CSS custom properties, six languages, keyboard-first, reduced-motion aware, audio alternative. Passes axe with zero violations.
-- **Privacy-first.** No canvas/audio/font fingerprinting, no cross-site device IDs. IPs and user agents are stored only as keyed hashes. No external requests at runtime.
+- **Privacy-first.** No canvas/audio/font fingerprinting, no cross-site device IDs, no cookies on the public API. IPs and user agents are stored only as keyed hashes (IPv6 grouped by /64). No external requests at runtime.
 - **Serious about tokens.** 256-bit opaque tokens, stored only as SHA-256 hashes, site/action/session/hostname-bound, single-use, atomically consumed in SQLite. A replay test with 40 concurrent requests yields exactly one winner.
 - **Self-hosting is the happy path.** Docker image, Compose examples (plain + Caddy), systemd unit, standalone cross-platform binaries, YAML + environment overrides, and production safety checks that refuse to start with weak defaults.
 
@@ -65,26 +65,33 @@ No Redis. No Postgres. No third-party verification APIs. No telemetry phoning ho
 ### Docker (recommended)
 
 ```bash
+export VERITY_ADMIN_PASSWORD="$(openssl rand -base64 24)"   # save this value somewhere safe
 docker run -d --name verity --restart unless-stopped \
   -p 8080:8080 \
   -v verity-data:/data \
   -e VERITY_ENV=production \
   -e VERITY_BASE_URL=https://captcha.example.com \
   -e VERITY_ADMIN_USERNAME=admin \
-  -e VERITY_ADMIN_PASSWORD='CHANGE_THIS_TO_A_LONG_RANDOM_PASSWORD' \
+  -e VERITY_ADMIN_PASSWORD \
   ghcr.io/vaproh/verity:latest
 ```
 
 Or with Compose (set the values in `.env`, see [`.env.example`](.env.example)):
 
 ```bash
-cp .env.example .env   # edit VERITY_BASE_URL, VERITY_ADMIN_PASSWORD
+cp .env.example .env   # set VERITY_BASE_URL; generate VERITY_ADMIN_PASSWORD with: openssl rand -base64 24
 docker compose up -d --build
 ```
 
-For automatic HTTPS on a VPS, [`deployments/docker-compose.caddy.yml`](deployments/docker-compose.caddy.yml) runs Verity behind Caddy. For a non-Docker host, use [`deployments/verity.service`](deployments/verity.service).
+For automatic HTTPS on a VPS, [`deployments/docker-compose.caddy.yml`](deployments/docker-compose.caddy.yml) runs Verity behind Caddy (`.env` is read from the repo root with `--env-file`):
 
-> **Production safety:** with `env: production` (the default) Verity refuses to start unless the admin password is at least 10 characters and not a placeholder, and `base_url` is `https://`. For local work use `VERITY_ENV=development`.
+```bash
+docker compose --env-file .env -f deployments/docker-compose.caddy.yml up -d --build
+```
+
+For a non-Docker host, use [`deployments/verity.service`](deployments/verity.service).
+
+> **Production safety:** with `env: production` (the default) Verity refuses to start unless the admin password is at least 10 characters and not an obvious placeholder (e.g. anything containing `change-me`, `use-a-long-random`, `password123`), and `base_url` is `https://`. For local work use `VERITY_ENV=development`.
 
 ### Local development
 
@@ -103,11 +110,13 @@ Try it without writing code: open [`examples/html/index.html`](examples/html/ind
 
 ```bash
 make build          # or: CGO_ENABLED=0 go build -o verity ./cmd/verity
-printf '%s' 'your long admin password' | ./verity hash-password   # optional
-VERITY_ADMIN_PASSWORD='your long admin password' ./verity serve --config verity.yaml
+cp verity.yaml.example verity.yaml   # edit base_url, data_dir, admin settings
+export VERITY_ADMIN_PASSWORD="$(openssl rand -base64 24)"
+./verity serve --config verity.yaml
+# optional: printf '%s' "$VERITY_ADMIN_PASSWORD" | ./verity hash-password  → set admin.password_hash in the YAML
 ```
 
-Release archives include `verity`, `verity.yaml.example`, README and LICENSE for Linux, macOS and Windows (amd64 + arm64).
+Release archives include `verity`, `verity.yaml.example`, README and LICENSE for Linux and macOS (amd64 + arm64) and Windows (amd64).
 
 ## Embed the widget
 
@@ -323,14 +332,14 @@ All providers implement one small interface (`Type()`, `Create()`, `Verify()`); 
 
 ## Risk engine & browser intelligence
 
-Everything below is server-observed except the optional browser report, which is treated as an **unverified claim** and can never grant verification by itself or lower risk.
+Everything below is server-observed except the optional browser report, which is treated as an **unverified claim**: a missing or implausible report adds friction (for example the silent PoW monitor band), while a plausible report only waives that friction. It can never push a request whose server-observed score is 20 or more into the passive band.
 
 | Collector | Signals |
 |---|---|
 | **User agent** | Missing/empty/malformed UA, automation identifiers (HeadlessChrome, PhantomJS, Puppeteer, Playwright, Selenium…), HTTP libraries (curl, python-requests, Go-http-client, aiohttp, Scrapy, axios, undici…), known crawlers (Googlebot, Bingbot, …), browser and OS classification via a maintained parser, UA vs Client Hints consistency. |
 | **HTTP headers** | Accept, Accept-Language, Accept-Encoding, Sec-Fetch-Site/Mode/Dest, Sec-CH-UA / -Mobile / -Platform — only expected from browser-like UAs, aware of HTTP vs HTTPS and Firefox/Safari differences. Tools pretending to be browsers are flagged. |
 | **Browser report** | JS executed, WebCrypto, Worker availability and init timing — things a script-less client cannot report. |
-| **Session** | New vs returning session, invalid/expired session tokens, cookie mismatches, UA changes within a session, history of verified sessions (small trust bonus). |
+| **Session** | New vs returning session, invalid/expired session tokens, user-agent changes within a session, history of verified sessions (small trust bonus). |
 | **Behavior** | Challenge creation rate per session and IP, request rate, failed attempts, token reuse, implausibly fast solves, session mismatches, probing unknown challenge IDs. |
 | **Network** (optional, off by default) | Static reputation feeds (blocklist / hosting / VPN / proxy) loaded from local files. No feeds configured → all network signals are unavailable and contribute **zero**. VPN/proxy/hosting are never treated as proof of abuse. |
 
@@ -369,7 +378,7 @@ Served at `/admin/` from the same binary. Sign in with the configured admin cred
 | Page | What it does |
 |---|---|
 | **Overview** | 24-hour metrics, activity chart, challenge mix, recent risk decisions, quick start. |
-| **Sites** | Create, rename, inspect and delete sites. The secret key is revealed **once** at creation. |
+| **Sites** | Create, inspect and delete sites. The secret key is revealed **once** at creation. |
 | **API keys** | Public key, key history, rotation (old keys revoked immediately) and copy-ready snippets for HTML, React, Vue, Svelte, Go and cURL. |
 | **Challenges** | Passive approval, interactive/strong orders, every provider's settings, origins and hostnames. |
 | **Appearance** | Live preview using the real widget; theme, size, palette, radius, font, logo, background, branding and locale; embed snippet. |
@@ -414,13 +423,13 @@ Measured on the development host — an Intel Xeon E3-1240 V2 (8 threads, 2012-e
 
 | Metric | Target | Measured |
 |---|---|---|
-| Binary size (linux/amd64, stripped) | < 15 MB | **16.06 MB** (pure-Go SQLite + embedded packs/fonts) — slightly over target |
-| Idle resident memory | < 30 MB | **22.5 MB** |
-| Widget JS (gzip) | < 35 KB | **20.0 KB** (68.5 KB raw) |
-| Configuration API (sequential) | p95 < 20 ms | **0.52 ms/op** in-process benchmark (incl. loopback HTTP) |
-| Token verification `siteverify` (sequential) | p95 < 10 ms | **1.04 ms/op** |
-| Challenge creation (sequential) | p95 < 30 ms | **2.4–2.6 ms/op** (passive and bot paths) |
-| Full passive flow under load | — | **804 completed flows/s** (1,608 HTTP req/s) at 50 concurrent workers; p50 30 ms / p95 72 ms for challenge creation, p50 17 ms / p95 61 ms for `siteverify`; 0 errors in a 15 s run |
+| Binary size (linux/amd64, stripped) | < 15 MB | **16.90 MB** / 16.11 MiB (pure-Go SQLite + embedded packs/fonts) — ~13 % over target |
+| Idle resident memory | < 30 MB | **22.2 MB** (55.8 MB after a 50-worker load test) |
+| Widget JS (gzip) | < 35 KB | **20.0 KiB** (70.5 KB raw, 20,455 bytes gzipped) |
+| Configuration API (sequential) | p95 < 20 ms | **0.33 ms/op** in-process benchmark (incl. loopback HTTP) |
+| Token verification `siteverify` (sequential) | p95 < 10 ms | **0.92 ms/op** |
+| Challenge creation (sequential) | p95 < 30 ms | **1.9–2.3 ms/op** (passive and bot paths) |
+| Full passive flow under load | — | **817 completed flows/s** (1,634 HTTP req/s) at 50 concurrent workers; p50 30 ms / p95 74 ms for challenge creation, p50 17 ms / p95 61 ms for `siteverify`; 0 errors in a 15 s run |
 
 What makes it fast: a single process, no ORM, no Redis, embedded assets, an in-memory limiter, one-transaction passive flow, batched audit writes (off the request path), bounded SQLite connections, and a 20 KB widget. The host is older than most laptops; on current hardware expect proportionally more throughput. The load-test figures use lifted per-IP limits with `X-Forwarded-For` rotation to simulate many independent visitors — they describe throughput, not a guarantee for your VPS.
 
@@ -444,7 +453,7 @@ Requirements: Go 1.26+, Node.js 24+ (only for rebuilding frontend bundles and ru
 make setup       # go mod download + npm ci
 make build       # bin/verity (uses committed web bundles)
 make test        # go test -race ./... + widget/dashboard unit tests
-make test:e2e    # Playwright: widget (mocked), dashboard (mocked), full stack (real binary)
+make test-e2e    # Playwright: widget (mocked), dashboard (mocked), full stack (real binary)
 make bench       # Go benchmarks
 make load        # HTTP load test against a running server
 make check       # gofmt, go vet, tsc, unit tests
@@ -476,11 +485,11 @@ deployments/            Compose + Caddy, systemd unit
 docs/                   architecture, API, security, performance, integrations, development
 ```
 
-Tests: Go race tests across providers, risk, engine, SQLite, API, assets, SDK; concurrency tests proving single-use tokens and single-winner verification; fuzz targets for config merge, provider answers and ZIP imports; 37 widget unit tests + widget Playwright suite (flows, keyboard-only, dark mode, 280 px layout, axe); dashboard unit + Playwright suite; full-stack Playwright suite exercising a real cross-origin embed, real built-in images, audio alternative, origin allowlisting, key rotation and analytics. CI runs everything on Linux with the race detector.
+Tests: Go race tests across providers, risk, engine, SQLite, API, assets and SDK; concurrency tests proving single-use tokens and single-winner verification; fuzz targets for config merge, provider answers and ZIP imports; 38 widget unit tests + a 32-test widget Playwright suite (flows, keyboard-only, dark mode, 280 px layout, axe); dashboard unit + Playwright suites; and a full-stack Playwright suite that drives the real binary end to end — cross-origin widget embed, real built-in images, audio alternative, origin allowlisting, then the real dashboard (login, site creation with secret reveal, key rotation, network-free appearance preview, challenge save, upload, analytics, password error handling). CI runs everything on Linux with the race detector.
 
 ## Deployment
 
-- **Docker Compose + Caddy (one VPS, automatic TLS):** [`deployments/docker-compose.caddy.yml`](deployments/docker-compose.caddy.yml) and [`deployments/Caddyfile`](deployments/Caddyfile). Point a DNS record at the host, fill `.env`, `docker compose -f deployments/docker-compose.caddy.yml up -d --build`.
+- **Docker Compose + Caddy (one VPS, automatic TLS):** [`deployments/docker-compose.caddy.yml`](deployments/docker-compose.caddy.yml) and [`deployments/Caddyfile`](deployments/Caddyfile). Point a DNS record at the host, fill `.env` (including `CAPTCHA_DOMAIN`), then `docker compose --env-file .env -f deployments/docker-compose.caddy.yml up -d --build`.
 - **Plain Compose:** [`docker-compose.yml`](docker-compose.yml) publishes on `127.0.0.1:8080`; put nginx/Caddy/Traefik in front.
 - **systemd, no containers:** [`deployments/verity.service`](deployments/verity.service) with `/etc/verity/verity.yaml` and `/etc/verity/verity.env`. Comments at the top show the exact setup commands.
 - **Persistent data:** mount a volume at `/data` (owned by uid 10001 in the image). Back it up with `verity backup /backups/verity-$(date +%F).db` plus a copy of `/data/assets`.
@@ -494,7 +503,7 @@ Tests: Go race tests across providers, risk, engine, SQLite, API, assets, SDK; c
 
 - **Single admin account.** No multi-user admin, SSO or RBAC. The password can be changed from the dashboard and is then stored hashed in the database.
 - **Single replica.** Scale vertically; SQLite in WAL mode plus local uploads is deliberate for small self-hosted deployments.
-- **Binary is 16.06 MB**, slightly over the 15 MB goal, mostly due to the pure-Go SQLite engine. A static non-stripped build is larger.
+- **Binary is 16.90 MB (16.11 MiB)**, slightly over the 15 MB goal, mostly due to the pure-Go SQLite engine. The Docker image adds ~8 MB of Alpine base.
 - **Built-in art is illustration, not photography.** The 154 illustrations are clean and recognizable; if you need domain-specific imagery, upload your own collections.
 - **Audio is a pre-generated TTS corpus**, not a studio voice; it is meant as an accessibility alternative, not a high-security challenge.
 - **Text CAPTCHA is plain Go fonts** with mild distortion; it stops casual bots, not dedicated OCR, and is rated accordingly in the default challenge order.

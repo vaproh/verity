@@ -13,25 +13,25 @@ built and published entirely by GitHub Actions from an annotated `v*` tag on
 ```bash
 git switch main && git pull --ff-only
 gh run list --branch main --limit 1            # CI must be green on this commit
-git tag -a v1.2.0 -m "Verity v1.2.0"           # annotated tag, vMAJOR.MINOR.PATCH
-git push origin v1.2.0                         # starts the release workflow
+git tag -a v2.0.0 -m "Verity v2.0.0"           # annotated tag, vMAJOR.MINOR.PATCH
+git push origin v2.0.0                         # starts the release workflow
 gh run list --workflow release.yml --limit 1   # watch: verify → image → release
 ```
 
-Tagging `v1.2.0` publishes:
+Tagging `v2.0.0` publishes:
 
 | Output | Where | Details |
 |---|---|---|
-| GitHub Release | `/releases/tag/v1.2.0` | Notes (hand-written header + generated changelog) and attached archives |
-| Binaries | Release assets | Linux & macOS `amd64` + `arm64` (`verity_v1.2.0_<os>_<arch>.tar.gz`), Windows `amd64` (`.zip`). Each archive contains `verity` (or `verity.exe`), `README.md`, `LICENSE`, `verity.yaml.example` |
+| GitHub Release | `/releases/tag/v2.0.0` | Notes (hand-written header + generated changelog) and attached archives |
+| Binaries | Release assets | Linux & macOS `amd64` + `arm64` (`verity_v2.0.0_<os>_<arch>.tar.gz`), Windows `amd64` (`.zip`). Each archive contains `verity` (or `verity.exe`), `README.md`, `LICENSE`, `verity.yaml.example` |
 | Add-on packs | Release assets | `photos-cc0.zip` and `kenney-cc0.zip`, built from `packs/` and validated by `scripts/checkpacks` |
 | Checksums | Release asset | `checksums.txt` — SHA-256 of every binary archive **and** both pack archives |
-| Container image | `ghcr.io/vaproh/verity` | `linux/amd64` + `linux/arm64`, tags `1.2.0`, `1.2`, `latest`, `sha-<7-char commit>` |
+| Container image | `ghcr.io/vaproh/verity` | `linux/amd64` + `linux/arm64`, tags `2.0.0`, `2.0`, `latest`, `sha-<7-char commit>` |
 | Docs | Not on tag | The docs site and website deploy from `main` pushes, so land documentation before tagging |
 
-The binary and container images report `verity version` as `v1.2.0` (the tag,
+The binary and container images report `verity version` as `v2.0.0` (the tag,
 including the leading `v`); the container registry tags omit the `v`
-(`1.2.0`, `1.2`).
+(`2.0.0`, `2.0`).
 
 ## Versioning
 
@@ -57,6 +57,7 @@ including the leading `v`); the container registry tags omit the `v`
 
 | Version | Date | Highlights |
 |---|---|---|
+| `v2.0.0` | 2026-12-26 | Agent-hardened release: browser evidence (`browser_required`), server-tracked client states, ticket PoW + strong first-visit image challenge, opaque signed image tile URLs, action policies/budgets, automatic/manual traffic modes, embedded hosting/proxy/crawler reputation and balanced agent policy, privacy fingerprints/behavior summaries, integrity markers/canaries (admin, CLI/Action, public repo markers), dashboard Access page + simulator/summary, SDK verdict enforcement and Go/Python/Rust integrity-marker middleware, reverse-proxy HTML page gate (`verity-gate`), install-seed route aliases (`/v/<alias>`), attack lab bench report, Arena live stats and independent agent-trial results |
 | `v1.2.0` | 2026-12-26 | Manual per-site "always require a challenge" override (`challenge.force_challenge`: any interactive or a fixed image/text/arithmetic/audio/PoW challenge), canonical admin host (`admin.host` / `VERITY_ADMIN_HOST`), minimal `/health` probe (no version/time), no CORS on `/api/v1/siteverify`, content-versioned immutable console assets, `/.well-known/security.txt`, tracked `.env.example` |
 | `v1.1.0` | 2026-12-26 | Dashboard light/dark + colour schemes, widget GitHub branding link, Python & Rust SDKs, admin password policy/lockout/idle sessions and optional Verity sign-in challenge, CC0 photo and Kenney sprite add-on packs with `pack.json` manifests, showcase website + MkDocs docs site, MIT crawler-user-agents bot/AI-crawler detection, SDK transport hardening |
 | `v1.0.0` | 2026-12-26 | First public release: single Go binary, 5 challenge providers, explainable risk engine, Shadow DOM widget, admin dashboard, Go SDK + React/Vue/Svelte wrappers, Docker/GHCR images, multi-OS binaries |
@@ -145,8 +146,8 @@ make packs-check
 /tmp/mkdocs-venv/bin/mkdocs build --strict -d /tmp/verity-site-check
 
 # 3. Tag and push
-git tag -a v1.2.0 -m "Verity v1.2.0"
-git push origin v1.2.0
+git tag -a v2.0.0 -m "Verity v2.0.0"
+git push origin v2.0.0
 
 # 4. Watch the three jobs
 gh run list --workflow release.yml --limit 1

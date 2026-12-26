@@ -138,7 +138,15 @@ jobs:
           body: |
             ## Verity ${{ github.ref_name }}
 
-            Self-hosted CAPTCHA platform in a single binary: adaptive risk engine, five challenge providers, Shadow DOM widget, admin dashboard, Go/Python/Rust SDKs and React/Vue/Svelte wrappers.
+            Self-hosted CAPTCHA platform hardened for the agent era: explainable risk engine, five challenge providers, Shadow DOM widget, admin dashboard, Go/Python/Rust SDKs and React/Vue/Svelte wrappers.
+
+            ### Agent-hardened profile
+
+            - `browser_required` + browser evidence, signed client identities with server-tracked `new`/`verified` states, single-use ticket proof-of-work and a strong first-visit challenge (unlabeled odd-one-out image for `mixed` sites).
+            - Per-action assurance/TTL/IP-binding/mint quotas, persistent budgets, automatic traffic modes (`normal → guarded → under_attack`, manual `block_new`) and embedded offline hosting/proxy/crawler reputation.
+            - Balanced crawler/agent policy, privacy-preserving fingerprints and behavior summaries (additive risk only), opaque signed image tile URLs, integrity markers (`/c/<token>`) with planted public repo canaries, and privacy-friendly client state cleanup.
+            - Dashboard **Access** page (action/agent policy, traffic mode, integrity markers, simulator + 24h summary), reference reverse-proxy page gate (`cmd/verity-gate`), canary CLI/GitHub Action, attack lab and showcase Arena live stats.
+            - SDK verdicts (`assurance`, `access`, `agent`) and HTML integrity-marker middleware for Go, Python and Rust.
 
             ### Container image
 

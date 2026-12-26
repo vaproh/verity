@@ -178,6 +178,42 @@ func (s *Store) UpdateSite(ctx context.Context, id string, name *string, cfg *do
 	return site, nil
 }
 
+// UpdateSiteConfig replaces the stored config of any site, including hidden
+// internal sites, without touching the name or visibility flags.
+func (s *Store) UpdateSiteConfig(ctx context.Context, id string, cfg *domain.SiteConfig, now time.Time) error {
+	if cfg == nil {
+		return errors.New("sqlite: nil site config")
+	}
+	b, err := json.Marshal(cfg)
+	if err != nil {
+		return fmt.Errorf("sqlite: marshal site config: %w", err)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("sqlite: begin update site config: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, "UPDATE sites SET updated_at = ? WHERE id = ?", ms(now), id)
+	if err != nil {
+		return fmt.Errorf("sqlite: update site config: %w", mapErr(err))
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return fmt.Errorf("sqlite: update site config: %w", err)
+	} else if n == 0 {
+		return fmt.Errorf("sqlite: update site config %q: %w", id, storage.ErrNotFound)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO site_configs(site_id, config, updated_at) VALUES(?, ?, ?)
+		 ON CONFLICT(site_id) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at`,
+		id, string(b), ms(now)); err != nil {
+		return fmt.Errorf("sqlite: update site config: %w", mapErr(err))
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("sqlite: commit update site config: %w", wrapConflict(err))
+	}
+	return nil
+}
+
 // DeleteSite removes a site; dependent rows cascade via foreign keys.
 func (s *Store) DeleteSite(ctx context.Context, id string) error {
 	res, err := s.db.ExecContext(ctx, "DELETE FROM sites WHERE id = ? AND internal = 0", id)

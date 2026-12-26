@@ -104,7 +104,7 @@
           <div class="spec-row"><dt>Binary</dt><dd>16.90 <small>MB</small></dd></div>
           <div class="spec-row"><dt>Idle memory</dt><dd>22.2 <small>MB RSS</small></dd></div>
           <div class="spec-row"><dt>Passive flow</dt><dd>817 <small>flows/s</small></dd></div>
-          <div class="spec-row"><dt>Widget JS</dt><dd>20.0 <small>KiB gzip</small></dd></div>
+          <div class="spec-row"><dt>Widget JS</dt><dd>20.2 <small>KiB gzip</small></dd></div>
           <div class="spec-row"><dt>Challenge providers</dt><dd>5</dd></div>
           <div class="spec-row"><dt>Runtime dependencies</dt><dd>0</dd></div>
         </dl>
@@ -689,7 +689,7 @@ app = VerityWSGIMiddleware(
             </div>
           </div>
 
-          <p class="tabs-note">Tokens are <code>vfy_</code> + 256 random bits, single-use and short-lived (120 s by default). Never put a secret key in browser code, and never treat a token as verified before your server has redeemed it. Failure codes include <code>timeout-or-duplicate</code>, <code>invalid-input-response</code> and <code>action_mismatch</code>.</p>
+          <p class="tabs-note">Tokens are <code>vfy_</code> + 256 random bits, single-use and short-lived (120 s by default). Never put a secret key in browser code, and never treat a token as verified before your server has redeemed it. <code>siteverify</code> failure codes are <code>missing-input-secret</code>, <code>invalid-input-secret</code>, <code>missing-input-response</code>, <code>invalid-input-response</code> and <code>timeout-or-duplicate</code>; SDK middleware additionally surfaces <code>missing_token</code>, <code>action_mismatch</code> and <code>verification_failed</code>.</p>
         </div>
       </div>
 
@@ -733,9 +733,9 @@ app = VerityWSGIMiddleware(
           <p>1,634 HTTP requests per second end to end (create + redeem), zero errors, zero unexpected challenges.</p>
         </div>
         <div class="stat">
-          <span class="stat-num">20.0 <small>KiB</small></span>
+          <span class="stat-num">20.2 <small>KiB</small></span>
           <span class="stat-label mono">widget JS, gzipped</span>
-          <p>70.5 KB raw — six locales, embedded CSS and the proof-of-work worker. The build fails above 35 KB gzipped.</p>
+          <p>71.3 KB raw — six locales, embedded CSS and the proof-of-work worker. The build fails above 35 KB gzipped.</p>
         </div>
       </div>
 
@@ -750,7 +750,7 @@ app = VerityWSGIMiddleware(
             <tr><th scope="row">Token verification <code>POST /api/v1/siteverify</code></th><td class="mono" data-label="Target">p95 &lt; 10 ms</td><td data-label="Measured"><strong>0.92 ms/op</strong> sequential; 17 ms p50 / 61 ms p95 at 50 workers</td></tr>
             <tr><th scope="row">Challenge creation <code>POST /api/v1/challenges</code></th><td class="mono" data-label="Target">p95 &lt; 30 ms</td><td data-label="Measured"><strong>1.9–2.3 ms/op</strong> sequential; 30 ms p50 / 74 ms p95 at 50 workers</td></tr>
             <tr><th scope="row">Passive flow under load (create → redeem)</th><td class="mono" data-label="Target">—</td><td data-label="Measured"><strong>817 flows/s</strong> at 50 concurrent workers, 0 errors in 15 s</td></tr>
-            <tr><th scope="row">Dashboard JS + CSS, gzipped</th><td class="mono" data-label="Target">—</td><td data-label="Measured">54.9 KB + 15.0 KB; fonts 525 KB on disk</td></tr>
+            <tr><th scope="row">Dashboard JS + CSS, gzipped</th><td class="mono" data-label="Target">—</td><td data-label="Measured">57.1 KB + 16.8 KB; fonts 525 KB on disk</td></tr>
           </tbody>
         </table>
       </div>
@@ -915,7 +915,7 @@ docker run -d --name verity --restart unless-stopped \
   -e VERITY_ADMIN_PASSWORD \
   ghcr.io/vaproh/verity:latest</code></pre>
             </div>
-            <p class="tab-note">Production mode refuses to start unless the admin password is at least 10 characters and not an obvious placeholder, and <code>base_url</code> is <code>https://</code>. For local work set <code>VERITY_ENV=development</code>.</p>
+            <p class="tab-note">Production mode refuses to start unless the admin password is 12–200 characters with at least two character classes, contains no username or common placeholder, and <code>base_url</code> is <code>https://</code>. For local work set <code>VERITY_ENV=development</code>.</p>
           </div>
 
           <div class="tabpanel" role="tabpanel" id="panel-compose" aria-labelledby="tab-compose" tabindex="0" hidden>

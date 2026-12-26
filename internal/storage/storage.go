@@ -69,6 +69,10 @@ type Store interface {
 	ListSites(ctx context.Context) ([]domain.Site, error)
 	// UpdateSite updates the name (if non-nil) and/or replaces the config (if non-nil).
 	UpdateSite(ctx context.Context, id string, name *string, cfg *domain.SiteConfig, now time.Time) (*domain.Site, error)
+	// UpdateSiteConfig replaces a site's configuration without changing its
+	// name; unlike UpdateSite it also works for hidden internal sites (used to
+	// upgrade the admin sign-in site's risk policy).
+	UpdateSiteConfig(ctx context.Context, id string, cfg *domain.SiteConfig, now time.Time) error
 	// DeleteSite removes the site; keys, config, sessions, challenges, tokens and
 	// uploaded asset rows cascade. Built-in assets (site_id NULL) are untouched.
 	DeleteSite(ctx context.Context, id string) error

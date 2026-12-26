@@ -48,6 +48,14 @@ func (h *Handler) loginChallengeSiteKey(ctx context.Context) (string, error) {
 	if siteID == "" {
 		return "", nil
 	}
+	// Upgrade an internal site created before the strict sign-in policy was
+	// introduced; this also covers deployments where the feature stayed on
+	// across the upgrade (ensureLoginChallengeSite is not called for them).
+	if site, cfg, serr := h.Store.GetSiteWithConfig(ctx, siteID); serr == nil && site.Internal && cfg != nil && applyAdminLoginPolicy(cfg) {
+		if uerr := h.Store.UpdateSiteConfig(ctx, siteID, cfg, h.now()); uerr != nil {
+			return "", uerr
+		}
+	}
 	keys, err := h.Store.ListKeys(ctx, siteID)
 	if errors.Is(err, storage.ErrNotFound) {
 		return "", nil
@@ -86,7 +94,7 @@ func (h *Handler) ensureLoginChallengeSite(ctx context.Context, now time.Time) (
 		existing = strings.TrimSpace(existing)
 		if site, cfg, serr := h.Store.GetSiteWithConfig(ctx, existing); serr == nil && site.Internal && cfg != nil {
 			if applyAdminLoginPolicy(cfg) {
-				if _, uerr := h.Store.UpdateSite(ctx, existing, nil, cfg, now); uerr != nil {
+				if uerr := h.Store.UpdateSiteConfig(ctx, existing, cfg, now); uerr != nil {
 					return "", "", uerr
 				}
 			}

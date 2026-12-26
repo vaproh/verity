@@ -63,6 +63,7 @@ fuzzing, benchmark and regeneration commands.
 | `internal/api` | public/admin HTTP handlers, middleware, embedded dashboard |
 | `sdk/go/verity`, `sdk/python`, `sdk/rust` | Go, Python and Rust server SDKs (clients + framework middleware) |
 | `web/widget`, `web/dashboard` | TypeScript widget (Shadow DOM) and admin console |
+| `website/`, `mkdocs.yml` | showcase landing page (GitHub Pages root) and the MkDocs Material docs site (`/docs/`) |
 | `web/assets/packs`, `packs/` | built-in MIT illustrations; optional CC0 add-on packs (`photos-cc0`, `kenney-cc0`) with `pack.json` manifests |
 | `integrations/`, `examples/` | React/Vue/Svelte wrappers; HTML, Go and framework examples |
 | `scripts/`, `deployments/`, `docs/` | generators, checkers, load test; deploy examples; docs source |

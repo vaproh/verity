@@ -3,7 +3,7 @@
 ## Requirements
 
 - Go 1.26+ (only for building; production needs no Go toolchain)
-- Node.js 20+ and npm (widget and dashboard builds, browser tests)
+- Node.js 24+ and npm (widget and dashboard builds, browser tests)
 - Optional for regenerating bundled data: `rsvg-convert`, `espeak-ng`, `ffmpeg`
 
 ## Quick start
@@ -46,6 +46,7 @@ Open `http://localhost:8080/admin/`, sign in, create a site and copy the embed s
 | `sdk/rust` | Rust SDK (`verity-captcha`): blocking client + optional axum / actix-web middleware |
 | `web/widget` | TypeScript widget (Shadow DOM), built with esbuild |
 | `web/dashboard` | TypeScript admin dashboard (no framework) |
+| `website/` | showcase landing page (static HTML/CSS/JS, bundled fonts, images and audio) deployed at the GitHub Pages root; `mkdocs.yml` builds `docs/` to `/docs/` |
 | `web/assets/packs` | generated built-in illustration packs (PNG) + manifest |
 | `packs` | add-on packs (CC0 photos, Kenney CC0 sprites) + `pack.json` manifests, built into `packs/dist/*.zip` |
 | `integrations` | React, Vue and Svelte wrapper components |
@@ -71,7 +72,7 @@ Frontend bundles (`web/widget/dist`, `web/dashboard/dist`) and built-in asset pa
 
 ## Website and documentation site
 
-GitHub Pages serves the static showcase website in `website/` at <https://vaproh.github.io/verity/> and the MkDocs Material documentation built from `docs/` at <https://vaproh.github.io/verity/docs/>. `.github/workflows/pages.yml` builds the docs with `--strict` into `site/docs/`, copies `website/` into `site/` and deploys the assembled `site/` directory on pushes to `main` that touch `docs/`, `website/`, `mkdocs.yml` or this page (GitHub Pages must be set to use "GitHub Actions" as its source).
+GitHub Pages serves the static showcase website in `website/` at <https://vaproh.github.io/verity/> and the MkDocs Material documentation built from `docs/` at <https://vaproh.github.io/verity/docs/>. `.github/workflows/pages.yml` builds the docs with `--strict` into `site/docs/`, copies `website/` into `site/` and deploys the assembled `site/` directory on pushes to `main` that touch `docs/`, `website/`, `mkdocs.yml`, `.github/requirements-docs.txt`, `.github/workflows/pages.yml`, `README.md` or `CONTRIBUTING.md` (GitHub Pages must be set to use "GitHub Actions" as its source).
 
 Preview the docs locally in an isolated virtualenv (they are served under `/verity/docs/`):
 

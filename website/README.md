@@ -94,7 +94,8 @@ purpose. In a real deployment the answer never leaves the server.
 ## Deploy notes
 
 `.github/workflows/pages.yml` runs on pushes to `main` that touch `docs/**`,
-`website/**`, `mkdocs.yml` or the workflow itself:
+`website/**`, `mkdocs.yml`, `.github/requirements-docs.txt`, the workflow itself,
+`README.md` or `CONTRIBUTING.md`:
 
 1. `mkdocs build --strict -d site/docs`
 2. `cp -R website/. site/`

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vaproh/verity/internal/config"
+	"github.com/vaproh/verity/internal/domain"
 	"github.com/vaproh/verity/internal/engine"
 )
 
@@ -214,6 +215,34 @@ func TestAdminLoginChallengeFlow(t *testing.T) {
 	if err != nil || internalID == "" {
 		t.Fatalf("missing internal site meta: %q err=%v", internalID, err)
 	}
+	wantThresholds := domain.RiskThresholds{PassiveApprove: 1, Monitor: 2, Challenge: 9, Strong: 90}
+	checkInternalPolicy := func(step string) {
+		t.Helper()
+		site, scfg, serr := a.store.GetSiteWithConfig(ctx, internalID)
+		if serr != nil || !site.Internal || scfg.Risk.Thresholds != wantThresholds || !scfg.Challenge.PassiveApproval {
+			t.Fatalf("%s: internal site policy not strict: site=%+v cfg=%+v err=%v", step, site, scfg, serr)
+		}
+	}
+	checkInternalPolicy("fresh enable")
+	// Existing deployments created the internal site with the old default policy.
+	// Both upgrade paths must repair it: lazily while already enabled, and on a
+	// disable/enable toggle (which used to fail because UpdateSite hides internal sites).
+	oldCfg := domain.DefaultSiteConfig()
+	if err := a.store.UpdateSiteConfig(ctx, internalID, &oldCfg, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	resp, data = a.do("GET", "/api/v1/admin/login/config", "", nil, nil)
+	expectStatus(t, resp, data, 200)
+	checkInternalPolicy("lazy upgrade while enabled")
+	if err := a.store.UpdateSiteConfig(ctx, internalID, &oldCfg, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	resp, data = a.json("POST", "/api/v1/admin/security/login-challenge", map[string]any{"enabled": false}, auth)
+	expectStatus(t, resp, data, 200)
+	resp, data = a.json("POST", "/api/v1/admin/security/login-challenge", map[string]any{"enabled": true}, auth)
+	expectStatus(t, resp, data, 200)
+	checkInternalPolicy("toggle upgrade")
+
 	resp, data = a.json("GET", "/api/v1/admin/sites", nil, nil)
 	expectStatus(t, resp, data, 200)
 	sites := decode(t, data)["sites"].([]any)
@@ -260,6 +289,15 @@ func TestAdminLoginChallengeFlow(t *testing.T) {
 		t.Fatalf("expected an interactive challenge for admin login, got: %s", data)
 	}
 	internalToken := solveArithmetic(t, a, internalResp)
+	// A returning verified session scores 0 and stays passive on the internal site.
+	returning := chromePayload(internalKey)
+	returning["action"] = "admin_login"
+	returning["session"] = internalResp["session"].(string)
+	resp, data = a.pubJSON("POST", "/api/v1/challenges", returning, chromeHeaders(""))
+	expectStatus(t, resp, data, 200)
+	if rm := decode(t, data); rm["status"] != "verified" {
+		t.Fatalf("returning verified session should pass passively on internal site: %s", data)
+	}
 	// Analytics all-sites totals still exclude the internal challenge.
 	resp, data = a.json("GET", "/api/v1/admin/analytics?range=24h", nil, nil)
 	expectStatus(t, resp, data, 200)
@@ -402,8 +440,8 @@ func TestAdminLoginChallengeFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(audit) != 2 {
-		t.Fatalf("expected 2 login challenge audit entries, got %d", len(audit))
+	if len(audit) != 4 {
+		t.Fatalf("expected 4 login challenge audit entries (enable, upgrade toggle off/on, disable), got %d", len(audit))
 	}
 }
 

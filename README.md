@@ -450,7 +450,7 @@ Measured on the development host — an Intel Xeon E3-1240 V2 (8 threads, 2012-e
 |---|---|---|
 | Binary size (linux/amd64, stripped) | < 15 MB | **16.90 MB** / 16.11 MiB (pure-Go SQLite + embedded packs/fonts) — ~13 % over target |
 | Idle resident memory | < 30 MB | **22.2 MB** (55.8 MB after a 50-worker load test) |
-| Widget JS (gzip) | < 35 KB | **20.0 KiB** (70.5 KB raw, 20,455 bytes gzipped) |
+| Widget JS (gzip) | < 35 KB | **20.2 KiB** (71.3 KB raw, 20,690 bytes gzipped) |
 | Configuration API (sequential) | p95 < 20 ms | **0.33 ms/op** in-process benchmark (incl. loopback HTTP) |
 | Token verification `siteverify` (sequential) | p95 < 10 ms | **0.92 ms/op** |
 | Challenge creation (sequential) | p95 < 30 ms | **1.9–2.3 ms/op** (passive and bot paths) |
@@ -505,6 +505,7 @@ internal/api            public + admin HTTP API, middleware, embedded dashboard
 sdk/go/verity           Go SDK: client + net/http middleware
 sdk/python              Python SDK: client + WSGI / Flask / Django / FastAPI middleware
 sdk/rust                Rust SDK: blocking client + axum / actix-web middleware
+website/                showcase landing site (GitHub Pages root; docs live at /docs/)
 integrations/           React, Vue 3 and Svelte wrappers
 web/widget              TypeScript widget (Shadow DOM) + tests
 web/dashboard           TypeScript admin console (no framework) + tests

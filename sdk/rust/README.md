@@ -1,0 +1,203 @@
+# Verity Rust SDK
+
+Server-side token verification for Verity CAPTCHA. Mirrors the Go SDK's
+behaviour and API contract.
+
+- Crate `verity-captcha`, library name `verity`, edition 2021, MIT.
+- Blocking client using `ureq` (rustls TLS), no async runtime required for the
+  core.
+- Optional framework features: `axum` (axum 0.8 Tower layer) and `actix-web`
+  (actix-web 4 middleware).
+
+## Install
+
+```toml
+[dependencies]
+verity-captcha = { path = "../verity/sdk/rust" }
+# or from crates.io once published:
+# verity-captcha = "0.1"
+
+# Optional framework integrations:
+# verity-captcha = { path = "../verity/sdk/rust", features = ["axum"] }
+# verity-captcha = { path = "../verity/sdk/rust", features = ["actix-web"] }
+```
+
+## Client
+
+```rust
+use std::time::Duration;
+use verity::{Client, Error};
+
+let client = Client::builder()
+    .secret_key(std::env::var("VERITY_SECRET_KEY")?) // vsk_...
+    .server_url(std::env::var("VERITY_SERVER_URL")?) // https://captcha.example.com
+    .timeout(Duration::from_secs(5))
+    .action("signup")
+    .hostname("app.example.com")
+    .build()?;
+
+let response = client.siteverify(token_from_browser, Some("203.0.113.10"))?;
+if response.is_success() {
+    // Compare action/hostname yourself for direct client use.
+    assert_eq!(response.action, "signup");
+} else {
+    // success=false is returned as Ok(response); map it when needed.
+    let error: Error = response.to_error().unwrap();
+    eprintln!("{}: {}", error.code(), error.message());
+}
+```
+
+`Client::new(secret_key, server_url)` is a shortcut for the defaults (5s
+timeout, any action/hostname). `server_url` must be an absolute `http(s)` URL;
+trailing slashes are trimmed. Invalid configuration returns
+`Error::InvalidConfig`.
+
+`siteverify(token, remote_ip: Option<&str>) -> Result<SiteVerifyResponse, Error>`:
+
+- Sends `POST {server_url}/api/v1/siteverify` with
+  `{"secret":"vsk_...","response":"vfy_...","remoteip":"..."}`; `remoteip` is
+  omitted when `None` or empty.
+- `success: true` or `success: false` both return `Ok(response)`. Check
+  `response.is_success()` / `response.error_codes`, or call
+  `response.to_error()`.
+- Transport failures, timeouts and HTTP 5xx return
+  `Error::ServerUnreachable { message, status_code }` (`status_code == 0` for
+  transport/timeout, actual status for 5xx).
+- HTTP 429 returns `Error::RateLimited { message, status_code: 429 }`.
+- Other non-2xx with `{"error":{"code","message"}}` returns
+  `Error::Api { code, message, status_code }`; without a parseable envelope
+  returns `Error::InvalidServerResponse`.
+- Malformed 2xx JSON returns `Error::InvalidServerResponse`.
+
+`SiteVerifyResponse` fields: `success`, `sitekey`, `action`, `hostname`,
+`challenge_ts: Option<String>`, `challenge_type`, `error_codes` (renamed from
+`error-codes`).
+
+`verity::check_response(&response, action, hostname) -> Result<(), Error>`
+applies the same success/action/hostname checks used by the middleware.
+
+## Token extraction
+
+`verity::extract` mirrors the Go SDK:
+
+1. `X-Verity-Token` header.
+2. `Authorization: Bearer <token>` (scheme matched case-insensitively).
+3. Form body field for non-JSON bodies (`application/x-www-form-urlencoded` or
+   `multipart/form-data`), then query field named `verity_token` (configurable).
+
+JSON requests (`application/json` or `*+json`) never have their body or query
+parsed for tokens. Form bodies are capped at 1 MiB. Use
+`extract_token(headers, content_type, body, query, token_field)` with buffered
+parts, or `read_bounded_body(reader, content_length, MAX_FORM_BODY_BYTES)` for
+streams; it returns `Ok(None)` when the declared or actual body exceeds the cap
+(fail closed).
+
+Helpers: `token_from_headers`, `token_from_form_body`, `token_from_query`,
+`is_json_content_type`, `is_form_content_type`, `normalize_remote_ip`,
+`MAX_FORM_BODY_BYTES`, `DEFAULT_TOKEN_FIELD`.
+
+## Error codes
+
+| `Error::code()` | Cause | Middleware HTTP status |
+|---|---|---|
+| `missing_token` | No token on request, or `missing-input-response` | 403 |
+| `invalid_token` | `invalid-input-response` | 403 |
+| `token_expired_or_used` | `timeout-or-duplicate` | 403 |
+| `action_mismatch` | Configured `action` differs from response | 403 |
+| `hostname_mismatch` | Configured `hostname` differs from response | 403 |
+| `invalid_secret` | `missing-input-secret` / `invalid-input-secret` | 502 |
+| `verification_failed` | Other/missing `error-codes` | 403 |
+| `rate_limited` | HTTP 429 from siteverify | 429 |
+| `server_unreachable` | Transport/timeout error or HTTP 5xx | 502 |
+| `invalid_server_response` | Malformed 2xx JSON or unexpected non-JSON response | 502 |
+| `invalid_config` | Missing secret/server URL or non-absolute URL | 500 |
+| other server code | Non-2xx JSON envelope with another code | 502 |
+
+All codes are exported as `verity::CODE_*` constants. `Error` exposes
+`code()`, `message()`, `status_code()`, `error_codes()`, and
+`status_for_code(code)`. Errors never include the token or secret.
+
+Failure responses use `{"error":{"code":"...","message":"..."}}` with
+`Content-Type: application/json` and `Cache-Control: no-store`.
+
+## Axum (feature `axum`, axum 0.8)
+
+```rust
+use axum::{routing::post, Extension, Router};
+use verity::axum::VerityLayer;
+use verity::{Client, SiteVerifyResponse};
+
+let client = Client::builder()
+    .secret_key("vsk_...")
+    .server_url("https://captcha.example.com")
+    .action("signup")
+    .build()?;
+
+let app = Router::new()
+    .route("/signup", post(signup))
+    .layer(VerityLayer::new(client));
+
+async fn signup(Extension(result): Extension<SiteVerifyResponse>) -> String {
+    format!("verified for {}", result.action)
+}
+```
+
+`VerityLayer::new(client)` is a Tower `Layer`/`Service`. It enforces
+`client.action()` and `client.hostname()` when set, reads
+`ConnectInfo<SocketAddr>` from request extensions for `remoteip` when present,
+buffers form bodies (bounded to 1 MiB, replayed downstream; chunked/oversized
+forms fail closed) and inserts the `SiteVerifyResponse` into request
+extensions on success. Options: `.token_field("captcha")`,
+`.max_form_bytes(...)`, `.on_error(|err| Response)` /
+`.error_handler(...)` (custom failure response). The default error helper is
+`verity::axum::error_response(&Error)`. JSON bodies are never read. Handler
+extensions can also be read with `verity::axum::verified(&Request)`.
+
+## actix-web (feature `actix-web`, actix-web 4)
+
+```rust
+use actix_web::{web, App, HttpMessage, HttpRequest, HttpResponse, HttpServer};
+use verity::actix::Verity;
+use verity::{Client, SiteVerifyResponse};
+
+let client = Client::builder()
+    .secret_key("vsk_...")
+    .server_url("https://captcha.example.com")
+    .action("signup")
+    .build()?;
+
+let app = App::new()
+    .wrap(Verity::new(client))
+    .route("/signup", web::post().to(signup));
+
+async fn signup(req: HttpRequest) -> HttpResponse {
+    let result = req.extensions().get::<SiteVerifyResponse>().cloned();
+    HttpResponse::Ok().json(result.map(|value| value.action))
+}
+```
+
+`Verity::new(client)` implements `Transform`/`Service` with the same checks,
+token extraction bounds, and result insertion into request extensions.
+Request peering address (`peer_addr`) is used for `remoteip`. Options:
+`.token_field(...)`, `.max_form_bytes(...)`, `.on_error(|err| HttpResponse)` /
+`.error_handler(...)`. Default JSON error helper:
+`verity::actix::error_response(&Error)`. Form bodies are restored to the
+request payload for downstream handlers.
+
+## Reverse proxies
+
+`remoteip` is advisory (the server never trusts it). Behind a reverse proxy,
+the peer address is the proxy's; use the response fields you need, and don't
+trust client-supplied forwarding headers for token security.
+
+## Tests
+
+```bash
+cd sdk/rust
+cargo test                              # core + client integration stub
+cargo test --features axum              # + axum middleware tests
+cargo test --all-features               # + actix-web middleware tests
+```
+
+All HTTP tests use a local `std::net::TcpListener` stub; no external Verity
+server or network is required at test time.

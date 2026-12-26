@@ -1,0 +1,273 @@
+# Verity Python SDK
+
+Server-side token verification for Verity CAPTCHA. Mirrors the Go SDK's
+behaviour and API contract.
+
+- Standard library only in the core (`urllib.request`); no required runtime
+  dependencies.
+- Framework integrations import their framework lazily and are optional extras.
+- `siteverify` requests are sent to `POST {server_url}/api/v1/siteverify`.
+- Tokens and secrets are never logged or included in error responses.
+
+## Install
+
+```bash
+pip install ./sdk/python                # core client only
+pip install "./sdk/python[flask]"       # + Flask extension
+pip install "./sdk/python[django]"      # + Django middleware
+pip install "./sdk/python[fastapi]"     # + pure ASGI middleware (FastAPI/Starlette)
+```
+
+Python 3.9+ is required.
+
+## Client
+
+```python
+import os
+from verity import VerityClient, VerityError
+
+client = VerityClient(
+    os.environ["VERITY_SECRET_KEY"],          # vsk_...
+    server_url=os.environ["VERITY_SERVER_URL"],  # https://captcha.example.com
+    timeout=5.0,
+)
+
+resp = client.siteverify(token_from_browser, remote_ip="203.0.113.10")
+if not resp.success:
+    # Error codes are returned even for HTTP 200 success=false responses.
+    # resp.error_codes: ["timeout-or-duplicate"] etc.
+    print(resp.to_error())
+else:
+    # Compare action and hostname yourself for direct client use.
+    assert resp.action == "signup"
+```
+
+`VerityClient`:
+
+```python
+VerityClient(
+    secret_key,                  # required, non-empty vsk_...
+    *,
+    server_url,                  # required absolute http(s) URL; trailing slashes trimmed
+    timeout=5.0,                 # seconds; default 5.0
+    action=None,                 # expected action used by middleware integrations (None = any)
+    hostname=None,               # expected hostname used by middleware integrations (None = any)
+)
+```
+
+`siteverify(token, remote_ip=None)` returns a `SiteVerifyResponse`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `success` | `bool` | Siteverify result |
+| `sitekey` | `str` | Public site key |
+| `action` | `str` | Action bound to the token |
+| `hostname` | `str` | Hostname bound to the token |
+| `challenge_ts` | `str \| None` | Challenge completion timestamp |
+| `challenge_type` | `str` | Challenge type |
+| `error_codes` | `list[str]` | Raw siteverify `error-codes` |
+| `raw` | `dict` | Full parsed JSON body |
+
+A `success: false` response is returned normally (no exception); call
+`response.to_error()` to map it to a typed `VerityError`. Transport failures,
+timeouts, HTTP 429 and other non-2xx responses raise a `VerityError` subclass.
+
+Direct token checking with the shared middleware semantics:
+
+```python
+from verity import verify_token
+
+resp, err = verify_token(client, token, remote_ip, action="signup", hostname="app.example.com")
+if err is not None:
+    print(err.code, err.message, err.status_code)
+```
+
+## Token extraction
+
+The middleware extracts the token in this order:
+
+1. Custom extractor (when configured; an empty result falls through).
+2. `X-Verity-Token` header.
+3. `Authorization: Bearer <token>` header (scheme matched case-insensitively).
+4. Form body field for non-JSON bodies, then query field named `verity_token`
+   (configurable with `token_field`).
+
+JSON requests (`application/json` or `*+json`) never have their body or query
+parsed for tokens; send the token in a header. Form bodies are limited to
+1 MiB; declared-length and chunked/unknown-length bodies over the cap fail
+closed. Buffered form bodies are restored for downstream handlers.
+
+Framework-neutral helpers live in `verity.extract`: `token_from_headers`,
+`token_from_form_body`, `token_from_query`, `extract_token`,
+`extract_token_from_environ`, `read_bounded_body`.
+
+## WSGI middleware
+
+```python
+from verity import VerityWSGIMiddleware
+
+app = VerityWSGIMiddleware(
+    app,
+    os.environ["VERITY_SECRET_KEY"],
+    server_url=os.environ["VERITY_SERVER_URL"],
+    action="signup",
+)
+
+# Inside the wrapped app, the verified result is available at:
+# environ["verity.result"]  (verity.RESULT_ENVIRON_KEY)
+```
+
+On success the handler runs with the request untouched. On failure the handler
+is never called and the middleware returns JSON
+`{"error":{"code":"...","message":"..."}}` with `Content-Type: application/json`
+and `Cache-Control: no-store`.
+
+Options: `secret_key`, `server_url`, `action`, `hostname`, `timeout=5.0`,
+`token_field="verity_token"`, `token_extractor(environ)`,
+`remote_ip(environ)`, `on_error(error, environ, start_response)`,
+`error_handler` (alias of `on_error`), `format_error(error) -> dict`,
+`attach_result=True`, `client=<VerityClient>`, `max_form_bytes=1<<20`.
+
+`on_error` may write the response via `start_response` and return an iterable
+of bytes, or return `True` if it already started/wrote the response. Returning
+`False`/`None` falls back to the default JSON body (or `format_error`).
+
+`token_extractor` receives the WSGI `environ`; `remote_ip` receives the WSGI
+`environ` (default: `REMOTE_ADDR`).
+
+## Flask
+
+```python
+from flask import Flask, g, jsonify
+from verity.flask_ext import Verity, require_verity
+
+app = Flask(__name__)
+verity = Verity()
+verity.init_app(
+    app,
+    secret_key=os.environ["VERITY_SECRET_KEY"],
+    server_url=os.environ["VERITY_SERVER_URL"],
+    action="signup",
+)
+
+@app.post("/signup")
+@verity.protect()          # or @require_verity(), or bare @require_verity
+def signup():
+    # g.verity_result holds the SiteVerifyResponse
+    return jsonify(ok=True, action=g.verity_result.action)
+```
+
+`init_app` reads explicit arguments first, then `app.config`, then environment
+variables:
+
+| Explicit / Flask config | Environment | Default |
+|---|---|---|
+| `secret_key` / `VERITY_SECRET_KEY` | `VERITY_SECRET_KEY` | required |
+| `server_url` / `VERITY_SERVER_URL` (or `VERITY_BASE_URL`) | `VERITY_SERVER_URL` / `VERITY_BASE_URL` | required |
+| `action` / `VERITY_ACTION` | `VERITY_ACTION` | any |
+| `hostname` / `VERITY_HOSTNAME` | `VERITY_HOSTNAME` | any |
+| `timeout` / `VERITY_TIMEOUT` | `VERITY_TIMEOUT` | `5.0` |
+| `token_field` / `VERITY_TOKEN_FIELD` | `VERITY_TOKEN_FIELD` | `verity_token` |
+| `on_error` / `VERITY_ON_ERROR` | — | default JSON |
+| `format_error` / `VERITY_FORMAT_ERROR` | — | standard error body |
+| `token_extractor` / `VERITY_TOKEN_EXTRACTOR` | — | built-in order |
+| `remote_ip` / `VERITY_REMOTE_IP` | — | `request.remote_addr` |
+| `attach_result` / `VERITY_ATTACH_RESULT` | — | `True` |
+
+Hooks in Flask: `on_error(error, request)` returns a Flask response or `None`
+to fall back to the default/`format_error` response.
+
+## Django
+
+```python
+# settings.py
+MIDDLEWARE = [
+    "verity.django_ext.VerityMiddleware",
+    # ... other middleware
+]
+VERITY_SECRET_KEY = os.environ["VERITY_SECRET_KEY"]
+VERITY_SERVER_URL = os.environ["VERITY_SERVER_URL"]
+VERITY_ACTION = "signup"
+# VERITY_HOSTNAME = "app.example.com"
+```
+
+The middleware verifies every request and fails closed. On success the result
+is attached to the request as `request.verity_result`. Settings (with
+environment fallbacks): `VERITY_SECRET_KEY` (`VERITY_SECRET_KEY`),
+`VERITY_SERVER_URL` (`VERITY_SERVER_URL` / `VERITY_BASE_URL`), `VERITY_ACTION`,
+`VERITY_HOSTNAME`, `VERITY_TIMEOUT`, `VERITY_TOKEN_FIELD`,
+`VERITY_TOKEN_EXTRACTOR(request)`, `VERITY_REMOTE_IP(request)` (default
+`REMOTE_ADDR`), `VERITY_ON_ERROR(error, request)` / `VERITY_ERROR_HANDLER`
+(alias; return a Django response or `None`), `VERITY_FORMAT_ERROR(error)`,
+`VERITY_ATTACH_RESULT`, `VERITY_MAX_FORM_BYTES`.
+
+To protect only selected views, either scope the middleware to routes your URL
+configuration chooses or use a path check in `VERITY_TOKEN_EXTRACTOR`; the
+middleware itself always verifies.
+
+## FastAPI / Starlette (ASGI)
+
+```python
+from fastapi import FastAPI, Request
+from verity.asgi import VerityMiddleware
+
+app = FastAPI()
+app.add_middleware(
+    VerityMiddleware,
+    secret_key=os.environ["VERITY_SECRET_KEY"],
+    server_url=os.environ["VERITY_SERVER_URL"],
+    action="signup",
+    hostname="app.example.com",  # optional
+)
+
+@app.post("/signup")
+async def signup(request: Request):
+    return {"action": request.state.verity.action}
+```
+
+The middleware is pure ASGI. On success the result is stored at
+`scope["state"]["verity"]` (accessible as `request.state.verity`). For form
+requests it buffers the body (bounded to 1 MiB) and replays it downstream;
+JSON bodies are never read. Options mirror the WSGI middleware, with
+`token_extractor(scope)`, `remote_ip(scope)`, `on_error(error, scope)`
+(return `(status, body)` or `(status, body, headers)`, an ASGI response
+callable such as `JSONResponse`, or `None`; may be async) and
+`format_error(error) -> dict`.
+
+## Error codes
+
+| Code | Typed exception | Cause | Middleware HTTP status |
+|---|---|---|---|
+| `missing_token` | `MissingTokenError` | No token on request, or `missing-input-response` | 403 |
+| `invalid_token` | `InvalidTokenError` | `invalid-input-response` | 403 |
+| `token_expired_or_used` | `TokenExpiredOrUsedError` | `timeout-or-duplicate` | 403 |
+| `action_mismatch` | `ActionMismatchError` | Configured `action` differs from response | 403 |
+| `hostname_mismatch` | `HostnameMismatchError` | Configured `hostname` differs from response | 403 |
+| `invalid_secret` | `InvalidSecretError` | `missing-input-secret` / `invalid-input-secret` | 502 |
+| `verification_failed` | `VerificationFailedError` | Other/missing `error-codes` | 403 |
+| `rate_limited` | `RateLimitedError` | HTTP 429 from siteverify | 429 |
+| `server_unreachable` | `ServerUnreachableError` | Transport/timeout error or HTTP 5xx | 502 |
+| `invalid_server_response` | `InvalidServerResponseError` | Malformed 2xx JSON / unexpected non-JSON non-429/5xx | 502 |
+| `invalid_config` | `InvalidConfigError` | Missing secret/server URL or non-absolute URL | 500 |
+| other server code | `VerityError` | Non-2xx JSON error envelope with another code | 502 |
+
+`VerityError` exposes `.code`, `.message`, `.status_code`, `.error_codes`
+(raw siteverify codes) and `.to_dict()`.
+
+## Reverse proxies
+
+`remote_ip` is advisory (the server never trusts it). Behind a reverse proxy,
+supply a `remote_ip` hook that reads only a header your proxy sets/overwrites
+(for example `X-Real-IP`). `X-Forwarded-For` is not trusted by default.
+
+## Tests
+
+```bash
+python3 -m pytest sdk/python/tests -q
+# or with optional integrations:
+/tmp/verity-py-venv/bin/python -m pytest sdk/python/tests -q
+```
+
+Framework tests skip automatically when Flask/Django/FastAPI are not
+installed. All tests use a local `http.server` stub and require no external
+Verity server.

@@ -42,6 +42,11 @@ test-results/
 *.tmp
 *.log
 __pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+*.egg-info/
+sdk/rust/target/
 
 # Full-stack e2e artifacts
 web/e2e/test-results/

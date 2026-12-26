@@ -38,6 +38,9 @@ test("challenges: edits policy, providers and origins, then persists via PATCH c
   await expect(page.locator(".save-bar").getByRole("button", { name: "Save changes" })).toBeEnabled();
   await expect(topAction(page).getByRole("button", { name: "Save changes" })).toBeEnabled();
 
+  // Manual per-site override: always require an image challenge.
+  await groupField(page, "Always require a challenge").locator("select").selectOption("image");
+
   await groupField(page, "Interactive challenge order").locator(".chip", { hasText: "Audio" }).click();
   await expect(groupField(page, "Interactive challenge order").locator("input").nth(3)).toBeChecked();
   await groupField(page, "Interactive challenge order").locator(".chip", { hasText: "Audio" }).click();
@@ -84,6 +87,7 @@ test("challenges: edits policy, providers and origins, then persists via PATCH c
   expect(body.config.hostnames).toEqual(["shop.example.com"]);
   const ch = body.config.challenge;
   expect(ch.passive_approval).toBe(false);
+  expect(ch.force_challenge).toBe("image");
   expect(ch.audio_alternative).toBe(false);
   expect(ch.interactive_order).toEqual(["arithmetic", "image", "text"]);
   expect(ch.strong_order).toEqual(["image", "text"]);
@@ -104,6 +108,7 @@ test("challenges: edits policy, providers and origins, then persists via PATCH c
   await page.reload();
   await expect(page.locator(".toggle-row", { hasText: "Passive approval" }).getByRole("switch")).toHaveAttribute("aria-checked", "false");
   await expect(page.locator(".toggle-row", { hasText: "Audio alternative" }).getByRole("switch")).toHaveAttribute("aria-checked", "false");
+  await expect(groupField(page, "Always require a challenge").locator("select")).toHaveValue("image");
   await expect(page.getByLabel("Allowed origins")).toHaveValue("https://shop.example.com\nhttps://checkout.example.com");
   await expect(page.getByLabel("Extra hostnames")).toHaveValue("shop.example.com");
   await expect(provider(page, "Proof of work").getByLabel("Proof of work difficulty value")).toHaveValue("21");

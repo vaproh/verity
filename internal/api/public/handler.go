@@ -43,7 +43,6 @@ type Handler struct {
 	Assets             *assets.Service
 	IP                 *middleware.ClientIP
 	Log                *slog.Logger
-	Version            string
 	WidgetJSBytes      []byte
 	WidgetJSGzipBytes  []byte
 	WidgetJSEtag       string
@@ -55,25 +54,31 @@ type Handler struct {
 // --- health ---
 
 type healthResponse struct {
-	Status   string `json:"status"`
-	Version  string `json:"version"`
-	Time     string `json:"time"`
-	Database string `json:"database"`
+	Status string `json:"status"`
 }
 
-// Health reports process and database health.
+// Health is a minimal liveness/readiness probe: it reports only status so
+// public endpoints do not disclose the exact version, server time or internals.
 func (h *Handler) Health(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
 	w.Header().Set("Cache-Control", "no-store")
-	resp := healthResponse{Status: "ok", Version: h.Version, Time: time.Now().UTC().Format(time.RFC3339), Database: "ok"}
 	if err := h.Store.Ping(ctx); err != nil {
-		resp.Status = "error"
-		resp.Database = "error"
-		middleware.WriteJSON(w, http.StatusServiceUnavailable, resp)
+		middleware.WriteJSON(w, http.StatusServiceUnavailable, healthResponse{Status: "error"})
 		return
 	}
-	middleware.WriteJSON(w, http.StatusOK, resp)
+	middleware.WriteJSON(w, http.StatusOK, healthResponse{Status: "ok"})
+}
+
+// SecurityTxt serves RFC 9116 security contact information.
+func (h *Handler) SecurityTxt(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	expires := time.Now().UTC().AddDate(1, 0, 0).Format(time.RFC3339)
+	_, _ = io.WriteString(w, "Contact: https://github.com/vaproh/verity/security/advisories/new\n"+
+		"Expires: "+expires+"\n"+
+		"Preferred-Languages: en\n"+
+		"Canonical: https://vaproh.github.io/verity/docs/SECURITY/\n")
 }
 
 // --- site config ---
@@ -474,8 +479,9 @@ func acceptsGzip(header string) bool {
 	return false
 }
 
-// Preflight answers CORS preflight requests for public API paths. The actual
-// request enforces the per-site origin allowlist and applies the same rules.
+// Preflight answers CORS preflight requests for the public widget API paths.
+// Server-to-server /api/v1/siteverify is deliberately excluded from CORS. The
+// actual request enforces the per-site origin allowlist and applies the same rules.
 // Public endpoints do not use cookies or HTTP credentials: the widget sends
 // its opaque session token in the request body/header, so no credentialed CORS
 // access is ever granted.

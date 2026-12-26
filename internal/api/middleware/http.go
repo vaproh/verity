@@ -237,6 +237,49 @@ func OriginAllowed(allowlist []string, origin string) bool {
 	return false
 }
 
+// RestrictAdminHost confines the admin console and admin API to a single
+// canonical hostname. Requests on other hostnames get a redirect for admin
+// pages (GET/HEAD) and a plain 404 elsewhere, so an alias hostname cannot be
+// used to reach the console or its API. An empty adminHost disables the check.
+func RestrictAdminHost(adminHost string) func(http.Handler) http.Handler {
+	want := canonicalHost(adminHost)
+	return func(next http.Handler) http.Handler {
+		if want == "" {
+			return next
+		}
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			p := r.URL.Path
+			isAdminPage := p == "/admin" || strings.HasPrefix(p, "/admin/")
+			isAdminAPI := p == "/api/v1/admin" || strings.HasPrefix(p, "/api/v1/admin/")
+			if (!isAdminPage && !isAdminAPI) || canonicalHost(r.Host) == want {
+				next.ServeHTTP(w, r)
+				return
+			}
+			if isAdminAPI {
+				WriteError(w, http.StatusNotFound, "not_found", "endpoint not found")
+				return
+			}
+			if r.Method == http.MethodGet || r.Method == http.MethodHead {
+				scheme := "https"
+				if r.TLS == nil && !strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https") {
+					scheme = "http"
+				}
+				http.Redirect(w, r, scheme+"://"+strings.TrimSpace(adminHost)+r.URL.RequestURI(), http.StatusFound)
+				return
+			}
+			http.NotFound(w, r)
+		})
+	}
+}
+
+func canonicalHost(host string) string {
+	host = strings.TrimSpace(strings.ToLower(host))
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return strings.TrimSuffix(host, ".")
+}
+
 // SecurityHeaders adds baseline hardening headers to every response.
 func SecurityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

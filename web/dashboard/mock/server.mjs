@@ -189,6 +189,7 @@ function defaultConfig() {
     },
     challenge: {
       passive_approval: true,
+      force_challenge: "",
       interactive_order: ["arithmetic", "image", "text"],
       strong_order: ["image", "text"],
       audio_alternative: true,
@@ -288,6 +289,8 @@ function validateConfig(c) {
   if (typeof w.background !== "string" || w.background.length > 512 || /[<>{};\\]/.test(w.background)) return "widget.background contains unsupported characters";
 
   const ch = c.challenge || {};
+  if (ch.force_challenge !== undefined && !["", "auto", "pow", "arithmetic", "image", "text", "audio"].includes(ch.force_challenge)) return "challenge.force_challenge must be empty, auto, pow, arithmetic, image, text or audio";
+  if (ch.force_challenge === "audio" && ch.audio_alternative === false) return "challenge.force_challenge audio requires challenge.audio_alternative to be enabled";
   if (!Array.isArray(ch.interactive_order) || ch.interactive_order.length === 0) return "challenge.interactive_order must not be empty";
   for (const t of ch.interactive_order) if (!PROVIDERS.includes(t)) return `challenge.interactive_order contains unsupported provider "${t}"`;
   if (!Array.isArray(ch.strong_order)) return "challenge.strong_order must be an array";

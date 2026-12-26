@@ -429,11 +429,17 @@ func TestHealthAndEmbeddedAssets(t *testing.T) {
 	resp, data := a.do("GET", "/health", "", nil, nil)
 	expectStatus(t, resp, data, 200)
 	m := decode(t, data)
-	if m["status"] != "ok" || m["database"] != "ok" || m["version"] != "test-version" {
+	if len(m) != 1 || m["status"] != "ok" {
 		t.Fatalf("unexpected health response: %s", data)
+	}
+	if resp.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("health must be no-store, got %q", resp.Header.Get("Cache-Control"))
 	}
 	resp, data = a.do("GET", "/api/v1/health", "", nil, nil)
 	expectStatus(t, resp, data, 200)
+	if string(data) != `{"status":"ok"}` {
+		t.Fatalf("health must not disclose version/time/database: %s", data)
+	}
 	if resp.Header.Get("X-Content-Type-Options") != "nosniff" || resp.Header.Get("X-Frame-Options") != "DENY" {
 		t.Fatal("security headers missing")
 	}
@@ -1380,5 +1386,199 @@ func TestUploadPackZipManifest(t *testing.T) {
 	total := int(list["total"].(float64))
 	if total != 3 {
 		t.Fatalf("expected 3 listed assets, got %d", total)
+	}
+}
+
+func TestSecurityTxtAdminAssetsAndCORSBoundaries(t *testing.T) {
+	a := newAPITest(t, nil)
+
+	// RFC 9116 security contact.
+	resp, data := a.do("GET", "/.well-known/security.txt", "", nil, nil)
+	expectStatus(t, resp, data, 200)
+	if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain") ||
+		!strings.Contains(string(data), "Contact: https://github.com/vaproh/verity/security/advisories/new") ||
+		!strings.Contains(string(data), "Expires: ") {
+		t.Fatalf("unexpected security.txt: headers=%v body=%s", resp.Header, data)
+	}
+
+	// Siteverify is server-to-server: no CORS preflight and no CORS headers.
+	req, _ := http.NewRequest(http.MethodOptions, a.baseURL+"/api/v1/siteverify", nil)
+	req.Header.Set("Origin", "https://evil.example")
+	req.Header.Set("Access-Control-Request-Method", "POST")
+	pre, err := http.DefaultTransport.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.ReadAll(pre.Body)
+	pre.Body.Close()
+	if pre.StatusCode != http.StatusNotFound || pre.Header.Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("siteverify preflight must not grant CORS: status=%d hdrs=%v", pre.StatusCode, pre.Header)
+	}
+	resp, data = a.json("POST", "/api/v1/siteverify", map[string]string{"secret": "vsk_x", "response": "vfy_x"}, map[string]string{"Origin": "https://evil.example"})
+	if resp.Header.Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("siteverify must not reflect CORS origins: %v", resp.Header)
+	}
+
+	// Console HTML references content-versioned assets; assets are immutable.
+	resp, data = a.do("GET", "/admin/", "", nil, nil)
+	expectStatus(t, resp, data, 200)
+	html := string(data)
+	if !strings.Contains(html, "./app.js?v=") || !strings.Contains(html, "./app.css?v=") {
+		t.Fatalf("admin index must version its assets: %s", html[:min(len(html), 400)])
+	}
+	if resp.Header.Get("Cache-Control") != "no-cache" || resp.Header.Get("Content-Security-Policy") == "" {
+		t.Fatalf("admin index headers: %v", resp.Header)
+	}
+	var jsURL string
+	for _, field := range strings.Fields(html) {
+		if i := strings.Index(field, "./app.js?v="); i >= 0 {
+			jsURL = "/admin/" + strings.Trim(field[i+2:], `"'>`)
+			break
+		}
+	}
+	if jsURL == "" {
+		t.Fatalf("could not find versioned app.js URL in %s", html)
+	}
+	resp, data = a.do("GET", jsURL, "", nil, nil)
+	expectStatus(t, resp, data, 200)
+	if !strings.Contains(resp.Header.Get("Cache-Control"), "immutable") || resp.Header.Get("ETag") == "" {
+		t.Fatalf("versioned asset headers: %v", resp.Header)
+	}
+}
+
+func TestAdminHostRestriction(t *testing.T) {
+	a := newAPITest(t, func(c *config.Config) { c.Admin.Host = "admin.example.test" })
+	hostReq := func(method, path, host string, body any) (*http.Response, []byte, http.Header) {
+		t.Helper()
+		var rdr io.Reader
+		if body != nil {
+			b, _ := json.Marshal(body)
+			rdr = bytes.NewReader(b)
+		}
+		req, err := http.NewRequest(method, a.baseURL+path, rdr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = host
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		data, _ := io.ReadAll(resp.Body)
+		return resp, data, resp.Header
+	}
+
+	// Admin pages on an alias host redirect to the canonical admin host.
+	resp, _, hdr := hostReq("GET", "/admin/", "captcha.example.test", nil)
+	if resp.StatusCode != http.StatusFound || hdr.Get("Location") != "http://admin.example.test/admin/" {
+		t.Fatalf("alias admin page: status=%d location=%q", resp.StatusCode, hdr.Get("Location"))
+	}
+	// Admin API on an alias host is hidden (404, no auth challenge).
+	resp, data, _ := hostReq("GET", "/api/v1/admin/login/config", "captcha.example.test", nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("alias admin API: status=%d body=%s", resp.StatusCode, data)
+	}
+	resp, data, _ = hostReq("POST", "/api/v1/admin/login", "captcha.example.test", map[string]string{"username": "admin", "password": "x"})
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("alias admin API POST: status=%d body=%s", resp.StatusCode, data)
+	}
+	// Public endpoints keep working on the alias host.
+	resp, data, _ = hostReq("GET", "/health", "captcha.example.test", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("alias health: status=%d body=%s", resp.StatusCode, data)
+	}
+	// Canonical host serves the console and API normally.
+	resp, data, _ = hostReq("GET", "/admin/", "admin.example.test", nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(data), "Verity Console") {
+		t.Fatalf("canonical admin: status=%d body=%s", resp.StatusCode, data[:min(len(data), 120)])
+	}
+	resp, data, _ = hostReq("GET", "/api/v1/admin/login/config", "admin.example.test", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("canonical admin config: status=%d body=%s", resp.StatusCode, data)
+	}
+}
+
+func TestForcedChallengeSiteConfig(t *testing.T) {
+	a := newAPITest(t, nil)
+	csrf := a.login()
+	site := a.createSite(csrf, "Forced Challenge", nil)
+	auth := map[string]string{"X-CSRF-Token": csrf}
+
+	create := func() map[string]any {
+		t.Helper()
+		resp, data := a.pubJSON("POST", "/api/v1/challenges", chromePayload(site.PublicKey), chromeHeaders(""))
+		expectStatus(t, resp, data, 200)
+		return decode(t, data)
+	}
+	// Default behaviour: a clean browser is approved passively.
+	if m := create(); m["status"] != "verified" {
+		t.Fatalf("expected passive approval by default, got %s", m)
+	}
+
+	patchForce := func(value string, extra map[string]any) (*http.Response, []byte) {
+		t.Helper()
+		ch := map[string]any{"force_challenge": value}
+		for k, v := range extra {
+			ch[k] = v
+		}
+		return a.json("PATCH", "/api/v1/admin/sites/"+site.ID, map[string]any{"config": map[string]any{"challenge": ch}}, auth)
+	}
+
+	// Always require a specific provider (image), even for a clean browser.
+	// The test asset pack only has three tiles per category, so use a 6-tile
+	// select_category grid (odd-one-out needs more tiles per category).
+	resp, data := patchForce("image", map[string]any{"image": map[string]any{"mode": "select_category", "grid_size": 6}})
+	expectStatus(t, resp, data, 200)
+	if got := decode(t, data)["config"].(map[string]any)["challenge"].(map[string]any)["force_challenge"]; got != "image" {
+		t.Fatalf("force_challenge not persisted: %s", data)
+	}
+	for i := 0; i < 2; i++ { // twice to rule out coincidence from the order list
+		m := create()
+		if m["status"] != "challenge" {
+			t.Fatalf("forced image must not pass passively: %s", m)
+		}
+		ch := m["challenge"].(map[string]any)
+		if ch["type"] != "image" || ch["payload"] == nil {
+			t.Fatalf("expected image challenge, got %s", m)
+		}
+	}
+
+	// Forced PoW.
+	resp, data = patchForce("pow", nil)
+	expectStatus(t, resp, data, 200)
+	if m := create(); m["status"] != "challenge" || m["challenge"].(map[string]any)["type"] != "pow" {
+		t.Fatalf("expected forced pow challenge, got %s", m)
+	}
+
+	// Forced auto uses the interactive order.
+	resp, data = patchForce("auto", nil)
+	expectStatus(t, resp, data, 200)
+	if m := create(); m["status"] != "challenge" {
+		t.Fatalf("expected forced auto challenge, got %s", m)
+	} else if typ := m["challenge"].(map[string]any)["type"]; typ != "arithmetic" && typ != "image" && typ != "text" {
+		t.Fatalf("forced auto picked unexpected provider %v", typ)
+	}
+
+	// Validation mirrors the server rules.
+	resp, data = patchForce("bogus", nil)
+	expectStatus(t, resp, data, 422)
+	if errorCode(t, data) != "validation_failed" || !strings.Contains(string(data), "force_challenge") {
+		t.Fatalf("expected force_challenge validation error: %s", data)
+	}
+	resp, data = patchForce("audio", map[string]any{"audio_alternative": false})
+	expectStatus(t, resp, data, 422)
+	if !strings.Contains(string(data), "audio_alternative") {
+		t.Fatalf("expected audio_alternative validation error: %s", data)
+	}
+	// Forced audio works when the audio alternative is enabled.
+	resp, data = patchForce("audio", map[string]any{"audio_alternative": true})
+	expectStatus(t, resp, data, 200)
+	if m := create(); m["status"] != "challenge" || m["challenge"].(map[string]any)["type"] != "audio" {
+		t.Fatalf("expected forced audio challenge, got %s", m)
 	}
 }

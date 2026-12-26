@@ -11,6 +11,10 @@ log_level: "info"                    # debug | info | warn | error
 
 admin:
   username: "admin"
+  # Optional canonical hostname for /admin and /api/v1/admin (also
+  # VERITY_ADMIN_HOST). Other hostnames redirect admin pages here and return
+  # 404 for admin API calls; leave empty to accept any Host.
+  # host: "captcha.example.com"
   # Set via VERITY_ADMIN_PASSWORD (preferred) or a PBKDF2 hash generated with
   #   printf '%s' 'your long password' | verity hash-password --username admin
   # The policy requires 12-200 characters, at least two character classes, no

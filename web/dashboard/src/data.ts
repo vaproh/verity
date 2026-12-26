@@ -99,6 +99,8 @@ export interface AudioConfig {
 }
 export interface ChallengeConfig {
   passive_approval: boolean;
+  /** "" = adaptive; "auto" = any interactive challenge; or a provider type. */
+  force_challenge: string;
   interactive_order: string[];
   strong_order: string[];
   audio_alternative: boolean;
@@ -227,6 +229,7 @@ export function defaultWidgetConfig(): WidgetConfig {
 export function defaultChallengeConfig(): ChallengeConfig {
   return {
     passive_approval: true,
+    force_challenge: "",
     interactive_order: ["arithmetic", "image", "text"],
     strong_order: ["image", "text"],
     audio_alternative: true,
@@ -285,6 +288,7 @@ export function normalizeChallengeConfig(raw: unknown): ChallengeConfig {
   const audio = asObj(o.audio);
   return {
     passive_approval: pickBool(o, "passive_approval", d.passive_approval),
+    force_challenge: pickStr(o, "force_challenge", d.force_challenge),
     interactive_order: pickStrArr(o, "interactive_order", d.interactive_order),
     strong_order: pickStrArr(o, "strong_order", d.strong_order),
     audio_alternative: pickBool(o, "audio_alternative", d.audio_alternative),

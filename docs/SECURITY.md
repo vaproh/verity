@@ -35,6 +35,14 @@ When `env: production` (the default), Verity refuses to start if:
 
 Development mode (`env: development`) prints a warning and allows plain HTTP on localhost. Never expose a development instance to the internet.
 
+## Public surface hardening
+
+- **Health probe:** `GET /health` and `/api/v1/health` return only `{"status":"ok"}` (or `503 {"status":"error"}`); the version, time and database state are not disclosed.
+- **Admin host pinning:** the optional `admin.host` setting (or `VERITY_ADMIN_HOST`) confines `/admin` and `/api/v1/admin/*` to one canonical hostname. Requests for admin pages on an alias host get a redirect to the canonical host; admin API requests on other hosts return `404`. Public endpoints keep working on aliases.
+- **CORS:** the widget endpoints (`/api/v1/sites/{key}/config`, `/api/v1/challenges`, `/api/v1/challenges/{id}/verify`) reflect allowed origins without `Access-Control-Allow-Credentials` and never use cookies. `/api/v1/siteverify` is server-to-server and has no CORS preflight or CORS headers.
+- **Console assets:** `/admin/` is `no-cache` with a strict CSP; its JS/CSS URLs are content-versioned (`?v=<hash>`) and cached immutably so a deploy can never mix old assets with a new console.
+- **Responsible disclosure:** `/.well-known/security.txt` points to the private advisory channel and the security docs.
+
 ## Admin account protection
 
 - **Password policy:** 12–200 characters (runes), at least two of four character classes (lower case, upper case, digits, symbols/other), must not contain the admin username (case-insensitive, when the username is ≥3 characters), and must not be a common/placeholder password. Enforced for production config plaintext passwords/env overrides and for `POST /api/v1/admin/password`; the dashboard Security form mirrors the same checks and shows server errors. Login request bodies are capped (`4 KiB`) and passwords over 200 characters are rejected as `401 invalid_credentials` before PBKDF2 runs.
@@ -80,7 +88,9 @@ All randomness comes from `crypto/rand`. Verification tokens live 120 seconds by
 9. Rotate site keys from the dashboard if a secret key leaks. Old keys are revoked immediately.
 10. Send `trusted_proxies` only the reverse proxy addresses; otherwise clients can spoof their IP for rate limiting and risk analysis.
 11. Keep the admin password in `VERITY_ADMIN_PASSWORD` or `VERITY_ADMIN_PASSWORD_HASH`, or change it from the dashboard (stored as a PBKDF2 hash in the database).
-12. Consider enabling **Security → Sign-in protection** so admin sign-in also requires a Verity verification challenge; sign out to test the next sign-in. Watch `auth.login_locked` and `admin.login_challenge_updated` in the audit log.
+12. Consider enabling **Security → Sign-in protection** so admin sign-in also requires a Verity verification challenge; sign out to test the next sign-in. Watch `auth.login_locked` and `admin.login_challenge_updated` in the audit log. A CAPTCHA is a cost-raiser, not a bot-proof gate: determined attackers can solve image/text challenges with OCR or vision models, so keep the password strong and rate limits/lockout in place. For higher assurance put `/admin/` and `/api/v1/admin/*` behind Cloudflare Access, mTLS or a VPN, or add passkeys/WebAuthn as a second factor.
+13. Set `admin.host` (or `VERITY_ADMIN_HOST`) to the hostname that should serve the console when the instance is reachable on multiple names; the other names redirect admin pages and hide the admin API.
+14. Leave `health` responses as the minimal `{"status":"ok"}`; monitor the binary version through your deployment tooling instead of a public endpoint.
 
 ## Out of scope for V1
 

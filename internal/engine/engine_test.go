@@ -1194,3 +1194,66 @@ func TestVerifyAdminLoginToken(t *testing.T) {
 		t.Fatalf("non-internal site: got %v, want ErrInvalidAdminChallenge", err)
 	}
 }
+
+func TestCreateChallenge_ForceChallenge(t *testing.T) {
+	cases := []struct {
+		name     string
+		force    string
+		wantType string
+	}{
+		{"image always", domain.ProviderImage, domain.ProviderImage},
+		{"arithmetic always", domain.ProviderArithmetic, domain.ProviderArithmetic},
+		{"text always", domain.ProviderText, domain.ProviderText},
+		{"pow always", domain.ProviderPoW, domain.ProviderPoW},
+		{"auto uses interactive order", "auto", domain.ProviderArithmetic},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newTestEnv(t)
+			cfg := domain.DefaultSiteConfig()
+			cfg.Challenge.ForceChallenge = tc.force
+			cfg.Challenge.InteractiveOrder = []string{domain.ProviderArithmetic}
+			cfg.Challenge.StrongOrder = []string{domain.ProviderText}
+			f := env.newSite(cfg)
+
+			resp, err := env.create(env.chromeRequest(f))
+			if err != nil {
+				t.Fatalf("create: %v", err)
+			}
+			if resp.Status != "challenge" || resp.Challenge == nil {
+				t.Fatalf("forced challenge must not pass passively: %+v", resp)
+			}
+			if resp.Challenge.Type != tc.wantType {
+				t.Fatalf("challenge type = %q, want %q", resp.Challenge.Type, tc.wantType)
+			}
+			// Risk scoring still runs and is reported unchanged.
+			if resp.Report.Band != domain.BandPassive || resp.Report.Score >= 20 {
+				t.Fatalf("expected original passive report, got %d/%s", resp.Report.Score, resp.Report.Band)
+			}
+			if in, ok := env.stubs[tc.wantType].lastCreate(); !ok || in.Strength != providers.StrengthInteractive {
+				t.Fatalf("provider create input = %+v ok=%v", in, ok)
+			}
+			env.flush()
+			logs, _ := env.store.ListAudit(env.ctx, f.site.ID, "challenge.issued", 10)
+			if len(logs) == 0 || !strings.Contains(string(logs[0].Data), `"force_challenge":"`+tc.force+`"`) {
+				t.Fatalf("expected force_challenge in audit, got %+v", logs)
+			}
+		})
+	}
+}
+
+func TestCreateChallenge_ForceChallengeDoesNotOverrideBlock(t *testing.T) {
+	env := newTestEnv(t)
+	cfg := domain.DefaultSiteConfig()
+	cfg.Challenge.ForceChallenge = domain.ProviderImage
+	// Clean Chrome scores 8; with these thresholds it lands in the block band.
+	cfg.Risk.Thresholds = domain.RiskThresholds{PassiveApprove: 1, Monitor: 2, Challenge: 3, Strong: 4}
+	f := env.newSite(cfg)
+	_, err := env.create(env.chromeRequest(f))
+	if err == nil {
+		t.Fatal("block-band request must stay blocked when a challenge is forced")
+	}
+	if e, ok := AsError(err); !ok || e.Code != CodeRiskBlocked {
+		t.Fatalf("expected risk_blocked, got %v", err)
+	}
+}

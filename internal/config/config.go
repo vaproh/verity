@@ -38,6 +38,7 @@ type Config struct {
 
 type AdminConfig struct {
 	Username     string `yaml:"username"`
+	Host         string `yaml:"host"`          // optional canonical hostname for /admin and /api/v1/admin
 	Password     string `yaml:"password"`      // plaintext; hashed in memory at startup, never written to disk
 	PasswordHash string `yaml:"password_hash"` // pbkdf2-sha256$iterations$salt$hash
 }
@@ -211,6 +212,7 @@ func applyEnv(c *Config) error {
 	set("VERITY_DATA_DIR", &c.DataDir)
 	set("VERITY_LOG_LEVEL", &c.LogLevel)
 	set("VERITY_ADMIN_USERNAME", &c.Admin.Username)
+	set("VERITY_ADMIN_HOST", &c.Admin.Host)
 	set("VERITY_ADMIN_PASSWORD", &c.Admin.Password)
 	set("VERITY_ADMIN_PASSWORD_HASH", &c.Admin.PasswordHash)
 	set("VERITY_TLS_MODE", &c.TLS.Mode)
@@ -265,6 +267,21 @@ func applyEnv(c *Config) error {
 	return nil
 }
 
+// validHostname reports whether s is a simple DNS hostname (letters, digits,
+// hyphens and dots; no wildcard, scheme, port or path).
+func validHostname(s string) bool {
+	if s == "" || len(s) > 253 || strings.HasPrefix(s, ".") || strings.HasSuffix(s, ".") || strings.Contains(s, "..") {
+		return false
+	}
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '.' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
 func splitList(v string) []string {
 	v = strings.TrimSpace(v)
 	if v == "" {
@@ -299,6 +316,12 @@ func (c *Config) Validate() error {
 	}
 	if c.Admin.Username == "" {
 		return errors.New("admin.username must not be empty")
+	}
+	if host := strings.TrimSpace(c.Admin.Host); host != "" {
+		if len(host) > 253 || !validHostname(host) {
+			return errors.New("admin.host must be a hostname like captcha.example.com (no scheme, port or path)")
+		}
+		c.Admin.Host = host
 	}
 	if c.Admin.Password != "" && c.Admin.PasswordHash != "" {
 		return errors.New("set either admin.password or admin.password_hash, not both")

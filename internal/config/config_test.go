@@ -10,7 +10,7 @@ import (
 func prodEnv(t *testing.T) {
 	t.Helper()
 	for _, k := range []string{"VERITY_ENV", "VERITY_LISTEN", "VERITY_BASE_URL", "VERITY_DATA_DIR", "VERITY_LOG_LEVEL",
-		"VERITY_ADMIN_USERNAME", "VERITY_ADMIN_PASSWORD", "VERITY_ADMIN_PASSWORD_HASH", "VERITY_TLS_MODE",
+		"VERITY_ADMIN_USERNAME", "VERITY_ADMIN_HOST", "VERITY_ADMIN_PASSWORD", "VERITY_ADMIN_PASSWORD_HASH", "VERITY_TLS_MODE",
 		"VERITY_TLS_CERT_FILE", "VERITY_TLS_KEY_FILE", "VERITY_DATABASE_PATH", "VERITY_ASSETS_DIR",
 		"VERITY_TRUSTED_PROXIES", "VERITY_TOKEN_TTL", "VERITY_SESSION_TTL", "VERITY_DB_MAX_CONNS",
 		"VERITY_MAX_BODY_BYTES", "VERITY_CONFIG"} {
@@ -265,5 +265,23 @@ func TestProductionEnforcesSharedPasswordPolicy(t *testing.T) {
 	t.Setenv("VERITY_ADMIN_PASSWORD", "admin")
 	if _, err := Load(""); err != nil {
 		t.Fatalf("development short password should be accepted: %v", err)
+	}
+}
+
+func TestAdminHostValidation(t *testing.T) {
+	prodEnv(t)
+	t.Setenv("VERITY_ADMIN_PASSWORD", "Tq9vK2mX8pLr4Zc7")
+	t.Setenv("VERITY_BASE_URL", "https://captcha.example.com")
+	t.Setenv("VERITY_ADMIN_HOST", "https://captcha.example.com/admin")
+	if _, err := Load(""); err == nil || !strings.Contains(err.Error(), "admin.host") {
+		t.Fatalf("expected admin.host validation error, got %v", err)
+	}
+	t.Setenv("VERITY_ADMIN_HOST", "captcha.example.com")
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatalf("valid admin.host rejected: %v", err)
+	}
+	if cfg.Admin.Host != "captcha.example.com" {
+		t.Fatalf("admin.host = %q", cfg.Admin.Host)
 	}
 }

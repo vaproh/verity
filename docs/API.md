@@ -17,10 +17,14 @@ Timestamps on the wire are Unix seconds unless stated. IDs are opaque strings.
 ### `GET /health` and `GET /api/v1/health`
 
 ```json
-{ "status": "ok", "version": "1.0.0", "time": "2026-01-01T00:00:00Z", "database": "ok" }
+{ "status": "ok" }
 ```
 
-Returns `503` with `"status": "error"` when the database is unreachable.
+A minimal liveness/readiness probe (`Cache-Control: no-store`). It deliberately does not disclose the binary version, server time or database details. Returns `503` with `{ "status": "error" }` when the database is unreachable.
+
+### `GET /.well-known/security.txt`
+
+RFC 9116 security contact information (`text/plain`): the GitHub private security advisory URL, an `Expires` date one year out, `Preferred-Languages` and a canonical link to the security docs.
 
 ### `GET /api/v1/sites/{public_key}/config`
 
@@ -140,7 +144,7 @@ Server-to-server token redemption. Accepts JSON or `application/x-www-form-urlen
 { "success": true, "sitekey": "pub_...", "action": "signup", "hostname": "app.example.com", "challenge_ts": "2026-01-01T00:00:00Z", "challenge_type": "image", "error-codes": [] }
 ```
 
-Failure codes: `missing-input-secret`, `invalid-input-secret`, `missing-input-response`, `invalid-input-response`, `timeout-or-duplicate`. Tokens are single-use: only the first of any number of concurrent redemptions succeeds.
+Failure codes: `missing-input-secret`, `invalid-input-secret`, `missing-input-response`, `invalid-input-response`, `timeout-or-duplicate`. Tokens are single-use: only the first of any number of concurrent redemptions succeeds. This endpoint is server-to-server only: it sends no CORS headers and answers `OPTIONS` preflights with `404`, so browser scripts cannot read it even if a secret were mistakenly placed in frontend code.
 
 ### `GET /api/v1/assets/{id}/image`
 
@@ -152,7 +156,7 @@ The embeddable widget runtime and its optional standalone stylesheet.
 
 ## Admin endpoints
 
-All admin endpoints live under `/api/v1/admin`. Authentication is a cookie session created by `POST /login` (`verity_admin`, `HttpOnly`, `SameSite=Strict`, `Secure` in production, 12 hour absolute lifetime and 30 minutes of inactivity). Expired or idle sessions return `401 unauthorized`. Every mutating request must send the CSRF token returned by login (or `GET /me`) in the `X-CSRF-Token` header.
+All admin endpoints live under `/api/v1/admin`. When `admin.host` is configured, admin API requests on other hostnames return `404` and admin pages redirect to the canonical host. Authentication is a cookie session created by `POST /login` (`verity_admin`, `HttpOnly`, `SameSite=Strict`, `Secure` in production, 12 hour absolute lifetime and 30 minutes of inactivity). Expired or idle sessions return `401 unauthorized`. Every mutating request must send the CSRF token returned by login (or `GET /me`) in the `X-CSRF-Token` header.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -197,6 +201,7 @@ All admin endpoints live under `/api/v1/admin`. Authentication is a cookie sessi
   },
   "challenge": {
     "passive_approval": true,
+    "force_challenge": "",
     "interactive_order": ["arithmetic", "image", "text"],
     "strong_order": ["image", "text"],
     "audio_alternative": true,
@@ -217,6 +222,12 @@ All admin endpoints live under `/api/v1/admin`. Authentication is a cookie sessi
 ```
 
 - `thresholds` are exclusive upper bounds: score `< passive_approve` → passive approval, `< monitor` → silent proof of work, `< challenge` → interactive challenge, `< strong` → stronger challenge, otherwise block.
+- `force_challenge`: optional manual override, empty by default (adaptive). When set, every request in a non-blocked band must complete a challenge even if the risk score would allow passive approval or the silent monitor flow; the risk score, band and decision log are still computed and recorded unchanged. Values:
+  - `""` — off (normal adaptive behaviour);
+  - `"auto"` — any interactive challenge from `interactive_order` (the strong order is still used for the strong band);
+  - `"arithmetic"`, `"image"`, `"text"`, `"audio"` — always that specific provider (regardless of the order lists; `"audio"` requires `audio_alternative: true`);
+  - `"pow"` — always the silent proof-of-work challenge.
+  Requests in the block band (score at or above the strong threshold) are still blocked; forcing never bypasses a block. The `challenge.issued` audit entry includes `force_challenge` when the override was used.
 - `interactive_order` / `strong_order`: the providers allowed for that band. One of the listed providers is selected **at random** for each challenge (it is a set, not a priority list).
 - `origins`: allowed browser origins (`https://app.example.com`). Empty allows any origin for this public site key. Non-browser requests without an `Origin` header are unaffected.
 - `hostnames`: optional extra hostnames to accept when `Origin` is absent.

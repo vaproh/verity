@@ -69,7 +69,7 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 	}
 	pub := &public.Handler{
 		Cfg: opts.Cfg, Store: opts.Store, Engine: opts.Engine, Assets: opts.Assets,
-		IP: ip, Log: logger, Version: opts.Version,
+		IP: ip, Log: logger,
 		WidgetJSBytes: widgetJS, WidgetJSGzipBytes: gzipBytes(widgetJS), WidgetJSEtag: strongETag(widgetJS),
 		WidgetCSSBytes: widgetCSS, WidgetCSSGzipBytes: gzipBytes(widgetCSS), WidgetCSSEtag: strongETag(widgetCSS),
 	}
@@ -86,6 +86,7 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 	// Public API.
 	mux.HandleFunc("GET /health", pub.Health)
 	mux.HandleFunc("GET /api/v1/health", pub.Health)
+	mux.HandleFunc("GET /.well-known/security.txt", pub.SecurityTxt)
 	mux.HandleFunc("GET /api/v1/sites/{key}/config", pub.SiteConfig)
 	mux.HandleFunc("POST /api/v1/challenges", pub.CreateChallenge)
 	mux.HandleFunc("POST /api/v1/challenges/{id}/verify", pub.VerifyChallenge)
@@ -117,13 +118,17 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 		if ip.Scheme(r) == "https" {
 			w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		}
-		if r.Method == http.MethodOptions && strings.HasPrefix(r.URL.Path, "/api/v1/") && !strings.HasPrefix(r.URL.Path, "/api/v1/admin") {
+		if r.Method == http.MethodOptions && strings.HasPrefix(r.URL.Path, "/api/v1/") &&
+			!strings.HasPrefix(r.URL.Path, "/api/v1/admin") && r.URL.Path != "/api/v1/siteverify" {
 			pub.Preflight(w, r)
 			return
 		}
 		mux.ServeHTTP(w, r)
 	})
 	var h http.Handler = root
+	if strings.TrimSpace(opts.Cfg.Admin.Host) != "" {
+		h = middleware.RestrictAdminHost(opts.Cfg.Admin.Host)(h)
+	}
 	h = middleware.SecurityHeaders(h)
 	h = middleware.RequestLogger(logger)(h)
 	h = middleware.Recover(logger)(h)
@@ -181,8 +186,26 @@ func newStatic(fsys fs.FS, csp string, cfg *config.Config) (*static, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, ok := s.files["index.html"]; !ok {
+	index, ok := s.files["index.html"]
+	if !ok {
 		return nil, errors.New("dashboard bundle has no index.html")
+	}
+	// Version the fixed-name JS/CSS references in index.html with their content
+	// hashes so a deploy never mixes old cached assets with a new console.
+	html := string(index)
+	for _, asset := range []string{"app.js", "app.css"} {
+		etag, ok := s.etags[asset]
+		if !ok {
+			continue
+		}
+		v := strings.Trim(etag, `"`)
+		for _, q := range []string{`"`, `'`} {
+			html = strings.ReplaceAll(html, "./"+asset+q, "./"+asset+"?v="+v+q)
+		}
+	}
+	if html != string(index) {
+		s.files["index.html"] = []byte(html)
+		s.etags["index.html"] = strongETag(s.files["index.html"])
 	}
 	return s, nil
 }
@@ -218,7 +241,9 @@ func (s *static) serveAdmin(w http.ResponseWriter, r *http.Request) {
 		hdr.Set("Cache-Control", "no-cache")
 		hdr.Set("Content-Security-Policy", s.csp)
 	} else {
-		hdr.Set("Cache-Control", "public, max-age=300")
+		// Non-index assets are requested through content-versioned URLs in the
+		// console HTML, so they can be cached aggressively and safely.
+		hdr.Set("Cache-Control", "public, max-age=31536000, immutable")
 	}
 	if r.Header.Get("If-None-Match") == s.etags[name] {
 		w.WriteHeader(http.StatusNotModified)

@@ -15,6 +15,7 @@ coverage.*
 verity.yaml
 .env
 .env.*
+!.env.example
 
 # Dependencies (root dev tooling and every example)
 node_modules/

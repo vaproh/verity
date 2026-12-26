@@ -57,6 +57,7 @@ including the leading `v`); the container registry tags omit the `v`
 
 | Version | Date | Highlights |
 |---|---|---|
+| `v1.2.0` | 2026-12-26 | Manual per-site "always require a challenge" override (`challenge.force_challenge`: any interactive or a fixed image/text/arithmetic/audio/PoW challenge), canonical admin host (`admin.host` / `VERITY_ADMIN_HOST`), minimal `/health` probe (no version/time), no CORS on `/api/v1/siteverify`, content-versioned immutable console assets, `/.well-known/security.txt`, tracked `.env.example` |
 | `v1.1.0` | 2026-12-26 | Dashboard light/dark + colour schemes, widget GitHub branding link, Python & Rust SDKs, admin password policy/lockout/idle sessions and optional Verity sign-in challenge, CC0 photo and Kenney sprite add-on packs with `pack.json` manifests, showcase website + MkDocs docs site, MIT crawler-user-agents bot/AI-crawler detection, SDK transport hardening |
 | `v1.0.0` | 2026-12-26 | First public release: single Go binary, 5 challenge providers, explainable risk engine, Shadow DOM widget, admin dashboard, Go SDK + React/Vue/Svelte wrappers, Docker/GHCR images, multi-OS binaries |
 

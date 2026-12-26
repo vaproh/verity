@@ -231,3 +231,23 @@ func FuzzMergeConfig(f *testing.F) {
 		}
 	})
 }
+
+func TestForceChallengeValidation(t *testing.T) {
+	cfg := DefaultSiteConfig()
+	for _, v := range []string{"", "auto", ProviderPoW, ProviderArithmetic, ProviderImage, ProviderText, ProviderAudio} {
+		cfg.Challenge.ForceChallenge = v
+		cfg.Challenge.AudioAlternative = true
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("force_challenge=%q rejected: %v", v, err)
+		}
+	}
+	cfg.Challenge.ForceChallenge = "video"
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "force_challenge") {
+		t.Fatalf("expected force_challenge validation error, got %v", err)
+	}
+	cfg.Challenge.ForceChallenge = ProviderAudio
+	cfg.Challenge.AudioAlternative = false
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "audio_alternative") {
+		t.Fatalf("audio force without audio alternative must fail, got %v", err)
+	}
+}

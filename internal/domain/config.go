@@ -66,6 +66,7 @@ type AudioConfig struct {
 // ChallengeConfig controls provider selection and provider settings.
 type ChallengeConfig struct {
 	PassiveApproval  bool             `json:"passive_approval"`
+	ForceChallenge   string           `json:"force_challenge"` // "", "auto", "pow", "arithmetic", "image", "text" or "audio"
 	InteractiveOrder []string         `json:"interactive_order"`
 	StrongOrder      []string         `json:"strong_order"`
 	AudioAlternative bool             `json:"audio_alternative"`
@@ -137,6 +138,7 @@ func DefaultSiteConfig() SiteConfig {
 		},
 		Challenge: ChallengeConfig{
 			PassiveApproval:  true,
+			ForceChallenge:   "",
 			InteractiveOrder: []string{ProviderArithmetic, ProviderImage, ProviderText},
 			StrongOrder:      []string{ProviderImage, ProviderText},
 			AudioAlternative: true,
@@ -234,6 +236,14 @@ func (c *SiteConfig) Validate() error {
 		if !isInteractiveProvider(t) {
 			return fmt.Errorf("challenge.strong_order contains unsupported provider %q", t)
 		}
+	}
+	switch ch.ForceChallenge {
+	case "", "auto", ProviderPoW, ProviderArithmetic, ProviderImage, ProviderText, ProviderAudio:
+	default:
+		return fmt.Errorf("challenge.force_challenge must be empty, auto, pow, arithmetic, image, text or audio")
+	}
+	if ch.ForceChallenge == ProviderAudio && !ch.AudioAlternative {
+		return fmt.Errorf("challenge.force_challenge audio requires challenge.audio_alternative to be enabled")
 	}
 	if ch.PoW.Difficulty < 10 || ch.PoW.Difficulty > 24 {
 		return fmt.Errorf("challenge.pow.difficulty must be between 10 and 24")

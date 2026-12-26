@@ -656,6 +656,18 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 	if bandAction == domain.BandPassive && !cfg.Challenge.PassiveApproval {
 		bandAction = domain.BandMonitor
 	}
+	// Per-site manual override: always present a challenge even when the risk
+	// band would allow passive approval or the silent monitor flow. The score,
+	// band and decision log are unchanged; a block-band request is still blocked.
+	forced := strings.TrimSpace(cfg.Challenge.ForceChallenge)
+	if forced != "" {
+		usePassive = false
+		if bandAction == domain.BandPassive || bandAction == domain.BandMonitor {
+			if forced == "auto" {
+				bandAction = domain.BandChallenge
+			}
+		}
+	}
 
 	if report.Band == domain.BandBlock {
 		decision := e.decisionData(session.ID, "", report)
@@ -707,7 +719,20 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 	}
 
 	// 6. Create challenge state through the selected provider.
-	provider, strength, perr := e.selectProvider(cfg, bandAction, req.PreferredType)
+	var (
+		provider providers.Provider
+		strength string
+		perr     error
+	)
+	if forced != "" && forced != "auto" {
+		if fp, fs, ok := e.selectForcedProvider(cfg, forced, report.Band); ok {
+			provider, strength = fp, fs
+		} else {
+			provider, strength, perr = e.selectProvider(cfg, bandAction, req.PreferredType)
+		}
+	} else {
+		provider, strength, perr = e.selectProvider(cfg, bandAction, req.PreferredType)
+	}
 	if perr != nil {
 		e.log.Error("provider selection failed", "error", perr)
 		return nil, internalErr(perr)
@@ -751,10 +776,16 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 	}
 	audits := []*domain.AuditLog{
 		e.buildAudit(site.ID, "system", "risk.decision", "info", "risk evaluated", e.decisionData(session.ID, chID, report)),
-		e.buildAudit(site.ID, "system", "challenge.issued", "info", "challenge issued", map[string]any{
-			"challenge_id": chID, "provider": provider.Type(), "strength": strength,
-			"risk_score": report.Score, "risk_band": report.Band, "signals": topSignals(report, 4),
-		}),
+		e.buildAudit(site.ID, "system", "challenge.issued", "info", "challenge issued", func() map[string]any {
+			data := map[string]any{
+				"challenge_id": chID, "provider": provider.Type(), "strength": strength,
+				"risk_score": report.Score, "risk_band": report.Band, "signals": topSignals(report, 4),
+			}
+			if forced != "" {
+				data["force_challenge"] = forced
+			}
+			return data
+		}()),
 	}
 	// One transaction: new session (if any), CREATED → ISSUED challenge, audits.
 	if err := e.store.CreateIssuedChallenge(ctx, newSession, ch, audits, now); err != nil {
@@ -787,6 +818,29 @@ func (e *Engine) rateLimited(ctx context.Context, siteID, scope, ipHash string, 
 		})
 	}
 	return &Error{Code: CodeRateLimited, Message: "too many requests", Status: http.StatusTooManyRequests, RetryAfter: secs}
+}
+
+// selectForcedProvider returns the manually configured challenge provider for
+// a site, regardless of the interactive/strong order lists. High-risk requests
+// keep the stronger parameters of the strong band.
+func (e *Engine) selectForcedProvider(cfg *domain.SiteConfig, forced, band string) (providers.Provider, string, bool) {
+	switch forced {
+	case domain.ProviderPoW, domain.ProviderArithmetic, domain.ProviderImage, domain.ProviderText, domain.ProviderAudio:
+	default:
+		return nil, "", false
+	}
+	if forced == domain.ProviderAudio && !cfg.Challenge.AudioAlternative {
+		return nil, "", false
+	}
+	p, ok := e.registry.Get(forced)
+	if !ok {
+		return nil, "", false
+	}
+	strength := providers.StrengthInteractive
+	if band == domain.BandStrong {
+		strength = providers.StrengthStrong
+	}
+	return p, strength, true
 }
 
 func (e *Engine) selectProvider(cfg *domain.SiteConfig, band, preferred string) (providers.Provider, string, error) {

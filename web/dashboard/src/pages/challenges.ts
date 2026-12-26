@@ -78,6 +78,16 @@ function rangeNumber(opts: { label: string; min: number; max: number; value: num
   return { el: h("div", { class: "range-row" }, range, num) };
 }
 
+const FORCE_CHALLENGES: { value: string; label: string }[] = [
+  { value: "", label: "Off — follow the risk bands" },
+  { value: "auto", label: "Any interactive challenge" },
+  { value: "image", label: "Image selection" },
+  { value: "text", label: "Text recognition" },
+  { value: "arithmetic", label: "Arithmetic" },
+  { value: "audio", label: "Audio" },
+  { value: "pow", label: "Proof of work" },
+];
+
 function optionLabel(type: string): string {
   switch (type) {
     case "arithmetic":
@@ -164,6 +174,8 @@ export function mount(ctx: PageCtx): void {
     const errs: string[] = [];
     const c = state.challenge;
     const int = Number.isInteger;
+    if (!FORCE_CHALLENGES.some((o) => o.value === (c.force_challenge ?? ""))) errs.push("Choose a valid always-required challenge.");
+    if (c.force_challenge === "audio" && !c.audio_alternative) errs.push("Audio alternative must be enabled to always require the audio challenge.");
     if (c.interactive_order.length === 0) errs.push("Choose at least one interactive challenge.");
     if (c.strong_order.length === 0) errs.push("Choose at least one strong challenge.");
     if (c.arithmetic.operations.length === 0) errs.push("Choose at least one arithmetic operation.");
@@ -200,6 +212,23 @@ export function mount(ctx: PageCtx): void {
       description: "Offer an audio digit challenge as an accessible alternative to visual challenges.",
       onChange: (v) => set((c) => (c.audio_alternative = v)),
     });
+    const forceSelect = h("select", {
+      class: "input select",
+      id: uid("force-challenge"),
+      on: {
+        change: () => {
+          set((c) => (c.force_challenge = forceSelect.value));
+          forceGroup.setError(null);
+        },
+      },
+    });
+    for (const o of FORCE_CHALLENGES) forceSelect.append(h("option", { text: o.label, attrs: { value: o.value } }));
+    forceSelect.value = ch.force_challenge ?? "";
+    const forceGroup = groupBlock({
+      label: "Always require a challenge",
+      control: forceSelect,
+      hint: "Optional manual override. The risk score is still evaluated and logged, but instead of passive approval or the silent proof of work every visitor must complete this challenge. Requests in the block band are still blocked.",
+    });
     const interactiveChips = chips({
       options: INTERACTIVE_TYPES.map((t) => ({ value: t as string, label: optionLabel(t) })),
       values: ch.interactive_order,
@@ -229,6 +258,8 @@ export function mount(ctx: PageCtx): void {
         "div",
         { class: "stack" },
         h("div", { class: "toggle-list" }, passiveToggle.el, audioAltToggle.el),
+        h("hr", { class: "divider" }),
+        forceGroup.el,
         h("hr", { class: "divider" }),
         h("div", { class: "form-grid" }, interactiveGroup.el, strongGroup.el),
       ),
@@ -429,6 +460,7 @@ export function mount(ctx: PageCtx): void {
 
     markErrors = (errs: string[]): void => {
       const has = (needle: string): string | null => errs.find((e) => e.includes(needle)) ?? null;
+      forceGroup.setError(has("always-required") ?? has("always require"));
       interactiveGroup.setError(has("interactive challenge"));
       strongGroup.setError(has("strong challenge"));
       arithOpsGroup.setError(has("arithmetic operation"));

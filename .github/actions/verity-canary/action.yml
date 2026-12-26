@@ -1,0 +1,41 @@
+name: Verity canary
+description: Plant a Verity repository service marker (canary) in the checked-out repository.
+author: Verity
+
+inputs:
+  verity-url:
+    description: Base URL of the Verity server, for example https://captcha.example.com
+    required: true
+  username:
+    description: Admin username
+    required: false
+    default: admin
+  password:
+    description: Admin password; pass it from a repository secret
+    required: true
+  site-id:
+    description: Site id to plant the marker on; defaults to the first site returned by the admin API
+    required: false
+    default: ""
+  label:
+    description: Label for the new marker
+    required: false
+    default: repo-marker
+  directory:
+    description: Repository directory that receives the marker files
+    required: false
+    default: "."
+
+runs:
+  using: composite
+  steps:
+    - name: Plant canary
+      shell: bash
+      env:
+        VERITY_URL: ${{ inputs.verity-url }}
+        VERITY_ADMIN_USERNAME: ${{ inputs.username }}
+        VERITY_ADMIN_PASSWORD: ${{ inputs.password }}
+        VERITY_SITE_ID: ${{ inputs.site-id }}
+        VERITY_LABEL: ${{ inputs.label }}
+        VERITY_DIRECTORY: ${{ inputs.directory }}
+      run: node "${{ github.action_path }}/run.mjs"

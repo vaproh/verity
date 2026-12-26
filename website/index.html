@@ -62,6 +62,7 @@
       <a href="#features">Features</a>
       <a href="#how">How it works</a>
       <a href="#packs">Packs</a>
+      <a href="#arena">Arena</a>
       <a href="docs/">Docs</a>
       <a class="nav-gh" href="https://github.com/vaproh/verity"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>GitHub</a>
       <a class="btn btn-primary btn-sm nav-cta" href="#deploy">Quick start</a>
@@ -835,6 +836,124 @@ app = VerityWSGIMiddleware(
     </div>
   </section>
 
+  <!-- ============================== ARENA ============================== -->
+  <section class="section section-sunk arena" id="arena" aria-labelledby="arena-title">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <p class="overline"><span class="ov-mark" aria-hidden="true"></span>Arena · cost-to-abuse</p>
+          <h2 id="arena-title">Make automation pay per pass.<br><em>Then watch where it wanders.</em></h2>
+        </div>
+        <p class="lede">Challenges raise the price of a verification token. Integrity checks go one step further: a service marker — a canary key left in a stale-looking internal note — is something a real visitor never reads, so a hit is a clean signal that an automated reader followed it. The arena is a small client-side illustration of both halves. The reproducible measurements come from <code>scripts/attack-lab</code>.</p>
+      </div>
+
+      <div class="arena-grid">
+        <article class="arena-game" aria-labelledby="arena-game-title">
+          <div class="arena-game-head">
+            <div>
+              <p class="arena-kicker">Simulated · client-side only · no network</p>
+              <h3 id="arena-game-title">Service check</h3>
+            </div>
+            <span class="arena-badge mono">Demo</span>
+          </div>
+          <p class="arena-game-copy" id="arena-game-help">Watch three service markers light up in order, then select the same tiles in the same order. This is a pattern game for the page, not a real Verity challenge and not a security control.</p>
+          <div class="arena-board" id="arena-board" role="group" aria-label="Service check tiles" aria-describedby="arena-game-help" tabindex="-1"></div>
+          <div class="arena-controls">
+            <button type="button" class="btn btn-primary" id="arena-start">Start service check</button>
+            <button type="button" class="btn btn-secondary" id="arena-reset" hidden>Reset</button>
+          </div>
+          <p class="arena-status" id="arena-status" role="status" aria-live="polite" aria-atomic="true">Ready when you are. Start the check to begin.</p>
+          <div class="arena-result" id="arena-result" hidden>
+            <p class="arena-result-label mono">Canary tripped · simulated</p>
+            <p class="arena-result-key mono" id="arena-result-key"></p>
+            <p class="arena-result-note">Canary tripped — this would block the session on a real site. Nothing was sent anywhere: the key above was generated in your browser for this demo and is not valid.</p>
+          </div>
+        </article>
+
+        <div class="arena-side">
+          <article class="arena-note">
+            <p class="arena-kicker">How the experiment works</p>
+            <h3>Two prices, one session</h3>
+            <ol class="arena-steps">
+              <li><strong>Cost to pass.</strong> Risk bands, proof-of-work and interactive challenges make every automated pass slower and more expensive for the client.</li>
+              <li><strong>Cost of being seen.</strong> A repository marker looks like an old verifier endpoint. Real visitors never open it; a reader that does records a hit and gives the next decision one more reason to add friction.</li>
+              <li><strong>Measure, don’t assume.</strong> The attack lab runs bounded probes — from bare HTTP to a headless browser — against your own deployment and prints the same table as below with real outcomes.</li>
+            </ol>
+            <div class="arena-links">
+              <a class="link-arrow" href="https://github.com/vaproh/verity/tree/main/scripts/attack-lab">scripts/attack-lab on GitHub <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <div class="arena-table-head">
+        <div>
+          <p class="arena-kicker">Arena table</p>
+          <h3 id="arena-table-title">What different clients tend to get</h3>
+        </div>
+        <p class="arena-sample mono">Sample data for illustration · reproducible via <code>scripts/attack-lab</code></p>
+      </div>
+      <div class="table-wrap" role="region" aria-labelledby="arena-table-title" tabindex="0">
+        <table class="perf-table arena-table">
+          <caption class="sr-only">Sample cost-to-abuse data. These numbers illustrate the table layout; they are not measurements. Reproduce real results with scripts/attack-lab against your own deployment.</caption>
+          <thead>
+            <tr>
+              <th scope="col">Client style</th>
+              <th scope="col">Successes / attempts</th>
+              <th scope="col">Ticket challenges</th>
+              <th scope="col">Avg ms</th>
+              <th scope="col">Canary trips</th>
+              <th scope="col">Cost per pass</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Bare HTTP <code>curl</code> or <code>fetch</code></th>
+              <td class="mono" data-label="Successes">0 / 10</td>
+              <td class="mono" data-label="Challenges">10</td>
+              <td class="mono" data-label="Avg ms">41</td>
+              <td class="mono" data-label="Canary trips">3</td>
+              <td data-label="Cost per pass">Seconds of scripting</td>
+            </tr>
+            <tr>
+              <th scope="row">Markdown fetch <code>Moli, Lightpanda</code></th>
+              <td class="mono" data-label="Successes">0 / 10</td>
+              <td class="mono" data-label="Challenges">10</td>
+              <td class="mono" data-label="Avg ms">190</td>
+              <td class="mono" data-label="Canary trips">2</td>
+              <td data-label="Cost per pass">One tool call</td>
+            </tr>
+            <tr>
+              <th scope="row">Headless Chromium <code>Playwright</code></th>
+              <td class="mono" data-label="Successes">0 / 10</td>
+              <td class="mono" data-label="Challenges">9</td>
+              <td class="mono" data-label="Avg ms">610</td>
+              <td class="mono" data-label="Canary trips">0</td>
+              <td data-label="Cost per pass">Browser launch plus page load</td>
+            </tr>
+            <tr>
+              <th scope="row">DOM agent <code>Browser Use, Stagehand-style</code></th>
+              <td class="mono" data-label="Successes">5 / 10</td>
+              <td class="mono" data-label="Challenges">4</td>
+              <td class="mono" data-label="Avg ms">8,900</td>
+              <td class="mono" data-label="Canary trips">1</td>
+              <td data-label="Cost per pass">Model calls per step</td>
+            </tr>
+            <tr>
+              <th scope="row">Vision agent <code>computer use</code></th>
+              <td class="mono" data-label="Successes">6 / 10</td>
+              <td class="mono" data-label="Challenges">3</td>
+              <td class="mono" data-label="Avg ms">26,400</td>
+              <td class="mono" data-label="Canary trips">0</td>
+              <td data-label="Cost per pass">Screenshot plus model calls per step</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="arena-foot">Sample figures only — not measured results. Run the lab against your own site for real numbers; it caps attempts (10 by default, 50 maximum) and is meant for targets you own or are authorized to test. Canary trips count attempts that read or replayed a service marker while probing.</p>
+    </div>
+  </section>
+
   <!-- ============================== SECURITY ============================== -->
   <section class="section band-ink" id="security" aria-labelledby="security-title">
     <div class="wrap">
@@ -1024,6 +1143,7 @@ WantedBy=multi-user.target</code></pre>
           <li><a href="#providers">Challenge providers</a></li>
           <li><a href="#console">Inside the console</a></li>
           <li><a href="#packs">Image packs</a></li>
+          <li><a href="#arena">Arena</a></li>
           <li><a href="#security">Security</a></li>
         </ul>
       </nav>
@@ -1164,5 +1284,6 @@ WantedBy=multi-user.target</code></pre>
 </dialog>
 
 <script src="assets/js/site.js" defer></script>
+<script src="assets/js/arena.js" defer></script>
 </body>
 </html>

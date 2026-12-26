@@ -35,6 +35,8 @@ Your backend ──POST /siteverify──▶ Engine ──▶ atomic single-use 
 
 Scores are sums of deterministic rule contributions (`points × confidence × weight`). Every signal records name, category, value, confidence, availability, disposition (`normal`, `suspicious`, `confirmed_abuse`, `unknown`) and explanation. Unavailable signals contribute zero; missing evidence never increases risk by itself. Rules live in `internal/risk/policies`; collectors live in `internal/risk/collectors`.
 
+The user-agent collector parses the User-Agent server-side only: mainstream browsers, OS and mobile/Chromium flags are detected directly (with `mssola/useragent` as fallback), HTTP libraries and CLI clients are matched from a token list, automation markers (headless Chrome, Puppeteer, Playwright, Selenium, WebDriver, Cypress, HtmlUnit, jsdom, …) are matched from a short list, and known crawlers/bots — including AI crawlers such as GPTBot, ClaudeBot, PerplexityBot, CCBot, Bytespider, Amazonbot and Meta-ExternalAgent — are matched from ~380 lowercase literal tokens generated from the MIT-licensed `crawler-user-agents` dataset (`scripts/gen-crawlers.mjs` → `internal/risk/collectors/useragent/crawlers_gen.go`). The token sets are bucketed by first byte and scanned in one pass (~11 µs for a clean browser UA on the reference host). Client-side browser reports are never used for classification and can only add risk.
+
 Client telemetry (`browser` object) is a claim, never proof: it can only be one low-weight signal and can never directly approve a request. The server never accepts a client-supplied score.
 
 ## Challenge lifecycle

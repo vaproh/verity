@@ -19,6 +19,12 @@ var automationIDs = []string{
 	"selenium",
 	"webdriver",
 	"cypress",
+	"htmlunit",
+	"slimerjs",
+	"casperjs",
+	"pyppeteer",
+	"zombie.js",
+	"jsdom",
 }
 
 // httpLibraryTokens is the ordered list of HTTP library identifiers. Longer,
@@ -32,14 +38,28 @@ var httpLibraryTokens = []string{
 	"node-fetch",
 	"libwww-perl",
 	"postmanruntime",
+	"download ninja",
+	"simplecrawler",
+	"trafilatura",
+	"crawler4j",
+	"btwebclient",
+	"pcore-http",
+	"httpunit",
+	"phpcrawl",
+	"mechanize",
+	"anyevent",
 	"httpie",
+	"httrack",
+	"larbin",
 	"okhttp",
 	"aiohttp",
 	"scrapy",
+	"colly",
 	"reqwest",
 	"axios",
 	"undici",
 	"httpx",
+	"ahc/",
 	"wget",
 	"curl",
 	"java/",
@@ -77,6 +97,36 @@ func firstMatch(lower string, tokens []string) (string, bool) {
 	for _, t := range tokens {
 		if strings.Contains(lower, t) {
 			return t, true
+		}
+	}
+	return "", false
+}
+
+// buildTokenIndex buckets lowercase literal tokens by their first byte so a
+// User-Agent is scanned once instead of running one strings.Contains per token.
+func buildTokenIndex(tokens []string) *[256][]string {
+	idx := new([256][]string)
+	for _, t := range tokens {
+		if t != "" {
+			idx[t[0]] = append(idx[t[0]], t)
+		}
+	}
+	return idx
+}
+
+var (
+	crawlerTokenIndex    = buildTokenIndex(crawlerTokens)
+	automationTokenIndex = buildTokenIndex(automationTokens)
+)
+
+// firstIndexedMatch scans an already-lowercased string left to right, testing
+// only tokens that start with the byte at the current position.
+func firstIndexedMatch(s string, idx *[256][]string) (string, bool) {
+	for i := 0; i < len(s); i++ {
+		for _, t := range idx[s[i]] {
+			if len(t) <= len(s)-i && s[i:i+len(t)] == t {
+				return t, true
+			}
 		}
 	}
 	return "", false
@@ -173,12 +223,18 @@ func Classify(ua string) Client {
 	if id, ok := firstMatch(lower, automationIDs); ok {
 		c.Automation = true
 		c.AutomationID = id
+	} else if id, ok := firstIndexedMatch(lower, automationTokenIndex); ok {
+		c.Automation = true
+		c.AutomationID = id
 	}
 	if id, ok := firstMatch(lower, httpLibraryTokens); ok {
 		c.HTTPLibrary = true
 		c.HTTPLibraryID = id
 	}
 	if id, ok := firstMatch(lower, crawlerIDs); ok {
+		c.Crawler = true
+		c.CrawlerID = id
+	} else if id, ok := firstIndexedMatch(lower, crawlerTokenIndex); ok {
 		c.Crawler = true
 		c.CrawlerID = id
 	}

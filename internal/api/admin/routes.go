@@ -28,6 +28,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admin/sites/{id}/agents/summary", h.authed(h.AgentSummary))
 	mux.HandleFunc("GET /api/v1/admin/agents/catalog", h.authed(h.AgentCatalog))
 	mux.HandleFunc("POST /api/v1/admin/agents/simulate", h.authed(h.SimulateAgent))
+	mux.HandleFunc("POST /api/v1/admin/sites/{id}/policies/evaluate", h.authed(h.EvaluatePolicy))
+	mux.HandleFunc("GET /api/v1/admin/policies/presets", h.authed(h.PolicyPresets))
 	mux.HandleFunc("GET /api/v1/admin/sites/{id}/keys", h.authed(h.ListKeys))
 	mux.HandleFunc("POST /api/v1/admin/sites/{id}/keys/rotate", h.authed(h.RotateKeys))
 

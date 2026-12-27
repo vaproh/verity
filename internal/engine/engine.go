@@ -588,6 +588,7 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 	newClientTier := false
 	trustedClientTier := false
 	clientHash := ""
+	clientState := ""
 	if e.Hardened() {
 		fpHash = e.FingerprintHash(req.Fingerprint)
 		e.traffic.setThresholds(site.ID, cfg.Traffic.GuardedAbusePerMin, cfg.Traffic.AttackAbusePerMin)
@@ -597,7 +598,6 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 		}
 		clientID := strings.TrimSpace(req.ClientID)
 		validClient := e.ValidClientID(clientID)
-		clientState := ""
 		if validClient {
 			clientHash = token.Hash(clientID)
 			st, serr := e.store.ClientState(ctx, site.ID, clientHash)
@@ -854,6 +854,7 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 	// Per-site manual override: always present a challenge even when the risk
 	// band would allow passive approval or the silent monitor flow. The score,
 	// band and decision log are unchanged; a block-band request is still blocked.
+	policyHarder := 0
 	forced := strings.TrimSpace(cfg.Challenge.ForceChallenge)
 	if forced != "" {
 		usePassive = false
@@ -874,6 +875,67 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 			_ = e.store.TouchSession(ctx, session.ID, now)
 		}
 		return nil, &Error{Code: CodeRiskBlocked, Message: "request blocked by risk policy", Status: http.StatusTooManyRequests, RetryAfter: 60}
+	}
+
+	// 5a. Ordered site policy rules (v3). Risk block-band still wins; rules
+	// can allow, challenge, block, flag, step cost up or issue limited tokens.
+	if pd, perr := e.evaluateSitePolicy(ctx, site.ID, cfg, req, hostname, action, report, clientState, now); perr != nil {
+		return nil, internalErr(perr)
+	} else if pd != nil {
+		if pd.Matched || pd.Action != "allow" {
+			e.audit(ctx, site.ID, "system", "policy.decision", policyAuditLevel(pd.Action), "site policy evaluated", map[string]any{
+				"site_id": site.ID, "challenge_action": action, "decision": pd.Action, "matched": pd.Matched,
+				"rule_id": pd.RuleID, "harder": pd.Harder, "provider": pd.ChallengeProvider, "score": pd.Score,
+				"trace": pd.Trace,
+			})
+		}
+		switch pd.Action {
+		case "block", "maze":
+			if newSession == nil {
+				_ = e.store.TouchSession(ctx, session.ID, now)
+			}
+			return nil, &Error{Code: CodePolicyBlocked, Message: "request blocked by policy", Status: http.StatusForbidden}
+		case "allow", "limited":
+			ap := EffectiveActionPolicy(cfg, action)
+			minAss := assuranceFromPolicy(ap.MinAssurance)
+			if minAss <= 1 && !fingerprintSuspicious(req.Fingerprint) {
+				if berr := e.enforceMintBudgets(ctx, site.ID, action, req.HTTP.IP, cfg.Traffic.AutoEscalate, ap, now); berr != nil {
+					return nil, berr
+				}
+				agP := agentDecision{Matched: true, Class: "policy", Crawler: pd.RuleID, Verified: true, Action: pd.Action}
+				agP.Limits = domain.AgentLimits{PerMinute: pd.Limits.PerMinute, PerDay: pd.Limits.PerDay}
+				return e.issuePolicyToken(ctx, site, cfg, agP, action, hostname, session, newSession, newToken, report, now, fpHash, clientHash, req.HTTP.IP)
+			}
+			// An assurance floor or suspicious fingerprint still requires a challenge.
+			usePassive = false
+			if bandRank(domain.BandChallenge) > bandRank(bandAction) {
+				bandAction = domain.BandChallenge
+			}
+		case "challenge":
+			usePassive = false
+			if bandRank(domain.BandChallenge) > bandRank(bandAction) {
+				bandAction = domain.BandChallenge
+			}
+			if pd.ChallengeProvider != "" && pd.ChallengeProvider != "auto" {
+				forced = pd.ChallengeProvider
+			}
+			policyHarder += pd.Harder
+		case "harder":
+			usePassive = false
+			if bandAction == domain.BandPassive {
+				bandAction = domain.BandMonitor
+			}
+			if pd.ChallengeProvider != "" && pd.ChallengeProvider != "auto" {
+				forced = pd.ChallengeProvider
+			}
+			if pd.Harder > 0 {
+				policyHarder += pd.Harder
+			} else {
+				policyHarder++
+			}
+		case "flag":
+			// Observe-only: risk and challenge behavior are unchanged.
+		}
 	}
 
 	// 5b. Agent-hardened policy: agent verdict, assurance floor and mint budgets.
@@ -1062,6 +1124,7 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 		if report.Score >= cfg.Risk.Thresholds.Monitor {
 			diff++
 		}
+		diff += policyHarder
 		if newClientTier {
 			diff++
 		}

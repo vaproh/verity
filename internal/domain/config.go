@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/vaproh/verity/internal/policy"
 )
 
 // ColorConfig holds widget theme colors (hex CSS colors).
@@ -114,6 +116,7 @@ type SiteConfig struct {
 	ActionPolicy ActionPolicies    `json:"action_policy"`
 	AgentPolicy  AgentPolicyConfig `json:"agent_policy"`
 	Traffic      TrafficConfig     `json:"traffic"`
+	Policies     PolicyConfig      `json:"policies"`
 	Origins      []string          `json:"origins"`
 	Hostnames    []string          `json:"hostnames"`
 }
@@ -220,6 +223,53 @@ func validPackName(s string) bool {
 // AudioLanguages are the bundled audio languages.
 var AudioLanguages = []string{"en", "hi", "es", "fr", "de", "pt"}
 
+// PolicyConfig is an ordered first-match policy rules document. Version 0 (the
+// default) disables the rules engine so v2 behavior is unchanged until a site
+// opts into rules.
+type PolicyConfig struct {
+	Version       int                 `json:"version"`
+	DefaultAction string              `json:"default_action"`
+	Rules         []PolicyRule        `json:"rules"`
+	SharedLists   map[string][]string `json:"shared_lists,omitempty"`
+	Weights       map[string]int      `json:"weights,omitempty"`
+}
+
+// PolicyRule is one ordered rule. Expression uses the CEL-like subset
+// documented in docs/POLICY_RULES.md.
+type PolicyRule struct {
+	ID                string       `json:"id"`
+	Description       string       `json:"description,omitempty"`
+	Priority          int          `json:"priority,omitempty"`
+	Enabled           bool         `json:"enabled"`
+	Expression        string       `json:"expression"`
+	Action            string       `json:"action"`
+	Weight            int          `json:"weight,omitempty"`
+	ChallengeProvider string       `json:"challenge_provider,omitempty"`
+	Harder            int          `json:"harder,omitempty"`
+	Limits            PolicyLimits `json:"limits,omitempty"`
+	Reason            string       `json:"reason,omitempty"`
+}
+
+// PolicyLimits caps limited policy tokens.
+type PolicyLimits struct {
+	PerMinute int `json:"per_minute,omitempty"`
+	PerHour   int `json:"per_hour,omitempty"`
+	PerDay    int `json:"per_day,omitempty"`
+}
+
+// ToPolicy converts the JSON document into the policy engine's type.
+func (p PolicyConfig) ToPolicy() policy.Policy {
+	b, _ := json.Marshal(p)
+	var out policy.Policy
+	_ = json.Unmarshal(b, &out)
+	return out
+}
+
+// DefaultPolicyConfig returns a disabled policy document.
+func DefaultPolicyConfig() PolicyConfig {
+	return PolicyConfig{Version: 0, DefaultAction: "allow", Rules: []PolicyRule{}, SharedLists: map[string][]string{}}
+}
+
 // DefaultSiteConfig returns the configuration used for new sites.
 func DefaultSiteConfig() SiteConfig {
 	return SiteConfig{
@@ -265,6 +315,7 @@ func DefaultSiteConfig() SiteConfig {
 		ActionPolicy: ActionPolicies{Default: DefaultActionPolicy(), Actions: map[string]ActionPolicy{}},
 		AgentPolicy:  DefaultAgentPolicy(),
 		Traffic:      TrafficConfig{AutoEscalate: true, TicketDifficulty: 8, GuardedAbusePerMin: 30, AttackAbusePerMin: 120},
+		Policies:     DefaultPolicyConfig(),
 		Origins:      []string{},
 		Hostnames:    []string{},
 	}
@@ -280,6 +331,12 @@ func (c SiteConfig) Clone() SiteConfig {
 	}
 	if out.ActionPolicy.Actions == nil {
 		out.ActionPolicy.Actions = map[string]ActionPolicy{}
+	}
+	if out.Policies.SharedLists == nil {
+		out.Policies.SharedLists = map[string][]string{}
+	}
+	if out.Policies.Rules == nil {
+		out.Policies.Rules = []PolicyRule{}
 	}
 	return out
 }
@@ -537,6 +594,14 @@ func (c *SiteConfig) Validate() error {
 			}
 		}
 	}
+	if err := validatePolicies(&c.Policies); err != nil {
+		return err
+	}
+	if ctl := c.Policies.ToPolicy(); ctl.Version != 0 || len(ctl.Rules) > 0 || ctl.DefaultAction != "allow" {
+		if err := policy.Validate(ctl); err != nil {
+			return fmt.Errorf("policies: %w", err)
+		}
+	}
 	if c.Traffic.TicketDifficulty < 4 || c.Traffic.TicketDifficulty > 12 {
 		return fmt.Errorf("traffic.ticket_difficulty must be between 4 and 12")
 	}
@@ -677,4 +742,74 @@ func mergePatch(dst, patch map[string]any) map[string]any {
 		dst[k] = v
 	}
 	return dst
+}
+
+func validatePolicies(p *PolicyConfig) error {
+	if p.Version == 0 && len(p.Rules) == 0 && (p.DefaultAction == "" || p.DefaultAction == "allow") {
+		return nil
+	}
+	if p.Version != 0 && p.Version != 1 {
+		return fmt.Errorf("policies.version must be 0 or 1")
+	}
+	if p.DefaultAction == "" {
+		p.DefaultAction = "allow"
+	}
+	if !contains([]string{"allow", "challenge", "block", "flag", "maze"}, p.DefaultAction) {
+		return fmt.Errorf("policies.default_action must be allow, challenge, block, flag or maze")
+	}
+	if len(p.Rules) > 100 {
+		return fmt.Errorf("policies.rules must contain at most 100 rules")
+	}
+	seen := map[string]bool{}
+	for i, r := range p.Rules {
+		if r.ID == "" || len(r.ID) > 64 || seen[r.ID] {
+			return fmt.Errorf("policies.rules[%d].id must be a unique non-empty string up to 64 characters", i)
+		}
+		if strings.ContainsAny(r.ID, " \t\r\n<>") {
+			return fmt.Errorf("policies.rules[%d].id contains unsupported characters", i)
+		}
+		seen[r.ID] = true
+		trimmed := strings.TrimSpace(r.Expression)
+		if r.Enabled && (trimmed == "" || len(trimmed) > 1024) {
+			return fmt.Errorf("policies.rules[%d].expression must be 1..1024 characters", i)
+		}
+		if !contains([]string{"allow", "challenge", "block", "flag", "harder", "limited", "maze", "weigh"}, r.Action) {
+			return fmt.Errorf("policies.rules[%d].action must be allow, challenge, block, flag, harder, limited, maze or weigh", i)
+		}
+		if r.ChallengeProvider != "" && !contains([]string{"auto", "pow", "image", "text", "arithmetic", "audio"}, r.ChallengeProvider) {
+			return fmt.Errorf("policies.rules[%d].challenge_provider is not supported", i)
+		}
+		if r.Harder < 0 || r.Harder > 4 {
+			return fmt.Errorf("policies.rules[%d].harder must be between 0 and 4", i)
+		}
+		if r.Weight < -100 || r.Weight > 100 {
+			return fmt.Errorf("policies.rules[%d].weight must be between -100 and 100", i)
+		}
+		if r.Limits.PerMinute < 0 || r.Limits.PerHour < 0 || r.Limits.PerDay < 0 {
+			return fmt.Errorf("policies.rules[%d].limits must not be negative", i)
+		}
+		if len(r.Description) > 240 || len(r.Reason) > 240 {
+			return fmt.Errorf("policies.rules[%d] description/reason is too long", i)
+		}
+	}
+	if len(p.SharedLists) > 20 {
+		return fmt.Errorf("policies.shared_lists must contain at most 20 lists")
+	}
+	for name, list := range p.SharedLists {
+		if name == "" || len(name) > 64 || strings.ContainsAny(name, " \t\r\n") {
+			return fmt.Errorf("policies.shared_lists contains an invalid list name %q", name)
+		}
+		if len(list) > 500 {
+			return fmt.Errorf("policies.shared_lists.%s must contain at most 500 entries", name)
+		}
+	}
+	if len(p.Weights) > 50 {
+		return fmt.Errorf("policies.weights must contain at most 50 entries")
+	}
+	for name, w := range p.Weights {
+		if name == "" || len(name) > 64 || w < -100 || w > 100 {
+			return fmt.Errorf("policies.weights.%s must be between -100 and 100", name)
+		}
+	}
+	return nil
 }

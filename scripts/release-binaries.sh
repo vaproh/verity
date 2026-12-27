@@ -3,6 +3,7 @@
 # into dist/. Requires Go (no CGO, pure-Go SQLite).
 set -euo pipefail
 
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="${1:-${GITHUB_REF_NAME:-dev}}"
 OUT="${2:-dist}"
 mkdir -p "$OUT"
@@ -29,6 +30,6 @@ for target in "${targets[@]}"; do
   fi
   rm -rf "$stage"
 done
-(cd "$OUT" && "$OLDPWD/scripts/sha3sum.sh" verity_"${VERSION}"_*.tar.gz verity_"${VERSION}"_*.zip > checksums.txt)
+(cd "$OUT" && "$ROOT/scripts/sha3sum.sh" verity_"${VERSION}"_*.tar.gz verity_"${VERSION}"_*.zip > checksums.txt)
 echo "artifacts:"
 ls -lh "$OUT" | grep -E "verity_${VERSION}|checksums" || true

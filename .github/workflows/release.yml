@@ -138,20 +138,32 @@ jobs:
           body: |
             ## Verity ${{ github.ref_name }}
 
-            Self-hosted CAPTCHA platform hardened for the agent era: explainable risk engine, five challenge providers, Shadow DOM widget, admin dashboard, Go/Python/Rust SDKs and React/Vue/Svelte wrappers.
+            Post-quantum verification gateway and agent-economics gateway: one Go binary + SQLite with an explainable risk engine, memory-bound proof of work, ordered policy rules, an embeddable Shadow DOM widget, admin dashboard, Go/Python/Rust SDKs, React/Vue/Svelte wrappers and a reference page gate.
 
-            ### Agent-hardened profile
+            ### Post-quantum cryptography (v3, breaking)
 
-            - `browser_required` + browser evidence, signed client identities with server-tracked `new`/`verified` states, single-use ticket proof-of-work and a strong first-visit challenge (unlabeled odd-one-out image for `mixed` sites).
-            - Per-action assurance/TTL/IP-binding/mint quotas, persistent budgets, automatic traffic modes (`normal → guarded → under_attack`, manual `block_new`) and embedded offline hosting/proxy/crawler reputation.
-            - Balanced crawler/agent policy, privacy-preserving fingerprints and behavior summaries (additive risk only), opaque signed image tile URLs, integrity markers (`/c/<token>`) with planted public repo canaries, and privacy-friendly client state cleanup.
-            - Dashboard **Access** page (action/agent policy, traffic mode, integrity markers, simulator + 24h summary), reference reverse-proxy page gate (`cmd/verity-gate`), canary CLI/GitHub Action, attack lab and showcase Arena live stats.
-            - SDK verdicts (`assurance`, `access`, `agent`) and HTML integrity-marker middleware for Go, Python and Rust.
+            - **SHA3-512** token/key/session/asset hashes and ETags, **HMAC-SHA3-512** cookies/keyed hashes, SHAKE256 salts, **Argon2id** PHC admin passwords (12-200 char policy) and **Argon2id memory-bound proof of work** (`argon2id-memory-bound-v1`, lazy 12 KB `widget-pq.wasm`, difficulty exponent 4..12, desk/mobile friendly).
+            - **ML-DSA-65/87** for `verity pki init` TLS certificates, signed edge tokens and release signatures; ML-KEM-1024 for the strict TLS profile.
+            - **TLS profiles:** strict default (`pq-strict`: ML-KEM-1024 + ML-DSA + AES-256-GCM-SHA384 via `deployments/pq-tls/OpenSSL` terminator); explicit **non-PQ `compat` opt-in** for Caddy/CDN/GitHub Pages/mainstream browsers. No first-party SHA-256, ECC or RSA.
+            - **v2 → v3 migration is breaking:** v3 rotates the install secret, revokes all old site keys, clears sessions/tokens/tickets/client states and requires a new Argon2id admin password hash, a new widget bundle + wasm, and explicit key rotation. Read the runbook: https://vaproh.github.io/verity/docs/MIGRATION_V3/
+
+            ### Policy, gate and platform
+
+            - Ordered site **policy rules** (allow / challenge / block / flag / harder / limited / maze / weigh) with CEL-like expressions, shared lists, presets, rule preview endpoint and dashboard editor.
+            - Adaptive Argon2id difficulty, `browser_required`, signed client identities (`new` → `verified`), per-action assurance/TTL/IP binding/mint quotas, traffic modes, offline hosting/proxy/Tor + generated crawler reputation, optional offline GeoIP/ASN CSV, privacy-preserving fingerprints, opaque tile URLs, canaries and poison frontier.
+            - **Gate:** wall/decision/forward-auth modes, policy files, trusted paths/agents/IPs, live `ai.robots.txt`, deterministic stateless **maze** with poison links and hit logging, 421/host checks, signed `X-Verity-Gate` headers, fail2ban-friendly log.
+            - **Operator platform:** scoped API keys (`vak_`), signed webhooks with retries, read-only share links, CSV/NDJSON exports, site config export/import, beta account risk reporting, SSRF-hardened form proxy, read-only stdio MCP server (`cmd/verity-mcp`), `/health/live` and `/health/ready`, edge tokens and ML-DSA public keys.
+
+            ### Product and UX
+
+            - Checkbox/popup verification with inline or **floating** trigger; per-site accent/shape/density/position/logo/colors/locale/success animation; richer reduced-motion-aware animations.
+            - Dashboard: dark/light/accent themes, density control, policy rule editor + live preview, platform/integrations/accounts pages, richer analytics, CSV export, refreshed motion polish.
+            - Go, Python and Rust SDKs, React/Vue/Svelte wrappers with new widget options, WordPress plugin and Laravel middleware examples, PQ step-up example (no ECC passkeys).
 
             ### Container image
 
             ```bash
-            export VERITY_ADMIN_PASSWORD="$(openssl rand -base64 24)"   # save this value somewhere safe
+            export VERITY_ADMIN_PASSWORD="$(openssl rand -base64 24)"   # save this value safely
             docker run -d --name verity --restart unless-stopped \
               -p 8080:8080 -v verity-data:/data \
               -e VERITY_ENV=production \
@@ -162,15 +174,12 @@ jobs:
 
             Tags: `${{ steps.release.outputs.version }}`, `${{ steps.release.outputs.major_minor }}`, `latest` and `sha-${{ steps.release.outputs.short_sha }}` on GHCR (linux/amd64, linux/arm64). The leading `v` is not part of registry tags; `verity version` reports `v${{ steps.release.outputs.version }}`.
 
-            ### Standalone binaries
+            ### Artifacts and verification
 
-            Attached below (linux/darwin amd64+arm64, windows amd64) with `checksums.txt`, which covers the binaries and both add-on pack archives. Every binary archive bundles the binary, README, LICENSE and `verity.yaml.example`.
+            - Standalone binaries (linux/darwin amd64+arm64, windows amd64) plus `photos-cc0.zip`, `kenney-cc0.zip` and **`checksums.txt` (SHA3-512)**.
+            - Verify: `scripts/sha3sum.sh` output is checked by recomputing `openssl dgst -sha3-512 -r <file>` per line. Optional detached ML-DSA release signature uses `verity pki verify --cert release-signing.crt --in checksums.txt --sig checksums.sig`.
 
-            ### Add-on image packs
-
-            `photos-cc0.zip` (154 CC0 photographs) and `kenney-cc0.zip` (flat CC0 sprites) install in one step: dashboard → Assets → Upload. Both are multi-category packs described by a `pack.json` manifest (`verity-pack/1`).
-
-            [Documentation](https://vaproh.github.io/verity/docs/) · [Website](https://vaproh.github.io/verity/) · [Release runbook](https://vaproh.github.io/verity/docs/RELEASING/)
+            [Documentation](https://vaproh.github.io/verity/docs/) · [PQC](https://vaproh.github.io/verity/docs/PQC/) · [Migration](https://vaproh.github.io/verity/docs/MIGRATION_V3/) · [Website](https://vaproh.github.io/verity/) · [Runbook](https://vaproh.github.io/verity/docs/RELEASING/)
           files: |
             dist/*.tar.gz
             dist/*.zip

@@ -112,7 +112,7 @@
           <div class="spec-row"><dt>Binary</dt><dd>18.74 <small>MB</small></dd></div>
           <div class="spec-row"><dt>Idle memory</dt><dd>22.2 <small>MB RSS</small></dd></div>
           <div class="spec-row"><dt>Passive flow</dt><dd>817 <small>flows/s</small></dd></div>
-          <div class="spec-row"><dt>Widget JS</dt><dd>26.42 <small>KiB gzip</small> + 4.61 <small>KiB wasm</small></dd></div>
+          <div class="spec-row"><dt>Widget JS</dt><dd>26.40 <small>KiB gzip</small> + 4.61 <small>KiB wasm</small></dd></div>
           <div class="spec-row"><dt>Challenge providers</dt><dd>5</dd></div>
           <div class="spec-row"><dt>Runtime dependencies</dt><dd>0</dd></div>
         </dl>
@@ -659,7 +659,7 @@
           <button type="button" class="shot-btn" data-full="assets/img/widget-states.webp" data-caption="Widget states — a verified success card, a matching-pairs image challenge popup and an arithmetic challenge popup in dark mode." aria-label="Enlarge screenshot: Widget states">
             <img src="assets/img/widget-states.webp" alt="Three Verity widget views: a verified success card, a matching-pairs image challenge opened in a popup, and an arithmetic challenge popup in dark mode." width="1200" height="358" loading="lazy" decoding="async">
           </button>
-          <figcaption><span class="fig-no mono">Fig. 7</span><h3>Widget states</h3><p>Verified success, a matching-pairs image challenge popup and an arithmetic challenge popup in dark mode. The widget is 26.42 KiB gzipped JS plus a lazy 4.61 KiB WASM module, Shadow DOM isolated and keyboard-first.</p></figcaption>
+          <figcaption><span class="fig-no mono">Fig. 7</span><h3>Widget states</h3><p>Verified success, a matching-pairs image challenge popup and an arithmetic challenge popup in dark mode. The widget is 26.40 KiB gzipped JS plus a lazy 4.61 KiB WASM module, Shadow DOM isolated and keyboard-first.</p></figcaption>
         </figure>
       </div>
     </div>
@@ -834,9 +834,9 @@ app = VerityWSGIMiddleware(
           <p>1,634 HTTP requests per second end to end (create + redeem), zero errors, zero unexpected challenges.</p>
         </div>
         <div class="stat">
-          <span class="stat-num">26.42 <small>KiB</small></span>
+          <span class="stat-num">26.40 <small>KiB</small></span>
           <span class="stat-label mono">widget JS gzip + 4.61 KiB wasm</span>
-          <p>94.77 KiB / 97,049 bytes raw JS — six locales, embedded CSS, popup + floating trigger, animations and the Argon2id wasm loader. Lazy <code>widget-pq.wasm</code> is 12.32 KB raw / 4.61 KiB gzip. Build fails above 35 KB gzipped JS.</p>
+          <p>94.69 KiB / 96,960 bytes raw JS — six locales, embedded CSS, popup + floating trigger, animations and the Argon2id wasm loader. Lazy <code>widget-pq.wasm</code> is 12.32 KB raw / 4.61 KiB gzip. Build fails above 35 KB gzipped JS.</p>
         </div>
       </div>
 

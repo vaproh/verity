@@ -6,7 +6,7 @@ GOFILES := cmd internal sdk examples/go examples/step-up scripts
 MKDOCS ?= mkdocs
 
 .DEFAULT_GOAL := help
-.PHONY: help setup build build-gate pq-check wasm web build-web build-widget build-dashboard run test test-go test-web test-e2e test-e2e-widget test-e2e-dashboard test-e2e-stack lint fmt vet bench load docker docker-run assets audio crawlers clean check packs docs docs-serve
+.PHONY: help setup build build-gate build-mcp pq-check wasm web build-web build-widget build-dashboard run test test-go test-web test-e2e test-e2e-widget test-e2e-dashboard test-e2e-stack lint fmt vet bench load docker docker-run assets audio crawlers clean check packs docs docs-serve
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_:.-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -22,6 +22,10 @@ build: ## Build the standalone binary (uses committed web bundles)
 build-gate: ## Build the reference reverse-proxy page gate binary (bin/verity-gate)
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/verity-gate ./cmd/verity-gate
 	@ls -la bin/verity-gate
+
+build-mcp: ## Build the read-only stdio MCP server (bin/verity-mcp)
+	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/verity-mcp ./cmd/verity-mcp
+	@ls -la bin/verity-mcp
 
 web: build-web ## Rebuild the widget and dashboard bundles (alias)
 

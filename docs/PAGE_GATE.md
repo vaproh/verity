@@ -17,7 +17,7 @@ Browser ──▶ Caddy / TLS terminator ──▶ verity-gate :8080 ──▶ a
                                              └──▶ Verity /api/v1/siteverify
 ```
 
-- **HTML page requests** without a valid signed `vg_session` cookie get a
+- **HTML page requests** without a valid signed `vg_session_v3` cookie get a
   self-contained verification wall (`200`, `Cache-Control: no-store`). A
   `GET`/`HEAD` with `Accept: text/html`, or an extensionless path when
   `Accept` is empty or `*/*`, is answered with the wall without contacting the
@@ -36,23 +36,27 @@ Browser ──▶ Caddy / TLS terminator ──▶ verity-gate :8080 ──▶ a
 - **Proxy** preserves method, path, query, headers and streams the request and
   response body through Go's `httputil.ReverseProxy`. Hop-by-hop headers are
   handled by `ReverseProxy`. The gate preserves the public `Host`, strips its
-  own `vg_session` cookie while forwarding all other cookies, strips any
+  own `vg_session_v3` cookie while forwarding all other cookies, strips any
   client-supplied `Forwarded` header, rewrites `X-Forwarded-For` and
-  `X-Real-IP` to the resolved client IP, and sets `X-Forwarded-Host` and
-  `X-Forwarded-Proto`.
+  `X-Real-IP` to the resolved client IP, sets `X-Forwarded-Host` and
+  `X-Forwarded-Proto`, strips all client-supplied `X-Verity-Gate*` headers and
+  adds the signed `X-Verity-Gate` / `X-Verity-Gate-Sig` decision headers (see
+  [Signed decision headers](#signed-decision-headers)).
+- **Policy, trusted lists, AI robots, maze and poison frontier** extend the
+  reference flow without changing these defaults. See the sections below.
 
 ```
 1. GET /dashboard        (Accept: text/html, no cookie) ──▶ wall (200, no-store)
 2. widget renders         ──▶ Verity challenge ──▶ token (vfy_…)
 3. POST /__gate/verify    { "token": "vfy_…" }          ──▶ gate calls siteverify
-4. siteverify success     ──▶ Set-Cookie: vg_session=<exp>.<hmac>; Ok
+4. siteverify success     ──▶ Set-Cookie: vg_session_v3=<exp>.<hmac>; Ok
 5. page reloads           ──▶ GET /dashboard + cookie  ──▶ proxied upstream HTML
 ```
 
-The cookie value is `<expiry-unix-seconds>.<hex HMAC-SHA256(secret, expiry)>`.
-It contains no session data and expires after `VERITY_GATE_TTL_SECONDS`
-(default 300 s). `Secure` is set when the request arrived over TLS or carries
-`X-Forwarded-Proto: https`.
+The cookie value is `<expiry-unix-seconds>.<hex HMAC-SHA3-512(secret, expiry)>`
+via `pq.MAC`. It contains no session data and expires after
+`VERITY_GATE_TTL_SECONDS` (default 300 s). `Secure` is set when the request
+arrived over TLS or carries `X-Forwarded-Proto: https`.
 
 ## Configuration
 
@@ -66,17 +70,29 @@ All settings are environment variables; every variable also has a flag
 | `VERITY_GATE_VERITY_URL` | required | Verity base URL used for siteverify and the default widget script, e.g. `https://verity.example.com`. |
 | `VERITY_GATE_SITE_KEY` | required | Public Verity site key (`pub_…`) rendered into the wall. |
 | `VERITY_GATE_SECRET_KEY` | required | Secret Verity key (`vsk_…`) used for siteverify. Keep it server-side; prefer the environment over the CLI flag so it does not appear in process listings. |
-| `VERITY_GATE_COOKIE_SECRET` | random per startup | HMAC key for `vg_session`, at least 32 bytes. If empty, a random key is generated at startup (all sessions are invalidated on restart). Set it explicitly to keep sessions across restarts or across replicas. |
+| `VERITY_GATE_COOKIE_SECRET` | random per startup | HMAC-SHA3-512 key for `vg_session_v3` and signed decision headers, at least 32 bytes. If empty, a random key is generated at startup (all sessions and decisions are invalidated on restart). Set it explicitly to keep sessions across restarts or across replicas. |
 | `VERITY_GATE_TTL_SECONDS` | `300` | Gate cookie lifetime and `Max-Age` in seconds. |
 | `VERITY_GATE_ACTION` | `page` | Action passed to both the widget and siteverify. Must match the action policy/site configuration in Verity. |
 | `VERITY_GATE_WIDGET_URL` | `{verityUrl}/widget.js` | Optional widget script URL override, e.g. a first-party per-install alias. |
 | `VERITY_GATE_VERITY_API_BASE` | `verityUrl` | Optional widget `apiBase` override for a per-install alias. |
 | `VERITY_GATE_ALLOW_LIMITED` | `false` | Accept siteverify responses with `access: "limited"`. By default only `access` omitted or `"full"` are accepted. |
 | `VERITY_GATE_TRUSTED_PROXY` | `false` | Trust the right-most (last) non-empty `X-Forwarded-For` value as the client IP for siteverify, forwarded headers and upstream requests. Proxies such as Caddy append the real client IP to the right of any client-supplied chain, so the left-most values are untrusted. `TRUSTED_PROXY` is read as a fallback name. Only enable when every request reaches the gate through your proxy. When false, `X-Forwarded-For` is ignored and the TCP peer address is used. In both modes client-supplied `Forwarded` and `X-Real-IP` are stripped and `X-Forwarded-For`/`X-Real-IP` are rewritten to the resolved client IP. |
+| `VERITY_GATE_MODE` | `wall` | `wall` serves the inline verification wall; `decision` (alias `forward_auth`) never serves an inline wall for normal requests and forwards each with signed decision headers. See [Decision / forward-auth mode](#decision--forward-auth-mode). |
+| `VERITY_GATE_MAZE` | `false` | Generate decoy maze pages (`internal/maze`) instead of wall/403 for matching block, challenge and maze policy decisions. See [Maze pages](#maze-pages). |
+| `VERITY_GATE_MAZE_ON_BLOCK` | `false` | When maze is enabled, a `block` action serves a maze page even for HTML page requests. |
+| `VERITY_GATE_POLICY_FILE` | unset | Optional YAML or JSON policy file. Ordered rules, first match wins. See [Policy file](#policy-file). |
+| `VERITY_GATE_TRUSTED_PATHS` | unset | Comma-separated path prefixes that bypass policy and wall (e.g. `/health,/static/`). |
+| `VERITY_GATE_TRUSTED_AGENTS` | unset | Comma-separated user-agent substrings that bypass the wall only when policy allows (default or `allow`); they never override `challenge`, `block` or `maze`. |
+| `VERITY_GATE_TRUSTED_IPS` | unset | Comma-separated client CIDRs (bare IPs become /32 or /128) that bypass policy and wall. Uses the resolved client IP, so read `VERITY_GATE_TRUSTED_PROXY` first. |
+| `VERITY_GATE_AI_ROBOTS_FILE` | unset | Optional `ai.robots.txt`-style `User-agent` / `Allow` / `Disallow` file. Polled (mtime and size) on requests and reloaded when changed. See [AI robots list](#ai-robots-list). |
+| `VERITY_GATE_ALLOWED_HOSTS` | unset | Comma-separated `Host` allowlist. Empty allows every Host. Mismatched requests get `421 Misdirected Request` before any endpoint, policy or upstream handling; upstream `421` responses are passed through raw. |
+| `VERITY_GATE_FIREWALL_LOG` | unset | Optional file path. Append JSON lines `{"ip":"…","time":"RFC3339","reason":"…"}` for poison, policy block/maze/challenge denials and host mismatches, suitable for fail2ban or your own tooling. |
 
 Flags: `-upstream`, `-listen`, `-verity-url`, `-site-key`, `-secret-key`,
 `-cookie-secret`, `-ttl-seconds`, `-action`, `-widget-url`, `-api-base`,
-`-allow-limited`, `-trusted-proxy`.
+`-allow-limited`, `-trusted-proxy`, `-mode`, `-maze`, `-maze-on-block`,
+`-policy-file`, `-trusted-paths`, `-trusted-agents`, `-trusted-ips`,
+`-ai-robots-file`, `-allowed-hosts`, `-firewall-log`.
 
 ### Verification rules
 
@@ -98,10 +114,193 @@ Flags: `-upstream`, `-listen`, `-verity-url`, `-site-key`, `-secret-key`,
 
 | Endpoint | Behavior |
 |---|---|
-| `POST /__gate/verify` | Same-origin JSON only (`Content-Type: application/json`, body ≤ 4 KB, `{ "token": "…" }`). Cross-origin `Origin`/`Sec-Fetch-Site: cross-site` requests are rejected; no CORS headers are ever set. Returns `200 {"ok":true}` with the cookie, or generic `403 {"ok":false}`. `415` for non-JSON, `413` for oversized bodies, `405` for other methods. |
+| `POST /__gate/verify` | Same-origin JSON only (`Content-Type: application/json`, body ≤ 4 KB, `{ "token": "…" }`). Cross-origin `Origin`/`Sec-Fetch-Site: cross-site` requests are rejected; no CORS headers are ever set. Returns `200 {"ok":true}` with the cookie, or generic `403 {"ok":false}`. `415` for non-JSON, `413` for oversized bodies, `405` for other methods. `421` when `VERITY_GATE_ALLOWED_HOSTS` rejects the request Host. |
 | `GET /__gate/health` | `200 ok` (`text/plain`, `no-store`). |
-| `/__gate/logout` | `GET` or `POST`; clears `vg_session` (`Max-Age=0`). |
-| `/__gate/*` | Unknown paths return `404` and are never proxied. |
+| `/__gate/logout` | `GET` or `POST`; clears `vg_session_v3` (`Max-Age=0`). |
+| `GET`/`POST /__gate/decision` | `auth_request`/`forward_auth` endpoint. Returns `204` when the session cookie is valid or policy/trusted lists allow the target request; `401` with `X-Gate-Location: <wall-url>` for an unverified page challenge; `403` for policy `block`/`maze`; `405` for other methods. Uses `X-Original-URL` / `X-Original-URI` / `X-Forwarded-Uri` and `X-Original-Method` / `X-Forwarded-Method` when present (otherwise it evaluates the page path `/`). Sets `X-Gate-Decision`. |
+| `GET`/`HEAD /__gate/wall` | Explicit verification wall page used behind `X-Gate-Location` in decision mode. Accepts a same-origin relative `next` path and redirects there after successful verification (open redirects are rejected). |
+| `/__gate/*` | Unknown paths return `404` and are never proxied. The poison frontier traps are intercepted before this namespace and are intentionally not listed as a public endpoint. |
+
+### Policy file
+
+`VERITY_GATE_POLICY_FILE` is loaded once at startup as YAML (JSON is accepted
+because it is valid YAML). Its top level is either `rules: [...]` or a bare
+list of rules. Rule match criteria are ANDed; rules are evaluated in order and
+the **first match wins**. If no rule matches, the gate uses its default `allow`
+decision, which retains the normal verification-wall behavior for unverified
+HTML page requests.
+
+```yaml
+rules:
+  - match:
+      user_agent_contains: [GPTBot, "ClaudeBot"]   # scalar or list, case-insensitive substring
+      path_prefix: /crawl                           # scalar or list, path prefix
+      method: GET                                   # scalar or list; "*" matches any method
+    action: maze
+  - match:
+      country: BR                                   # CF-IPCountry / X-Country-Code (trusted proxy only)
+      cidr: [10.0.0.0/8, 203.0.113.7]              # CIDRs or bare IPs
+      header:
+        X-Api-Key: secret                           # exact first value; "*" only requires presence
+      path_prefix: /admin
+    action: block
+  - path_prefix: /public                            # flat match fields are also accepted
+    action: allow
+  - path_prefix: /app
+    action: challenge
+```
+
+Matching fields:
+
+- `user_agent_contains`: case-insensitive substring(s) of `User-Agent`.
+- `path_prefix`: prefix(es) matched against the decoded request path.
+- `method`: HTTP method (case-insensitive); `*` matches any method.
+- `country`: ISO country code from `CF-IPCountry` or `X-Country-Code`, matched
+  case-insensitively **only when `VERITY_GATE_TRUSTED_PROXY=true`**. Without a
+  trusted proxy the gate has no geo database and `country` rules never match.
+- `cidr`: client IP (right-most XFF only with trusted proxy) inside any CIDR or
+  bare IP. Invalid values fail startup.
+- `header`: mapping of header name to exact first value (`*` means the header
+  must be present), or a scalar `"Name: value"` / `"Name=value"`. Header values
+  are client-controlled unless your edge strips/replaces them.
+
+Actions:
+
+- `allow`: explicit allow rule bypasses the wall and proxies upstream with the
+  signed `allowed` decision (this also makes matching requests eligible for
+  `VERITY_GATE_TRUSTED_AGENTS`). A valid session yields `verified`.
+- `challenge`: require a valid session cookie. Unverified HTML pages get the
+  wall; unverified non-HTML requests get a maze when `VERITY_GATE_MAZE=true`,
+  otherwise the wall. A valid cookie passes with `verified`.
+- `maze`: serve a maze page when `VERITY_GATE_MAZE=true`; otherwise `403`.
+- `block`: `403` by default. With `VERITY_GATE_MAZE=true` a non-HTML request
+  (for example an API call or script) gets a maze instead; HTML page requests
+  still get `403` unless `VERITY_GATE_MAZE_ON_BLOCK=true`. An explicit
+  `block`/`maze` policy action is enforced even with a session cookie.
+
+`VERITY_GATE_TRUSTED_PATHS` and `VERITY_GATE_TRUSTED_IPS` are evaluated before
+the policy and bypass both policy and wall (they are an explicit allowlist).
+`VERITY_GATE_TRUSTED_AGENTS` only bypasses when the policy action is `allow`
+(including the default unmatched `allow`); it never overrides `challenge`,
+`block` or `maze`.
+
+### AI robots list
+
+`VERITY_GATE_AI_ROBOTS_FILE` accepts a simple `ai.robots.txt`-style file:
+
+```txt
+# generated ai.robots.txt
+User-agent: GPTBot
+User-agent: CCBot
+Disallow: /
+
+User-agent: AllowedCrawler
+Allow: /
+```
+
+The file is read at startup and `os.Stat`-polled on requests; a changed mtime or
+size triggers a live reload. Entries are case-insensitive user-agent
+substrings (`*` matches any UA; the longest matching substring wins). A group
+with a non-empty `Disallow:` produces a synthetic `block` decision; `Allow:`
+produces a synthetic explicit `allow`; if a group contains both, `Disallow`
+wins. Policy rules take precedence over the robots list. A missing file simply
+disables the list until it appears, and deleting it clears the cached list.
+
+### Decision / forward-auth mode
+
+`VERITY_GATE_MODE=decision` (or its alias `forward_auth`) changes normal
+request handling: the gate **never serves an inline wall, maze or 403 for
+normal paths**. It forwards every non-gate request upstream and attaches the
+signed decision headers below:
+
+- valid `vg_session_v3` cookie (and policy not `block`/`maze`): `verified`
+- explicit policy `allow`, trusted path/IP/agent, or default-allow non-page
+  request: `allowed`
+- policy `block` or an unverified page navigation that would otherwise
+  challenge: `blocked`
+- policy `maze` (or block/challenge that would serve a maze): `maze`
+
+`POST /__gate/verify` still works and issues the cookie from the wall. The
+`/__gate/decision` endpoint is meant for nginx `auth_request` or Caddy
+`forward_auth` subrequests: pass the original URI and method in
+`X-Original-URL`/`X-Original-URI`/`X-Forwarded-Uri` and
+`X-Original-Method`/`X-Forwarded-Method` and forward cookies. It returns:
+
+| Outcome | Status | Headers |
+|---|---|---|
+| valid cookie or policy/trusted allow | `204 No Content` | `X-Gate-Decision: verified\|allowed` |
+| unverified challenge | `401 Unauthorized` | `X-Gate-Location: <scheme>://<host>/__gate/wall?next=<encoded-request-uri>`, `X-Gate-Decision: blocked` |
+| policy `block`/`maze` | `403 Forbidden` | `X-Gate-Decision: blocked\|maze` |
+
+Your edge or upstream must turn the `401` + `X-Gate-Location` into a redirect
+or challenge view (for example Caddy/njs or nginx `error_page`). The explicit
+`/__gate/wall` route serves the normal verification wall with a `next` target;
+after `/__gate/verify` succeeds the wall navigates to the validated relative
+`next` path. Decision mode assumes the **consumer** enforces the signed
+decision headers; if you enable decision mode without upstream/edge
+middleware, blocked decisions are forwarded with a signed `blocked`/`maze`
+header rather than being refused by the gate.
+
+### Signed decision headers
+
+Every request forwarded upstream carries:
+
+- `X-Verity-Gate`: one of `verified`, `allowed`, `maze`, `blocked`.
+- `X-Verity-Gate-Sig`: lowercase hex HMAC-SHA3-512 (`pq.MAC`) over
+  `method + "\n" + path + "\n" + decision`, keyed with
+  `VERITY_GATE_COOKIE_SECRET`.
+
+The gate strips every client-supplied header whose name begins with
+`X-Verity-Gate` before setting its own. A middleware consumer can verify with
+the same secret and `pq.MAC` / `pq.Equal` (constant-time compare):
+
+```go
+want := pq.MAC(secret, r.Method+"\n"+r.URL.Path+"\n"+r.Header.Get("X-Verity-Gate"))
+ok := pq.Equal([]byte(r.Header.Get("X-Verity-Gate-Sig")), []byte(want))
+```
+
+Only trust these headers when the request came through the gate (bind the app
+to the gate network) and the signature verifies. In wall mode, requests that
+are walled, blocked or mazed are not proxied, so upstream sees only `verified`
+and `allowed`; in decision mode upstream can also receive `maze`/`blocked` and
+must enforce them itself or via the edge.
+
+### Maze pages
+
+With `VERITY_GATE_MAZE=true`, `internal/maze` generates deterministic,
+stateless decoy HTML pages: absolute same-origin `<a href>` links under
+randomized paths, Markov/wordlist titles and body text, minimal inline CSS and
+no scripts or external assets. Each page is seeded by HMAC-SHA3-512
+(`pq.Derive`/`pq.MAC`) over the gate seed, variant, Host, scheme, path and raw
+query, bounded to 64 KiB by default. The same inputs produce the same page
+(apart from freshly generated poison IDs); there is no shared mutable
+generator state, cache or persistence. Maze responses are `Cache-Control:
+no-store`, `default-src 'none'` CSP with inline styles only, and never touch
+the upstream app. Poison hits serve a generic maze page with status `404`
+(when maze is enabled) instead of proxying.
+
+### Poison frontier
+
+Wall pages and maze pages inject small invisible same-origin decoy links and
+per-request poison IDs generated with the CSPRNG (`pq.Random`); nothing is
+stored per request. Both a hidden path-prefix trap and a hidden query-parameter
+trap are emitted. Any request that follows one is intercepted before policy,
+trusted lists, endpoints or upstream proxying, logs a structured line
+`POISON_HIT ip=<ip> id=<id>` to the gate's stderr (log tokens are sanitized and
+truncated), and receives a generic maze/404 page. `POISON_HIT` logging is
+rate-limited in memory to 30 lines per client IP per minute (a different IP
+logs immediately; the generic response is still returned after the limit).
+The exact trap path prefix and parameter name are intentionally not exposed as
+endpoints in health or these docs; `/__gate/health` stays `ok`. A colliding
+real query parameter with the trap's name is sacrificed to the frontier.
+
+Optional `VERITY_GATE_FIREWALL_LOG` appends one JSON line per logged poison,
+policy block/maze/challenge denial and host mismatch:
+`{"ip":"192.0.2.1","time":"2026-01-02T15:04:05Z","reason":"poison"}`. Reasons
+include `poison`, `policy_block`, `policy_maze`, `policy_challenge`,
+`robots_disallow` and `host_mismatch`. Poison entries share the per-IP log
+rate limit. The gate does not embed nftables, iptables or any host firewall
+rule; feeding the log to fail2ban or your firewall is your operational step.
 
 ## Running
 
@@ -235,13 +434,65 @@ the app port or hostname.
 - **Bind the app to the gate.** The upstream should listen only on a private
   interface/network reachable by the gate. If the app is directly reachable,
   the gate is advisory.
+- **Signed decisions and decision-mode endpoints.** The signature only binds
+  the decision to method, path and value; it does not cover headers, query or
+  body, so the upstream/edge must still apply normal authentication and
+  authorization. Never expose the upstream app directly or a client can forge
+  `X-Verity-Gate` without the cookie secret. Verify the signature with
+  constant-time comparison before trusting a decision header. Restrict
+  `/__gate/decision` to your trusted edge (or ensure the edge overwrites
+  `X-Original-*` / `X-Forwarded-*` headers) so clients cannot probe policy
+  decisions; it does not issue cookies, but it reveals policy outcomes.
+- **Host allowlist.** `VERITY_GATE_ALLOWED_HOSTS` is a cache-poisoning guard,
+  not DNS control: it rejects mismatched `Host` headers with `421` and leaves
+  upstream `421` responses untouched. Caddy/Cloudflare must preserve the public
+  `Host`. An empty allowlist accepts any Host.
+- **Poison frontier and maze caveats.** Poison links are hidden decoys meant
+  for crawlers/bots; do not rely on them as authentication, and be aware that
+  edge/CDN access logs may record the trap URLs. A real site query parameter
+  with the trap's parameter name is swallowed; hidden links are also present in
+  wall pages served to humans. Maze pages are deterministic decoys, not real
+  application pages: verified users following generated links will reach the
+  upstream app or a 404 unless the policy keeps them in maze mode. Poison and
+  policy rate limiting is in-memory and per process, resets on restart, and is
+  not shared across replicas.
+- **Policy, robots and trusted lists.** The policy file is parsed once at
+  startup; changing it requires a restart. Only the AI robots file polls mtime
+  and size per request (a stat syscall on every policy lookup) and reloads
+  lazily. `country` rules and client CIDRs depend on `VERITY_GATE_TRUSTED_PROXY`
+  and correct edge headers; without a trusted proxy `country` never matches.
+  Header matches can be spoofed unless the edge strips/replaces the header.
+  Trusted paths and IPs bypass policy blocks by design, and trusted user-agent
+  substrings are spoofable (they only bypass when policy allows).
+- **Firewall log privacy and fail2ban.** `VERITY_GATE_FIREWALL_LOG` writes
+  plaintext client IPs and timestamps to disk; protect, rotate and retain it
+  under your privacy policy. It is only an append-only hint for fail2ban or
+  your own tooling; the gate embeds no nftables/iptables rules and installs no
+  bans.
 
 ## Limitations
 
 - **Reference, single-process gate.** No built-in rate limiting on the wall or
-  `/__gate/verify`, no session store, no admin UI. Put rate limiting at
-  Caddy/Cloudflare or your ingress if needed. With the random default cookie
-  secret, a restart logs everyone out.
+  `/__gate/verify` beyond the in-memory poison log limit, no session store, no
+  admin UI, no GeoIP database, and no embedded nftables/host firewall rules.
+  Put rate limiting and bans at Caddy/Cloudflare/your ingress or feed the
+  optional firewall JSON log to fail2ban. With the random default cookie
+  secret, a restart logs everyone out and resets poison log rate-limit buckets.
+- **Compatibility profile.** This is Verity's v3 compatibility profile for
+  gate/maze/deception features inspired by iocaine, Anubis and Cap, but it is
+  not a drop-in replacement for them and not wire-compatible with their
+  configs/APIs. It accepts only `vg_session_v3` cookies signed with
+  HMAC-SHA3-512; old v2 `vg_session` / HMAC-SHA256 cookies and signatures are
+  rejected, and external verifiers expecting SHA-256 will not validate the new
+  signatures. Maze content is deterministic decoy HTML, not localized pages or
+  a full CMS, and does not modify `robots.txt` or `sitemap.xml`.
+- **Policy and robots scope.** Policy actions are evaluated per request from
+  static startup config; there is no hot reload for the policy file. The AI
+  robots list matches user-agent substrings only (no per-path robots semantics
+  beyond simple Allow/Disallow groups), and a missing file silently disables
+  it. `block`/`maze` decisions suppress the HTML wall in decision mode instead
+  of refusing the request locally, so decision mode is only safe when the
+  edge/upstream enforces signed decisions.
 - **Proxy streaming** uses `httputil.ReverseProxy`, so request and response
   bodies are streamed without buffering and long-lived responses work. There
   is no size cap on proxied bodies (only `/__gate/verify` is capped at 4 KB).

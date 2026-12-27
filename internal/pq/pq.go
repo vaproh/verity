@@ -42,6 +42,9 @@ func MACBytes(secret []byte, msg string) []byte {
 // MAC returns the lowercase hex HMAC-SHA3-512 value.
 func MAC(secret []byte, msg string) string { return hex.EncodeToString(MACBytes(secret, msg)) }
 
+// Equal reports whether two byte slices are equal in constant time.
+func Equal(a, b []byte) bool { return subtle.ConstantTimeCompare(a, b) == 1 }
+
 // Derive returns a 64-byte installation subkey for label using HMAC-SHA3-512.
 func Derive(master []byte, label string) []byte { return MACBytes(master, labelPrefix+label) }
 

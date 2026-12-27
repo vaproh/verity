@@ -225,6 +225,7 @@ export const BASE_CSS = `
 .v-float-close:hover{background:rgba(127,127,127,.14);color:var(--tx);transform:scale(1.05)}
 .v-float-close:not(:disabled):active{transform:scale(.94)}
 .v-float-close:disabled{opacity:.45;cursor:default}
+.v-root[data-success-anim=false] .v-success,.v-root[data-success-anim=false] .v-checkmark,.v-root[data-success-anim=false] .v-checkmark .v-c,.v-root[data-success-anim=false] .v-checkmark .v-k{animation:none!important;stroke-dashoffset:0!important}
 @media (prefers-reduced-motion:reduce){
 .v-root *{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
 .v-root .v-tile,.v-root .v-tile[aria-pressed=true],.v-root .v-tile:not(:disabled):hover,.v-root .v-tile:not(:disabled):hover img,.v-root .v-btn,.v-root .v-primary:not(:disabled):hover,.v-root .v-audio,.v-root .v-fab,.v-root .v-fab:hover,.v-root .v-turnstile:not(:disabled):active,.v-root .v-turnstile:not(:disabled):hover .v-checkbox,.v-root .v-close:not(:disabled):active,.v-root .v-float-close:not(:disabled):active,.v-root .v-secondary:not(:disabled):active{transform:none!important}

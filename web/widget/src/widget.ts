@@ -42,6 +42,8 @@ export interface VerityOptions {
   apiBase?: string;
   preferredType?: string;
   reducedMotion?: boolean;
+  /** Disable the success check animation (server widget.success_animation also controls it). */
+  successAnimation?: boolean;
   /** Render the verified state only; never fetch config or create a challenge. */
   preview?: boolean;
   callback?: (token: string) => void;
@@ -97,6 +99,7 @@ interface Resolved {
   radius: string;
   background: string;
   reducedMotion: boolean;
+  successAnimation: boolean;
   audioAvailable: boolean;
   audioAlternative: boolean;
 }
@@ -634,6 +637,7 @@ class Widget implements VerityInstance {
       radius,
       background,
       reducedMotion: o.reducedMotion === true,
+      successAnimation: typeof o.successAnimation === "boolean" ? o.successAnimation : typeof w.success_animation === "boolean" ? w.success_animation : true,
       audioAvailable,
       audioAlternative,
     };
@@ -699,6 +703,7 @@ class Widget implements VerityInstance {
     this.root.dataset.position = r.position;
     this.root.dataset.trigger = r.trigger;
     this.root.dataset.float = r.trigger === "floating" ? (this.floatOpen ? "open" : "closed") : "inline";
+    this.root.dataset.successAnim = r.successAnimation ? "true" : "false";
     this.root.dataset.reduced = r.reducedMotion ? "true" : "false";
     this.root.lang = r.locale;
     this.root.setAttribute("aria-label", this.t("groupLabel"));

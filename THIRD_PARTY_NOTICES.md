@@ -22,3 +22,11 @@ dependencies in `package-lock.json` and Rust crates in `sdk/rust/Cargo.lock`;
 each dependency's own license terms apply. The browser widget and dashboard
 ship no third-party runtime JavaScript; the Python and Go SDK cores use only
 their standard libraries.
+
+## Argon2 reference C (WASM PoW module)
+
+`third_party/argon2/` contains the reference Argon2 implementation by Daniel
+Dinu, Dmitry Khovratovich, Jean-Philippe Aumasson and Samuel Neves, used under
+CC0 1.0 / Apache-2.0 at your option (see `third_party/argon2/LICENSE`). It is
+compiled to `web/widget/dist/widget-pq.wasm` by `scripts/build-pq-wasm.sh` for
+the client-side memory-bound proof of work.

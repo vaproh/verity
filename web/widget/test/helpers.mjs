@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 
 export const WIDGET_PATH = fileURLToPath(new URL("../dist/widget.js", import.meta.url));
+export const WASM_PATH = fileURLToPath(new URL("../dist/widget-pq.wasm", import.meta.url));
+export const WASM_BYTES = readFileSync(WASM_PATH);
 export const WIDGET_CODE = () => readFileSync(WIDGET_PATH, "utf8");
 
 export function jsonResponse(status, body, headers = {}) {
@@ -66,8 +68,15 @@ export function siteConfig(overrides = {}) {
 }
 
 export function setup(options = {}) {
-  const { handler, dark = false, language = "en-US", html = '<div id="captcha"></div>', worker, evalExtra } = options;
-  const fetchMock = makeFetch(handler || (() => jsonResponse(404, { error: { code: "not_found", message: "nope" } })));
+  const { handler, dark = false, language = "en-US", html = '<div id="captcha"></div>', worker, evalExtra, serveWasm = true } = options;
+  const route = handler || (() => jsonResponse(404, { error: { code: "not_found", message: "nope" } }));
+  const fetchHandler = async (call, i) => {
+    if (serveWasm && /\/widget-pq\.wasm(?:\?.*)?$/.test(call.url)) {
+      return new Response(WASM_BYTES, { status: 200, headers: new Headers({ "Content-Type": "application/wasm" }) });
+    }
+    return route(call, i);
+  };
+  const fetchMock = makeFetch(fetchHandler);
   const mqls = [];
   const createdUrls = [];
   const revokedUrls = [];

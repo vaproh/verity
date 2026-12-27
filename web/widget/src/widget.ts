@@ -12,7 +12,7 @@ import {
   resolveLocale,
   translate,
 } from "./i18n";
-import { POW_WORKER_SRC, hasLeadingZeroBits, sha256Words } from "./pow";
+import { POW_WORKER_SRC, PqParams, PqUnavailableError, normalizePqParams, resolvePqWasmUrl, solvePq } from "./pow";
 import { BehaviorTracker, collectFingerprint, createBehaviorTracker } from "./fingerprint";
 
 export interface VerityOptions {
@@ -23,6 +23,16 @@ export interface VerityOptions {
   /** checkbox (default): click "I'm not a bot", challenge opens in a popup; inline: auto-start and render inline. */
   verificationMode?: "checkbox" | "inline";
   colors?: Partial<Record<ColorKey, string>>;
+  /** Convenience alias for colors.primary when primary is not set. */
+  accent?: string;
+  /** Corner shape preset; explicit radius still wins. */
+  shape?: "rounded" | "square" | "pill";
+  /** Vertical spacing density. */
+  density?: "compact" | "comfortable" | "spacious";
+  /** Corner used by floating trigger. */
+  position?: "bottom-right" | "bottom-left" | "top-right" | "top-left";
+  /** inline (default): card in place; floating: corner button that opens the card/popup. */
+  trigger?: "inline" | "floating";
   radius?: number | string;
   font?: string;
   logo?: string;
@@ -50,8 +60,13 @@ export interface VerityInstance {
 type ThemeMode = "auto" | "light" | "dark";
 type SizeMode = "compact" | "normal" | "expanded";
 type VerificationMode = "checkbox" | "inline";
+type ShapeMode = "rounded" | "square" | "pill";
+type DensityMode = "compact" | "comfortable" | "spacious";
+type PositionMode = "bottom-right" | "bottom-left" | "top-right" | "top-left";
+type TriggerMode = "inline" | "floating";
 type UiState = "loading" | "idle" | "challenge" | "success" | "expired" | "exhausted" | "error";
 type RetryAction = "create" | "verify";
+type PqOutcome = { ok: true; answer: string } | { ok: false; reason: "cancelled" | "unavailable" | "failed" };
 
 interface ServerConfig {
   widget?: Record<string, unknown>;
@@ -71,6 +86,10 @@ interface Resolved {
   theme: ThemeMode;
   size: SizeMode;
   verification: VerificationMode;
+  shape: ShapeMode;
+  density: DensityMode;
+  position: PositionMode;
+  trigger: TriggerMode;
   branding: boolean;
   locale: LocaleCode;
   logo: string;
@@ -91,6 +110,10 @@ interface ErrorInfo {
 const THEMES: readonly ThemeMode[] = ["auto", "light", "dark"];
 const SIZES: readonly SizeMode[] = ["compact", "normal", "expanded"];
 const VERIFICATION_MODES: readonly VerificationMode[] = ["checkbox", "inline"];
+const SHAPES: readonly ShapeMode[] = ["rounded", "square", "pill"];
+const DENSITIES: readonly DensityMode[] = ["compact", "comfortable", "spacious"];
+const POSITIONS: readonly PositionMode[] = ["bottom-right", "bottom-left", "top-right", "top-left"];
+const TRIGGERS: readonly TriggerMode[] = ["inline", "floating"];
 const COLOR_KEYS: readonly ColorKey[] = ["primary", "background", "text", "border", "muted", "success", "error"];
 const SURFACE_KEYS: readonly ColorKey[] = ["background", "text", "border", "muted"];
 
@@ -102,7 +125,7 @@ const configInflight = new Map<string, Promise<ServerConfig | null>>();
 /** performance.now() when this script was evaluated; basis for browser.init_ms. */
 const WIDGET_LOADED_AT = typeof performance !== "undefined" && performance.now ? performance.now() : 0;
 
-const SCRIPT_BASE = (() => {
+const SCRIPT_URL = (() => {
   try {
     let src = "";
     const cs = typeof document !== "undefined" ? (document.currentScript as HTMLScriptElement | null) : null;
@@ -112,8 +135,17 @@ const SCRIPT_BASE = (() => {
       const last = scripts[scripts.length - 1] as HTMLScriptElement | undefined;
       if (last && last.src) src = last.src;
     }
-    if (src) {
-      const u = new URL(src, location.href);
+    if (src) return new URL(src, location.href).href;
+  } catch {
+    /* ignore */
+  }
+  return "";
+})();
+
+const SCRIPT_BASE = (() => {
+  try {
+    if (SCRIPT_URL) {
+      const u = new URL(SCRIPT_URL);
       // A script served under /v/<alias>/widget.js implies that alias as the
       // API base; root /widget.js keeps the origin.
       const m = u.pathname.match(/^\/v\/([a-z0-9]+)\/(?:api\/v1\/)?widget\.js$/);
@@ -298,7 +330,15 @@ function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function parseTicketPayload(data: any): { ticket: string; difficulty: number } | null {
+interface TicketPayload {
+  ticket: string;
+  salt: string;
+  m_kib: number;
+  time: number;
+  threads: number;
+}
+
+function parseTicketPayload(data: any): TicketPayload | null {
   try {
     if (!data || typeof data !== "object") return null;
     const t = data.ticket;
@@ -306,10 +346,10 @@ function parseTicketPayload(data: any): { ticket: string; difficulty: number } |
     if (typeof t.ticket !== "string") return null;
     const ticket = t.ticket;
     if (!ticket.trim() || ticket.length > 4096) return null;
-    const rawDiff = Number(t.difficulty);
-    if (!isFinite(rawDiff)) return null;
-    const difficulty = Math.max(0, Math.min(26, Math.floor(rawDiff)));
-    return { ticket, difficulty };
+    if (t.algorithm !== "argon2id-memory-bound-v1") return null;
+    const pq = normalizePqParams(t.salt, t.m_kib, t.time, t.threads);
+    if (!pq) return null;
+    return { ticket, ...pq };
   } catch {
     return null;
   }
@@ -398,7 +438,8 @@ class Widget implements VerityInstance {
   private tokenTimer: number | null = null;
   private worker: Worker | null = null;
   private workerUrl: string | null = null;
-  private powFallbackUsed = false;
+  private floatOpen = false;
+  private closing = false;
   private destroyed = false;
   private behavior: BehaviorTracker | null = null;
   private audioEl: HTMLAudioElement | null = null;
@@ -559,6 +600,10 @@ class Widget implements VerityInstance {
     const size = oneOf(o.size, SIZES) ?? oneOf(w.size, SIZES) ?? "normal";
     const verification =
       oneOf(o.verificationMode, VERIFICATION_MODES) ?? oneOf(w.verification_mode, VERIFICATION_MODES) ?? "checkbox";
+    const shape = oneOf(o.shape, SHAPES) ?? oneOf(w.shape, SHAPES) ?? "rounded";
+    const density = oneOf(o.density, DENSITIES) ?? oneOf(w.density, DENSITIES) ?? "comfortable";
+    const position = oneOf(o.position, POSITIONS) ?? oneOf(w.position, POSITIONS) ?? "bottom-right";
+    const trigger = oneOf(o.trigger, TRIGGERS) ?? oneOf(w.trigger, TRIGGERS) ?? "inline";
     const branding = typeof o.branding === "boolean" ? o.branding : typeof w.branding === "boolean" ? w.branding : true;
     const localeRaw = typeof o.locale === "string" && o.locale ? o.locale : typeof w.locale === "string" && w.locale ? w.locale : "auto";
     const locale = resolveLocale(localeRaw);
@@ -567,6 +612,10 @@ class Widget implements VerityInstance {
     const radius = normalizeRadius(o.radius !== undefined ? o.radius : w.radius);
     const background = validBackground(o.background !== undefined ? o.background : w.background);
     this.serverColors = sanitizeColors(w.colors);
+    const serverAccent = validColor(w.accent);
+    if (serverAccent && (!this.serverColors.primary || this.serverColors.primary.toLowerCase() === API_DEFAULT_COLORS.primary.toLowerCase())) {
+      this.serverColors.primary = serverAccent;
+    }
     const audioAvailable = typeof ch.audio_available === "boolean" ? ch.audio_available : true;
     const audioAlternative = typeof ch.audio_alternative === "boolean" ? ch.audio_alternative : true;
     this.lang = locale;
@@ -574,6 +623,10 @@ class Widget implements VerityInstance {
       theme,
       size,
       verification,
+      shape,
+      density,
+      position,
+      trigger,
       branding,
       locale,
       logo,
@@ -618,7 +671,8 @@ class Widget implements VerityInstance {
     const font = validFont(w.font);
     if (font) decls.push("--v-font:" + font);
     const radius = normalizeRadius(w.radius);
-    if (radius) decls.push("--v-radius:" + radius);
+    // A non-rounded shape supplies its own radius preset unless render/page CSS sets --v-radius.
+    if (radius && this.resolved.shape === "rounded") decls.push("--v-radius:" + radius);
     return decls.length ? ":host{" + decls.join(";") + "}" : "";
   }
 
@@ -640,6 +694,11 @@ class Widget implements VerityInstance {
     this.addHostClass("verity-size-" + r.size);
     this.root.dataset.size = r.size;
     this.root.dataset.theme = this.effectiveTheme();
+    this.root.dataset.shape = r.shape;
+    this.root.dataset.density = r.density;
+    this.root.dataset.position = r.position;
+    this.root.dataset.trigger = r.trigger;
+    this.root.dataset.float = r.trigger === "floating" ? (this.floatOpen ? "open" : "closed") : "inline";
     this.root.dataset.reduced = r.reducedMotion ? "true" : "false";
     this.root.lang = r.locale;
     this.root.setAttribute("aria-label", this.t("groupLabel"));
@@ -656,13 +715,15 @@ class Widget implements VerityInstance {
 
   private applyExplicitHostVars(): void {
     const o = this.opts;
-    if (o.colors && typeof o.colors === "object") {
-      const colors = sanitizeColors(o.colors);
-      for (const k of COLOR_KEYS) if (colors[k]) this.setHostVar("--v-" + k, colors[k]!);
-      if (colors.primary) {
-        this.setHostVar("--v-on-primary", onPrimary(colors.primary));
-        this.setHostVar("--v-on-mark", onMark(colors.primary));
-      }
+    const colors = o.colors && typeof o.colors === "object" ? sanitizeColors(o.colors) : {};
+    if (!colors.primary && typeof o.accent === "string") {
+      const accent = validColor(o.accent);
+      if (accent) colors.primary = accent;
+    }
+    for (const k of COLOR_KEYS) if (colors[k]) this.setHostVar("--v-" + k, colors[k]!);
+    if (colors.primary) {
+      this.setHostVar("--v-on-primary", onPrimary(colors.primary));
+      this.setHostVar("--v-on-mark", onMark(colors.primary));
     }
     if (o.radius !== undefined && o.radius !== null) {
       const r = normalizeRadius(o.radius);
@@ -736,105 +797,112 @@ class Widget implements VerityInstance {
     }
   }
 
-  // ---------- ticket proof of work ----------
+  // ---------- memory-bound proof of work (Argon2id wasm) ----------
 
-  private async solveTicket(ticket: string, difficulty: number, gen: number, signal: AbortSignal): Promise<string | null> {
-    const cancelled = () => this.destroyed || gen !== this.gen || signal.aborted;
-    if (typeof Worker !== "undefined" && typeof Blob !== "undefined" && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
-      let worker: Worker | null = null;
-      let url = "";
-      try {
-        const blob = new Blob([POW_WORKER_SRC], { type: "text/javascript" });
-        url = URL.createObjectURL(blob);
-        this.workerUrl = url;
-        worker = new Worker(url);
-        this.worker = worker;
-      } catch {
-        if (this.workerUrl === url) this.workerUrl = null;
-        this.revokeWorkerUrl(url);
-        worker = null;
-      }
-      if (worker) {
-        const w = worker;
-        const result = await new Promise<string | null | undefined>((resolve) => {
-          let done = false;
-          const finish = (val: string | null | undefined) => {
-            if (done) return;
-            done = true;
-            try {
-              signal.removeEventListener("abort", onAbort);
-            } catch {
-              /* ignore */
-            }
-            try {
-              w.onmessage = null;
-              w.onerror = null;
-              w.terminate();
-            } catch {
-              /* ignore */
-            }
-            if (this.worker === w) this.worker = null;
-            if (this.workerUrl === url) {
-              this.workerUrl = null;
-              this.revokeWorkerUrl(url);
-            }
-            resolve(val);
-          };
-          const onAbort = () => finish(null);
-          if (cancelled()) {
-            finish(null);
-            return;
-          }
-          try {
-            signal.addEventListener("abort", onAbort);
-          } catch {
-            /* ignore */
-          }
-          w.onmessage = (ev: MessageEvent) => {
-            try {
-              if (cancelled()) {
-                finish(null);
-                return;
-              }
-              const d = ev.data || {};
-              if (typeof d.nonce === "number" || typeof d.nonce === "string") {
-                const n = Number(d.nonce);
-                if (Number.isInteger(n) && n >= 0 && n <= 0xffffffff) finish(String(n));
-                else finish(null);
-              } else if (d.error) {
-                finish(null);
-              }
-            } catch {
-              finish(undefined);
-            }
-          };
-          w.onerror = () => finish(undefined);
-          try {
-            w.postMessage({ mode: "ticket", ticket, difficulty });
-          } catch {
-            finish(undefined);
-          }
-        });
-        if (result !== undefined) return result;
-        if (cancelled()) return null;
-      }
-    }
-    return this.solveTicketMainThread(ticket, difficulty, cancelled);
+  private wasmUrl(): string {
+    return resolvePqWasmUrl(SCRIPT_URL, this.apiRoot);
   }
 
-  private async solveTicketMainThread(ticket: string, difficulty: number, cancelled: () => boolean): Promise<string | null> {
-    const prefix = "verity-ticket-v1:" + ticket + ":";
-    const chunk = 2048;
-    for (let start = 0; start < 4294967296; start += chunk) {
-      if (cancelled()) return null;
-      const end = Math.min(4294967296, start + chunk);
-      for (let n = start; n < end; n++) {
-        if (hasLeadingZeroBits(sha256Words(prefix + n), difficulty)) return String(n);
+  /** Worker wrapper around widget-pq.wasm; returns null if a Worker cannot be created so the caller can use the main thread. */
+  private solveInWorker(
+    params: PqParams,
+    wasmUrl: string,
+    cancelled: () => boolean,
+    signal: AbortSignal
+  ): Promise<PqOutcome | null> {
+    let worker: Worker | null = null;
+    let url = "";
+    try {
+      if (typeof Worker === "undefined" || typeof Blob === "undefined" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
+        return Promise.resolve(null);
       }
-      await wait(0);
-      if (cancelled()) return null;
+      const blob = new Blob([POW_WORKER_SRC], { type: "text/javascript" });
+      url = URL.createObjectURL(blob);
+      this.workerUrl = url;
+      worker = new Worker(url);
+      this.worker = worker;
+    } catch {
+      if (this.workerUrl === url) this.workerUrl = null;
+      this.revokeWorkerUrl(url);
+      return Promise.resolve(null);
     }
-    return null;
+    const w = worker;
+    return new Promise<PqOutcome | null>((resolve) => {
+      let done = false;
+      const finish = (val: PqOutcome | null) => {
+        if (done) return;
+        done = true;
+        try {
+          signal.removeEventListener("abort", onAbort);
+        } catch {
+          /* ignore */
+        }
+        try {
+          w.onmessage = null;
+          w.onerror = null;
+          w.terminate();
+        } catch {
+          /* ignore */
+        }
+        if (this.worker === w) this.worker = null;
+        if (this.workerUrl === url) {
+          this.workerUrl = null;
+          this.revokeWorkerUrl(url);
+        }
+        resolve(val);
+      };
+      const onAbort = () => finish({ ok: false, reason: "cancelled" });
+      if (cancelled()) {
+        finish({ ok: false, reason: "cancelled" });
+        return;
+      }
+      try {
+        signal.addEventListener("abort", onAbort);
+      } catch {
+        /* ignore */
+      }
+      w.onmessage = (ev: MessageEvent) => {
+        try {
+          if (cancelled()) {
+            finish({ ok: false, reason: "cancelled" });
+            return;
+          }
+          const d = ev.data || {};
+          if (typeof d.answer === "string" && /^\d+$/.test(d.answer)) finish({ ok: true, answer: d.answer });
+          else if (d.error === "unavailable") finish({ ok: false, reason: "unavailable" });
+          else finish(null);
+        } catch {
+          finish(null);
+        }
+      };
+      w.onerror = () => finish(null);
+      try {
+        w.postMessage({ wasmUrl, password: params.password, salt: params.salt, m_kib: params.m_kib, time: params.time, threads: params.threads });
+      } catch {
+        finish(null);
+      }
+    });
+  }
+
+  private async solvePQ(params: PqParams, gen: number, signal: AbortSignal): Promise<PqOutcome> {
+    const cancelled = () => this.destroyed || gen !== this.gen || signal.aborted;
+    if (typeof WebAssembly === "undefined" || typeof WebAssembly.compile !== "function") {
+      return { ok: false, reason: "unavailable" };
+    }
+    const wasmUrl = this.wasmUrl();
+    if (typeof Worker !== "undefined" && typeof Blob !== "undefined" && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+      const outcome = await this.solveInWorker(params, wasmUrl, cancelled, signal);
+      if (outcome !== null) return outcome;
+      if (cancelled()) return { ok: false, reason: "cancelled" };
+    }
+    try {
+      const answer = await solvePq(params, wasmUrl);
+      if (cancelled()) return { ok: false, reason: "cancelled" };
+      return { ok: true, answer };
+    } catch (e) {
+      if (e instanceof PqUnavailableError) return { ok: false, reason: "unavailable" };
+      return { ok: false, reason: "failed" };
+    }
   }
 
   // ---------- challenge lifecycle ----------
@@ -865,6 +933,7 @@ class Widget implements VerityInstance {
     this.terminateWorker();
     this.inFlight = false;
     this.verifying = false;
+    this.closing = false;
     this.challenge = null;
     this.selected = [];
     this.lastAnswer = undefined;
@@ -880,7 +949,7 @@ class Widget implements VerityInstance {
     if (focus || (hadFocus && this.state === "idle")) this.focusAction("[data-act=start]");
   }
 
-  private async loadChallenge(opts: { preferredType?: string; resetSession?: boolean; fromPowFallback?: boolean }): Promise<void> {
+  private async loadChallenge(opts: { preferredType?: string; resetSession?: boolean }): Promise<void> {
     if (this.destroyed) return;
     const gen = ++this.gen;
     this.abort?.abort();
@@ -901,13 +970,14 @@ class Widget implements VerityInstance {
     this.audioPlayed = false;
     this.audioFailed = false;
     this.hadFocusForVerify = false;
-    this.powFallbackUsed = opts.fromPowFallback === true;
+    this.closing = false;
     if (opts.resetSession) this.session = null;
     this.state = "loading";
     this.render();
     try {
       await this.ensureConfig(gen);
       if (gen !== this.gen || this.destroyed) return;
+      if (this.resolved.trigger === "floating") this.floatOpen = true;
       const ac = new AbortController();
       this.abort = ac;
       const pref = opts.preferredType !== undefined ? opts.preferredType : this.opts.preferredType;
@@ -980,15 +1050,27 @@ class Widget implements VerityInstance {
             this.enterError("ticket_failed", this.t("errorGeneric"), "create", 0, true);
             return;
           }
-          const nonce = await this.solveTicket(parsed.ticket, parsed.difficulty, gen, ac.signal);
+          const outcome = await this.solvePQ(
+            {
+              password: "verity-ticket-v3:" + parsed.ticket,
+              salt: parsed.salt,
+              m_kib: parsed.m_kib,
+              time: parsed.time,
+              threads: parsed.threads,
+            },
+            gen,
+            ac.signal
+          );
           if (gen !== this.gen || this.destroyed || ac.signal.aborted) return;
-          if (nonce === null) {
+          if (!outcome.ok) {
+            if (outcome.reason === "cancelled") return;
             this.inFlight = false;
-            this.enterError("ticket_failed", this.t("errorGeneric"), "create", 0, true);
+            if (outcome.reason === "unavailable") this.enterError("wasm_unavailable", this.t("errWasm"), "create", 0, true);
+            else this.enterError("ticket_failed", this.t("errorGeneric"), "create", 0, true);
             return;
           }
           body.ticket = parsed.ticket;
-          body.ticket_nonce = nonce;
+          body.ticket_nonce = outcome.answer;
           const cid2 = this.readStoredClientId();
           if (cid2) body.client_id = cid2;
           continue;
@@ -1067,12 +1149,21 @@ class Widget implements VerityInstance {
         };
       }
       if (type === "pow") {
+        if (p.algorithm !== "argon2id-memory-bound-v1") return null;
         const challenge = typeof p.challenge === "string" ? p.challenge : "";
         const session = p.session !== undefined && p.session !== null ? String(p.session) : "";
         const expiresAt = Number(p.expires_at);
-        const difficulty = Number(p.difficulty);
-        if (!challenge || !session || !isFinite(expiresAt) || !isFinite(difficulty) || difficulty < 0 || difficulty > 64) return null;
-        return { challenge, session, expires_at: expiresAt, difficulty: Math.floor(difficulty) };
+        const pq = normalizePqParams(p.salt, p.m_kib, p.time, p.threads);
+        if (!challenge || !session || !isFinite(expiresAt) || !pq) return null;
+        return {
+          algorithm: "argon2id-memory-bound-v1",
+          challenge,
+          session,
+          expires_at: expiresAt,
+          difficulty: Number(p.difficulty) || 0,
+          ...pq,
+          password: "verity-pow-v3:" + challenge + ":" + session + ":" + expiresAt,
+        };
       }
     } catch {
       return null;
@@ -1217,6 +1308,7 @@ class Widget implements VerityInstance {
     this.stopTick();
     this.terminateWorker();
     this.verifying = false;
+    this.closing = false;
     this.inFlight = false;
     this.errorInfo = { code, message, retryAction };
     this.retryUntil = retryAfterSec > 0 ? Date.now() + Math.min(60, retryAfterSec) * 1000 : 0;
@@ -1258,10 +1350,83 @@ class Widget implements VerityInstance {
     void this.runSafely(() => this.loadChallenge({}));
   }
 
+  private onFabClick(): void {
+    if (this.destroyed || this.floatOpen || this.closing) return;
+    this.floatOpen = true;
+    this.render();
+    const target = this.root.querySelector<HTMLElement>(
+      '.v-float-panel [data-act="start"], .v-float-panel input.v-input, .v-float-panel .v-tile, .v-float-panel [data-act="error-retry"]'
+    );
+    if (target) this.focusEl(target);
+    else this.focusRoot();
+  }
+
+  private animateClose(el: Element | null, done: () => void): void {
+    const reduce =
+      this.resolved.reducedMotion ||
+      (typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const anyEl = el as any;
+    if (reduce || !anyEl || typeof anyEl.animate !== "function") {
+      done();
+      return;
+    }
+    try {
+      const anim = anyEl.animate(
+        [
+          { opacity: 1, transform: "scale(1)" },
+          { opacity: 0, transform: "scale(0.96)" },
+        ],
+        { duration: 130, easing: "ease-in" }
+      );
+      let fired = false;
+      const fin = () => {
+        if (fired) return;
+        fired = true;
+        try {
+          anim.onfinish = null;
+          anim.oncancel = null;
+        } catch {
+          /* ignore */
+        }
+        done();
+      };
+      anim.onfinish = fin;
+      anim.oncancel = fin;
+      setTimeout(fin, 220);
+    } catch {
+      done();
+    }
+  }
+
   private onClosePopup(): void {
-    if (this.state !== "challenge" || this.verifying) return;
-    this.enterIdle(true);
-    this.announce(this.t("notRobot"));
+    if (this.state !== "challenge" || this.verifying || this.closing) return;
+    const gen = this.gen;
+    const dialog = this.root.querySelector(".v-dialog") || this.root.querySelector(".v-float-panel");
+    this.closing = true;
+    this.animateClose(dialog, () => {
+      this.closing = false;
+      if (this.destroyed || gen !== this.gen || this.state !== "challenge") return;
+      this.enterIdle(true);
+      this.announce(this.t("notRobot"));
+    });
+  }
+
+  private onFloatClose(): void {
+    if (this.verifying || this.closing) return;
+    const gen = this.gen;
+    const panel = this.root.querySelector(".v-float-panel");
+    this.closing = true;
+    this.animateClose(panel, () => {
+      this.closing = false;
+      if (this.destroyed) return;
+      this.floatOpen = false;
+      if (this.state === "challenge" && gen === this.gen) {
+        this.enterIdle(false);
+      } else {
+        this.render();
+      }
+      this.focusAction("[data-act=fab]");
+    });
   }
 
   private onVerifyClick(): void {
@@ -1411,78 +1576,35 @@ class Widget implements VerityInstance {
 
   // ---------- proof of work ----------
 
-  private startPow(): boolean {
+  private startPow(): void {
     const ch = this.challenge;
-    if (!ch) return false;
+    if (!ch) return;
     const p = ch.payload;
-    let worker: Worker | null = null;
-    let url = "";
-    try {
-      if (typeof Worker === "undefined" || typeof Blob === "undefined" || typeof URL === "undefined" || typeof URL.createObjectURL !== "function") {
-        throw new Error("worker unavailable");
-      }
-      const blob = new Blob([POW_WORKER_SRC], { type: "text/javascript" });
-      url = URL.createObjectURL(blob);
-      this.workerUrl = url;
-      worker = new Worker(url);
-      this.worker = worker;
-    } catch {
-      this.revokeWorkerUrl(url);
-      this.powUnavailable();
-      return false;
-    }
     const gen = this.gen;
-    worker.onmessage = (ev: MessageEvent) => {
-      try {
-        if (this.destroyed || gen !== this.gen) return;
-        const d = ev.data || {};
-        if (typeof d.nonce === "number" || typeof d.nonce === "string") {
-          this.terminateWorker();
-          if (this.state !== "challenge" || !this.challenge || this.verifying) return;
-          this.startVerify(String(d.nonce));
-        } else if (typeof d.progress === "number") {
-          const pct = Math.max(0, Math.min(99, Math.round(d.progress * 100)));
-          const bar = this.root.querySelector<HTMLElement>(".v-bar i");
-          if (bar) bar.style.width = pct + "%";
-        } else if (d.error) {
-          this.powFailed();
-        }
-      } catch (e) {
-        this.unexpected(e);
-      }
+    const ac = new AbortController();
+    this.abort = ac;
+    const params: PqParams = {
+      password: String(p.password),
+      salt: String(p.salt),
+      m_kib: Number(p.m_kib),
+      time: Number(p.time),
+      threads: Number(p.threads),
     };
-    worker.onerror = () => {
+    void this.runSafely(async () => {
+      const outcome = await this.solvePQ(params, gen, ac.signal);
       if (this.destroyed || gen !== this.gen) return;
-      this.powFailed();
-    };
-    try {
-      worker.postMessage({ challenge: p.challenge, session: p.session, expires_at: p.expires_at, difficulty: p.difficulty });
-    } catch {
-      this.powFailed();
-      return false;
-    }
-    return true;
-  }
-
-  private powUnavailable(): void {
-    if (!this.powFallbackUsed) {
-      this.powFallbackUsed = true;
-      void this.runSafely(() => this.loadChallenge({ preferredType: "arithmetic", fromPowFallback: true }));
-    } else {
-      this.challenge = null;
-      this.enterError("worker_unavailable", this.t("errBrowser"), "create", 0, true);
-    }
-  }
-
-  private powFailed(): void {
-    if (!this.powFallbackUsed) {
-      this.powFallbackUsed = true;
-      void this.runSafely(() => this.loadChallenge({ preferredType: "arithmetic", fromPowFallback: true }));
-    } else {
-      this.terminateWorker();
-      this.challenge = null;
-      this.enterError("pow_failed", this.t("errorGeneric"), "create", 0, true);
-    }
+      if (outcome.ok) {
+        if (this.state !== "challenge" || !this.challenge || this.verifying) return;
+        this.terminateWorker();
+        this.startVerify(outcome.answer);
+      } else if (outcome.reason === "unavailable") {
+        this.challenge = null;
+        this.enterError("wasm_unavailable", this.t("errWasm"), "create", 0, true);
+      } else if (outcome.reason === "failed") {
+        this.challenge = null;
+        this.enterError("pow_failed", this.t("errorGeneric"), "create", 0, true);
+      }
+    });
   }
 
   private revokeWorkerUrl(url: string): void {
@@ -1563,7 +1685,7 @@ class Widget implements VerityInstance {
       const remain = this.retryRemaining();
       const label = remain > 0 ? this.t("retryIn", { n: remain }) : this.t("retry");
       body =
-        '<div class="v-state"><p class="v-msg" role="alert">' +
+        '<div class="v-state v-shake"><p class="v-msg" role="alert">' +
         esc(info.message) +
         '</p><button type="button" class="v-btn v-primary" data-act="error-retry"' +
         (remain > 0 ? " disabled" : "") +
@@ -1630,9 +1752,7 @@ class Widget implements VerityInstance {
         "</div></div>";
     }
 
-    this.root.dataset.state = state;
-    this.root.dataset.modal = modalOpen ? "open" : "closed";
-    this.root.innerHTML =
+    const card =
       '<div class="v-head"><div class="v-brand">' +
       brand +
       '</div><div class="v-headtext"><h2 class="v-title" id="v-title">' +
@@ -1644,8 +1764,32 @@ class Widget implements VerityInstance {
       '</div></div><div class="v-body">' +
       body +
       "</div>" +
-      foot +
-      modal;
+      foot;
+
+    this.root.dataset.state = state;
+    this.root.dataset.modal = modalOpen ? "open" : "closed";
+    if (r.trigger === "floating") {
+      const fab =
+        '<button type="button" class="v-fab" data-act="fab" aria-label="' +
+        esc(state === "success" ? this.t("titleSuccess") : this.t("titleIdle")) +
+        '" aria-expanded="' +
+        (this.floatOpen ? "true" : "false") +
+        '">' +
+        MARK_SVG +
+        "</button>";
+      const panel = this.floatOpen
+        ? '<div class="v-float-panel">' +
+          card +
+          '<button type="button" class="v-float-close" data-act="float-close" aria-label="' +
+          esc(this.t("closeLabel")) +
+          '"' +
+          (this.verifying ? " disabled" : "") +
+          ">\u00d7</button></div>"
+        : "";
+      this.root.innerHTML = (this.floatOpen ? panel : fab) + modal;
+    } else {
+      this.root.innerHTML = card + modal;
+    }
 
     const logo = this.root.querySelector<HTMLImageElement>(".v-logo");
     if (logo) logo.addEventListener("error", () => (logo.style.display = "none"));
@@ -1785,7 +1929,9 @@ class Widget implements VerityInstance {
       '</p><div class="v-challenge" role="group" aria-labelledby="v-prompt">' +
       content +
       err +
-      '<div class="v-actions"><button type="button" class="v-btn v-primary" data-act="verify"' +
+      '<div class="v-actions"><button type="button" class="v-btn v-primary' +
+      (this.verifying ? " is-verifying" : "") +
+      '" data-act="verify"' +
       dis +
       ">" +
       verifyLabel +
@@ -1855,6 +2001,7 @@ class Widget implements VerityInstance {
         valid = !!inp && inp.value.trim().length > 0;
       }
       verifyBtn.disabled = verifying || !valid;
+      verifyBtn.classList.toggle("is-verifying", verifying);
       verifyBtn.innerHTML = verifying ? SPIN_SMALL + "<span>" + esc(this.t("verifyingBtn")) + "</span>" : esc(this.t("verify"));
     }
     if (verifying) this.root.setAttribute("aria-busy", "true");
@@ -1897,10 +2044,14 @@ class Widget implements VerityInstance {
     let el = box.querySelector<HTMLElement>(".v-err");
     if (!el) {
       el = document.createElement("p");
-      el.className = "v-err";
+      el.className = "v-err v-shake";
       el.setAttribute("role", "alert");
       const actions = box.querySelector(".v-actions");
       box.insertBefore(el, actions);
+    } else {
+      el.classList.remove("v-shake");
+      void (el as HTMLElement).offsetWidth;
+      el.classList.add("v-shake");
     }
     el.textContent = message;
     if (invalidate) {
@@ -2020,8 +2171,10 @@ class Widget implements VerityInstance {
     if (!el || el.disabled) return;
     const act = el.getAttribute("data-act");
     if (act === "start") this.onStartClick();
+    else if (act === "fab") this.onFabClick();
     else if (act === "verify") this.onVerifyClick();
     else if (act === "close-popup") this.onClosePopup();
+    else if (act === "float-close") this.onFloatClose();
     else if (act === "refresh") this.onRefreshClick(false);
     else if (act === "audio") this.onRefreshClick(true);
     else if (act === "audio-play" || act === "audio-play2") this.onAudioPlayClick();

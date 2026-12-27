@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Builds dist/widget.js (IIFE, global Verity, Shadow DOM styles embedded) and dist/widget.css.
 import { build } from "esbuild";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -47,13 +47,21 @@ const mod = await import("data:text/javascript;base64," + Buffer.from(cssResult.
 const cssCode = mod.hostCss();
 writeFileSync(path.join(dist, "widget.css"), cssCode);
 
+// Memory-bound proof-of-work wasm module (Argon2id); served next to widget.js.
+const wasmSrc = path.join(root, "wasm", "widget-pq.wasm");
+copyFileSync(wasmSrc, path.join(dist, "widget-pq.wasm"));
+const wasmCode = readFileSync(wasmSrc);
+
 const jsRaw = Buffer.byteLength(jsCode);
 const jsGzip = gzipSync(Buffer.from(jsCode)).length;
 const cssRaw = Buffer.byteLength(cssCode);
 const cssGzip = gzipSync(Buffer.from(cssCode)).length;
+const wasmRaw = wasmCode.length;
+const wasmGzip = gzipSync(wasmCode).length;
 
 console.log(`widget.js   ${kb(jsRaw)} raw, ${kb(jsGzip)} gzip`);
 console.log(`widget.css  ${kb(cssRaw)} raw, ${kb(cssGzip)} gzip`);
+console.log(`widget-pq.wasm ${kb(wasmRaw)} raw, ${kb(wasmGzip)} gzip`);
 
 if (jsGzip > GZIP_LIMIT) {
   console.error(`widget.js gzip size ${kb(jsGzip)} exceeds limit of ${kb(GZIP_LIMIT)}`);

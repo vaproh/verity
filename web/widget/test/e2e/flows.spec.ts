@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { SHOTS, activeInShadow, fullShot, mount, openHarness, shot, state, widget } from "./utils";
+import { SHOTS, activeInShadow, expectA11y, fullShot, mount, openHarness, shot, state, widget } from "./utils";
 
 test.beforeEach(async ({ page }) => {
   page.on("pageerror", (e) => console.log("[pageerror]", e.message));
@@ -504,4 +504,78 @@ test("locale from config (hi) localizes UI in the browser", async ({ page }) => 
   await expect(w.locator(".v-prompt")).toHaveText("47 + 28 कितना है?");
   await expect(w.locator("[data-act=verify]")).toHaveText("सत्यापित करें");
   expect(await w.locator(".v-root").getAttribute("lang")).toBe("hi");
+});
+
+test("v3 ticket flow: real Argon2id wasm solves ticket in worker, then arithmetic verifies", async ({ page }) => {
+  await openHarness(page);
+  await page.evaluate(() => {
+    const w = window as any;
+    const Orig = w.Worker;
+    w.__workers = 0;
+    w.Worker = class extends Orig {
+      constructor(...args: any[]) {
+        super(...args);
+        w.__workers++;
+      }
+    };
+  });
+  await mount(page, "pub_ticket");
+  const w = widget(page);
+  await expect(w.locator(".v-prompt")).toHaveText("What is 47 + 28?", { timeout: 15000 });
+  await page.keyboard.type("75");
+  await page.keyboard.press("Enter");
+  await expect(w.locator(".v-title")).toHaveText("Verified");
+  await expect.poll(() => page.evaluate(() => (window as any).__tokens.length)).toBe(1);
+  expect(await page.evaluate(() => (window as any).__errors.length)).toBe(0);
+  expect(await page.evaluate(() => (window as any).__workers)).toBeGreaterThanOrEqual(1);
+});
+
+test("customization: floating trigger, shape, density, position and accent", async ({ page }) => {
+  await openHarness(page);
+  await mount(page, "pub_arith", {
+    verificationMode: "checkbox",
+    trigger: "floating",
+    shape: "pill",
+    density: "compact",
+    position: "top-left",
+    accent: "#0ea5e9",
+  });
+  const w = widget(page);
+  const root = w.locator(".v-root");
+  await expect(root).toHaveAttribute("data-state", "idle");
+  await expect(root).toHaveAttribute("data-shape", "pill");
+  await expect(root).toHaveAttribute("data-density", "compact");
+  await expect(root).toHaveAttribute("data-position", "top-left");
+  await expect(root).toHaveAttribute("data-trigger", "floating");
+  await expect(root).toHaveAttribute("data-float", "closed");
+  await expect(w.locator(".v-fab")).toBeVisible();
+  await expect(w.locator(".v-float-panel")).toHaveCount(0);
+  const fabBg = await w.locator(".v-fab").evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(fabBg).toBe("rgb(14, 165, 233)");
+  await expectA11y(page, "floating trigger corner button");
+
+  await w.locator(".v-fab").click();
+  await expect(root).toHaveAttribute("data-float", "open");
+  const panel = w.locator(".v-float-panel");
+  await expect(panel).toBeVisible();
+  const radius = await panel.evaluate((el) => parseFloat(getComputedStyle(el).borderRadius));
+  expect(radius).toBeGreaterThan(100);
+  await expectA11y(page, "floating panel checkbox");
+
+  await panel.locator("[data-act=start]").click();
+  const dialog = w.locator(".v-dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator(".v-prompt")).toHaveText("What is 47 + 28?");
+  await page.keyboard.type("75");
+  await page.keyboard.press("Enter");
+  await expect(w.locator(".v-title")).toHaveText("Verified");
+  await expect.poll(() => page.evaluate(() => (window as any).__tokens.length)).toBe(1);
+
+  // reset returns to the idle checkbox inside the open panel; the close control collapses to the FAB.
+  await page.evaluate(() => (window as any).__widget.reset());
+  await expect(root).toHaveAttribute("data-state", "idle");
+  await panel.locator("[data-act=float-close]").click();
+  await expect(root).toHaveAttribute("data-float", "closed");
+  await expect(w.locator(".v-fab")).toBeVisible();
+  await expect(w.locator(".v-float-panel")).toHaveCount(0);
 });

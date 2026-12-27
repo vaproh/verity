@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import {
   arithmeticChallenge,
   jsonResponse,
@@ -11,6 +10,7 @@ import {
   sleep,
   waitFor,
 } from "./helpers.mjs";
+import { TEST_SALT, ticketNonce } from "./pq-node.mjs";
 
 const API = "https://api.test";
 const CLIENT_KEY = "verity.client.pub_test";
@@ -27,38 +27,35 @@ function router({ config, onChallenge, onVerify }) {
   };
 }
 
-function ticketRequired(ticket, difficulty, clientId = "vcid_test_1") {
+function ticketPayload(overrides = {}) {
+  return {
+    algorithm: "argon2id-memory-bound-v1",
+    difficulty: 10,
+    expires_at: nowSec() + 120,
+    salt: TEST_SALT,
+    m_kib: 64,
+    time: 1,
+    threads: 1,
+    ...overrides,
+  };
+}
+
+function ticketRequired(ticket, payload = ticketPayload(), clientId = "vcid_test_1") {
   return jsonResponse(403, {
     error: { code: "ticket_required", message: "Verification ticket required" },
-    ticket: { ticket, difficulty, expires_at: nowSec() + 120 },
+    ticket: { ticket, ...payload },
     client_id: clientId,
   });
 }
 
-function leadingZeroBits(buf) {
-  let bits = 0;
-  for (const byte of buf) {
-    if (byte === 0) {
-      bits += 8;
-      continue;
-    }
-    bits += Math.clz32(byte) - 24;
-    break;
-  }
-  return bits;
-}
-
-function validTicketNonce(ticket, difficulty, nonce) {
+function validTicketNonce(ticket, payload, nonce) {
   assert.match(String(nonce), /^\d+$/);
-  const n = Number(nonce);
-  assert.ok(Number.isInteger(n) && n >= 0 && n < 2 ** 32);
-  const digest = createHash("sha256").update("verity-ticket-v1:" + ticket + ":" + nonce, "utf8").digest();
-  return leadingZeroBits(digest) >= difficulty;
+  return String(nonce) === ticketNonce(payload, ticket);
 }
 
-test("ticket: 403 ticket_required solves PoW, retries with client_id/ticket/ticket_nonce, stores client_id", async () => {
+test("ticket: 403 ticket_required solves Argon2id PoW, retries with client_id/ticket/ticket_nonce, stores client_id", async () => {
   const ticket = "tkt_opaque_abc123";
-  const difficulty = 10;
+  const payload = ticketPayload();
   let challengeCalls = 0;
   const env = setup({
     handler: router({
@@ -66,12 +63,12 @@ test("ticket: 403 ticket_required solves PoW, retries with client_id/ticket/tick
         challengeCalls++;
         if (challengeCalls === 1) {
           assert.equal(call.body.client_id, undefined);
-          return ticketRequired(ticket, difficulty);
+          return ticketRequired(ticket, payload);
         }
         assert.equal(call.body.client_id, "vcid_test_1");
         assert.equal(call.body.ticket, ticket);
         assert.equal(typeof call.body.ticket_nonce, "string");
-        assert.ok(validTicketNonce(ticket, difficulty, call.body.ticket_nonce), "valid ticket nonce");
+        assert.ok(validTicketNonce(ticket, payload, call.body.ticket_nonce), "valid ticket nonce");
         return jsonResponse(200, { status: "verified", token: "vfy_ticket", expires_at: nowSec() + 120, expires_in: 120 });
       },
       onVerify: () => jsonResponse(500, {}),
@@ -86,6 +83,8 @@ test("ticket: 403 ticket_required solves PoW, retries with client_id/ticket/tick
     assert.deepEqual(tokens, ["vfy_ticket"]);
     assert.equal(challengeCalls, 2);
     assert.equal(env.window.localStorage.getItem(CLIENT_KEY), "vcid_test_1");
+    // wasm is fetched from apiBase/widget-pq.wasm when no script src is present
+    assert.ok(env.calls.some((c) => c.url === `${API}/widget-pq.wasm`));
   } finally {
     env.cleanup();
   }
@@ -93,15 +92,17 @@ test("ticket: 403 ticket_required solves PoW, retries with client_id/ticket/tick
 
 test("ticket: subsequent render uses stored client_id without a ticket", async () => {
   const ticket = "tkt_opaque_rerender";
+  const payload = ticketPayload({ difficulty: 8 });
   let challengeCalls = 0;
   const env = setup({
     handler: router({
       onChallenge: (call) => {
         challengeCalls++;
-        if (challengeCalls === 1) return ticketRequired(ticket, 8, "vcid_persisted");
+        if (challengeCalls === 1) return ticketRequired(ticket, payload, "vcid_persisted");
         if (challengeCalls === 2) {
           assert.equal(call.body.client_id, "vcid_persisted");
           assert.equal(call.body.ticket, ticket);
+          assert.ok(validTicketNonce(ticket, payload, call.body.ticket_nonce), "valid ticket nonce");
           return jsonResponse(200, { status: "verified", token: "vfy_first", expires_at: nowSec() + 120 });
         }
         assert.equal(call.body.client_id, "vcid_persisted");
@@ -128,16 +129,17 @@ test("ticket: subsequent render uses stored client_id without a ticket", async (
 
 test("ticket: checkbox mode stays idle until click, then solves ticket and opens popup", async () => {
   const ticket = "tkt_checkbox";
+  const payload = ticketPayload({ difficulty: 8 });
   let challengeCalls = 0;
   const env = setup({
     verificationMode: "checkbox",
     handler: router({
       onChallenge: (call) => {
         challengeCalls++;
-        if (challengeCalls === 1) return ticketRequired(ticket, 8, "vcid_checkbox");
+        if (challengeCalls === 1) return ticketRequired(ticket, payload, "vcid_checkbox");
         assert.equal(call.body.client_id, "vcid_checkbox");
         assert.equal(call.body.ticket, ticket);
-        assert.ok(validTicketNonce(ticket, 8, call.body.ticket_nonce), "valid ticket nonce");
+        assert.ok(validTicketNonce(ticket, payload, call.body.ticket_nonce), "valid ticket nonce");
         return jsonResponse(200, {
           status: "challenge",
           session: "ses_cb",
@@ -180,7 +182,7 @@ test("ticket: garbage ticket errors once without looping", async () => {
         challengeCalls++;
         return jsonResponse(403, {
           error: { code: "ticket_required", message: "Verification ticket required" },
-          ticket: { ticket: "", difficulty: 10, expires_at: nowSec() + 120 },
+          ticket: { ticket: "", ...ticketPayload() },
           client_id: "vcid_garbage",
         });
       },
@@ -201,6 +203,37 @@ test("ticket: garbage ticket errors once without looping", async () => {
   }
 });
 
+test("ticket: invalid algorithm or missing Argon2 params errors once without looping", async () => {
+  for (const payload of [
+    ticketPayload({ algorithm: "legacy-algorithm" }),
+    ticketPayload({ salt: "" }),
+    ticketPayload({ m_kib: 0 }),
+    ticketPayload({ threads: 99 }),
+  ]) {
+    let challengeCalls = 0;
+    const errors = [];
+    const env = setup({
+      handler: router({
+        onChallenge: () => {
+          challengeCalls++;
+          return ticketRequired("tkt_bad", payload, "vcid_bad");
+        },
+        onVerify: () => jsonResponse(500, {}),
+      }),
+    });
+    try {
+      env.window.Verity.render("#captcha", { sitekey: "pub_test", apiBase: API, error: (e) => errors.push(e) });
+      const root = env.root();
+      await waitFor(() => root.dataset.state === "error", { message: "error on invalid ticket payload" });
+      assert.equal(challengeCalls, 1);
+      assert.equal(errors.length, 1);
+      assert.equal(errors[0].message, "Something went wrong. Please try again.");
+    } finally {
+      env.cleanup();
+    }
+  }
+});
+
 test("ticket: repeated ticket_required retries at most once per load", async () => {
   let challengeCalls = 0;
   const errors = [];
@@ -208,7 +241,7 @@ test("ticket: repeated ticket_required retries at most once per load", async () 
     handler: router({
       onChallenge: () => {
         challengeCalls++;
-        return ticketRequired("tkt_repeat", 8, "vcid_repeat");
+        return ticketRequired("tkt_repeat", ticketPayload({ difficulty: 8 }), "vcid_repeat");
       },
       onVerify: () => jsonResponse(500, {}),
     }),
@@ -245,12 +278,13 @@ test("ticket: abort/destroy during worker solve cancels retry and cleans up work
     }
   }
   let challengeCalls = 0;
+  const payload = ticketPayload({ difficulty: 14 });
   const env = setup({
     worker: FakeWorker,
     handler: router({
       onChallenge: () => {
         challengeCalls++;
-        return ticketRequired("tkt_abort", 14, "vcid_abort");
+        return ticketRequired("tkt_abort", payload, "vcid_abort");
       },
       onVerify: () => jsonResponse(500, {}),
     }),
@@ -258,12 +292,50 @@ test("ticket: abort/destroy during worker solve cancels retry and cleans up work
   try {
     env.window.Verity.render("#captcha", { sitekey: "pub_test", apiBase: API });
     await waitFor(() => instances.length === 1, { message: "ticket worker started" });
-    assert.deepEqual(JSON.parse(JSON.stringify(instances[0].posted)), [{ mode: "ticket", ticket: "tkt_abort", difficulty: 14 }]);
+    assert.deepEqual(JSON.parse(JSON.stringify(instances[0].posted)), [
+      {
+        wasmUrl: `${API}/widget-pq.wasm`,
+        password: "verity-ticket-v3:tkt_abort",
+        salt: payload.salt,
+        m_kib: payload.m_kib,
+        time: payload.time,
+        threads: payload.threads,
+      },
+    ]);
     env.window.Verity.destroy("#captcha");
     assert.equal(instances[0].terminated, true);
     assert.deepEqual(env.revokedUrls, [env.createdUrls[0].url]);
     await sleep(50);
     assert.equal(challengeCalls, 1);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("ticket: WebAssembly unavailable shows localized error and does not retry or crash", async () => {
+  let challengeCalls = 0;
+  const errors = [];
+  const env = setup({
+    evalExtra(win) {
+      win.WebAssembly = undefined;
+    },
+    handler: router({
+      onChallenge: () => {
+        challengeCalls++;
+        return ticketRequired("tkt_nowasm", ticketPayload({ difficulty: 8 }), "vcid_nowasm");
+      },
+      onVerify: () => jsonResponse(500, {}),
+    }),
+  });
+  try {
+    env.window.Verity.render("#captcha", { sitekey: "pub_test", apiBase: API, error: (e) => errors.push(e) });
+    const root = env.root();
+    await waitFor(() => root.dataset.state === "error", { message: "wasm unavailable error" });
+    assert.equal(challengeCalls, 1);
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].code, "wasm_unavailable");
+    assert.match(errors[0].message, /WebAssembly/);
+    assert.equal(root.querySelector(".v-msg").textContent, errors[0].message);
   } finally {
     env.cleanup();
   }
@@ -342,14 +414,16 @@ test("ticket: client_id localStorage key uses server storage_tag when provided",
   const tag = "k7m2p9q4";
   let challengeCalls = 0;
   const config = { ...siteConfig(), storage_tag: tag };
+  const payload = ticketPayload({ difficulty: 8 });
   const env = setup({
     handler: router({
       config,
       onChallenge: (call) => {
         challengeCalls++;
-        if (challengeCalls === 1) return ticketRequired("tkt_tagged", 8, "vcid_tagged");
+        if (challengeCalls === 1) return ticketRequired("tkt_tagged", payload, "vcid_tagged");
         assert.equal(call.body.client_id, "vcid_tagged");
         assert.equal(call.body.ticket, "tkt_tagged");
+        assert.ok(validTicketNonce("tkt_tagged", payload, call.body.ticket_nonce), "valid ticket nonce");
         return jsonResponse(200, { status: "verified", token: "vfy_tagged", expires_at: nowSec() + 120, expires_in: 120 });
       },
       onVerify: () => jsonResponse(500, {}),

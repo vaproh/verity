@@ -110,7 +110,7 @@ export const BASE_CSS = `
 .v-success{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:4px 0 6px;text-align:center;min-height:96px;animation:v-success-in .28s ease both}
 @keyframes v-success-in{from{transform:translateY(5px)}to{transform:none}}
 .v-checkmark{display:block;width:52px;height:52px;animation:v-pop .38s cubic-bezier(.2,1.4,.4,1) both}
-@keyframes v-pop{from{opacity:.3;transform:scale(.72)}to{opacity:1;transform:scale(1)}}
+@keyframes v-pop{from{transform:scale(.72)}to{transform:scale(1)}}
 .v-checkmark .v-c{stroke-dasharray:145;stroke-dashoffset:0;animation:v-draw .5s ease both}
 .v-checkmark .v-k{stroke-dasharray:34;stroke-dashoffset:0;animation:v-draw-k .3s .25s ease both}
 @keyframes v-draw{from{stroke-dashoffset:145}}
@@ -171,10 +171,10 @@ export const BASE_CSS = `
 .v-turnstile-label{flex:1;min-width:0;overflow-wrap:anywhere}
 .v-turnstile-brand{display:inline-flex;align-items:center;gap:5px;flex:none;color:var(--mu)}
 .v-turnstile-brand .v-mark{width:20px;height:20px}
-.v-overlay{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(8,12,24,.58);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px);animation:v-overlay-in .16s ease both}
-@keyframes v-overlay-in{from{opacity:0}to{opacity:1}}
+.v-overlay{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(8,12,24,.58);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
+@keyframes v-overlay-in{from{transform:none}to{transform:none}}
 .v-dialog{width:min(420px,100%);max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow:auto;display:flex;flex-direction:column;gap:12px;padding:16px 18px 18px;background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:var(--rad);box-shadow:0 24px 60px -16px rgba(0,0,0,.55);font-family:var(--font);font-size:14px;line-height:1.45;text-align:left;animation:v-dialog-in .18s ease both}
-@keyframes v-dialog-in{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes v-dialog-in{from{transform:translateY(8px) scale(.97)}to{transform:none}}
 .v-dialog *{box-sizing:border-box}
 .v-dialog__head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
 .v-dialog__title{margin:0;font-size:16px;font-weight:600;line-height:1.3;letter-spacing:-.01em;color:var(--tx)}
@@ -213,7 +213,7 @@ export const BASE_CSS = `
 .v-root[data-position=top-right] .v-fab{right:18px;top:18px}
 .v-root[data-position=top-left] .v-fab{left:18px;top:18px}
 .v-float-panel{position:fixed;z-index:2147483646;width:min(360px,calc(100vw - 24px));max-height:calc(100vh - 108px);overflow:visible;pointer-events:auto;display:flex;flex-direction:column;background:var(--card-bg);border:1px solid var(--bd);border-radius:var(--rad);box-shadow:0 24px 60px -16px rgba(0,0,0,.45),0 8px 24px -12px rgba(0,0,0,.25);color:var(--tx);font-family:var(--font);font-size:14px;line-height:1.45;text-align:left;animation:v-float-in .18s ease both}
-@keyframes v-float-in{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes v-float-in{from{transform:translateY(8px) scale(.97)}to{transform:none}}
 .v-root[data-size=compact] .v-float-panel{width:min(320px,calc(100vw - 24px))}
 .v-root[data-size=expanded] .v-float-panel{width:min(420px,calc(100vw - 24px))}
 .v-root[data-position=bottom-right] .v-float-panel{right:18px;bottom:84px}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SHA3-512 checksums in sha256sum-compatible output format.
+# SHA3-512 checksums in standard checksum-tool output format.
 # Usage: scripts/sha3sum.sh FILE...
 set -euo pipefail
 for f in "$@"; do

@@ -540,7 +540,7 @@ Measured on the development host — an Intel Xeon E3-1240 V2 (8 threads, 2012-e
 
 | Metric | Target | Measured |
 |---|---|---|
-| Binary size (linux/amd64, stripped) | < 15 MB | **17.92 MB** / 17.09 MiB (17,920,160 bytes; v3.0.0 remeasure — pure-Go SQLite + embedded packs/fonts + Argon2id/x-crypto + lazy `widget-pq.wasm`) — ~19 % over target |
+| Binary size (linux/amd64, stripped) | < 15 MB | **18.74 MB** / 17.87 MiB (18,739,360 bytes; v3.0.0 remeasure — pure-Go SQLite + embedded packs/fonts + Argon2id/x-crypto + lazy `widget-pq.wasm`) — ~25 % over target |
 | Idle resident memory | < 30 MB | **22.2 MB** (55.8 MB after a 50-worker load test; v2 measurement) |
 | Widget JS (gzip) | < 35 KB | **26.42 KiB** gzip (94.77 KiB raw; 97,049 bytes; 27,050 bytes gzipped) + lazy `widget-pq.wasm` 12.32 KB raw / 4.61 KiB gzip |
 | Configuration API (sequential) | p95 < 20 ms | **0.35 ms/op** in-process benchmark (incl. loopback HTTP) |
@@ -656,7 +656,7 @@ Tests: Go race tests across providers, risk, engine, SQLite, API, assets and SDK
 
 - **Single admin account.** No multi-user admin, SSO or RBAC. The password can be changed from the dashboard and is then stored hashed in the database.
 - **Single replica.** Scale vertically; SQLite in WAL mode plus local uploads is deliberate for small self-hosted deployments.
-- **Binary is 17.92 MB (17.09 MiB)** on v3.0.0, over the 15 MB goal, due to the pure-Go SQLite engine, embedded assets, Argon2id/x-crypto code and the embedded widget/WASM module. The Docker image adds ~8 MB of Alpine base.
+- **Binary is 18.74 MB (17.87 MiB)** on v3.0.0, over the 15 MB goal, due to the pure-Go SQLite engine, embedded assets, Argon2id/x-crypto code and the embedded widget/WASM module. The Docker image adds ~8 MB of Alpine base.
 - **Built-in art is illustration, not photography.** The 154 illustrations are clean and recognizable; if you need domain-specific imagery, upload your own collections.
 - **Audio is a pre-generated TTS corpus**, not a studio voice; it is meant as an accessibility alternative, not a high-security challenge.
 - **Text CAPTCHA is plain Go fonts** with mild distortion; it stops casual bots, not dedicated OCR, and is rated accordingly in the default challenge order.

@@ -17,7 +17,7 @@ Everything below was measured on the host machine used to build this release. No
 
 | Target | Measured | Verdict |
 |---|---|---|
-| Go binary < 15 MB | **17.92 MB** (17.09 MiB / 17,920,160 bytes) stripped, linux/amd64 (v3.0.0 remeasure; v2.0.0 was 17.38 MB / 16.57 MiB) | ~19 % over. The pure-Go SQLite engine, embedded fonts/packs/audio, Argon2id/x-crypto code and the embedded widget/WASM bundle dominate. Not chased further because a CGO SQLite build would win ~3 MB at the cost of CGO and cross-compilation. |
+| Go binary < 15 MB | **18.74 MB** (17.87 MiB / 18,739,360 bytes) stripped, linux/amd64 (v3.0.0 remeasure; v2.0.0 was 17.38 MB / 16.57 MiB) | ~25 % over. The pure-Go SQLite engine, embedded fonts/packs/audio, Argon2id/x-crypto code and the embedded widget/WASM bundle dominate. Not chased further because a CGO SQLite build would win ~3 MB at the cost of CGO and cross-compilation. |
 | Idle RAM < 30 MB | **22.2 MB RSS** right after startup and seeding (154 assets; v2 measurement) | Met (earlier measurement). PoW verification is bounded to 4 concurrent requests (each up to 256 MiB at difficulty 12). |
 | Widget JS < 35 KB gzipped | **26.42 KiB gzipped** (94.77 KiB / 97,049 bytes raw) + lazy `widget-pq.wasm` 12.32 KB raw / 4.61 KiB gzip | Met. Includes six locales, embedded CSS, Argon2id wasm loader/worker, floating trigger, animations, privacy fingerprint/behavior summaries and the popup flow. |
 | Config API p95 < 20 ms | **0.35 ms/op** sequential in-process benchmark (v3 remeasure) | Met with >50× margin. |
@@ -113,7 +113,7 @@ Result: 524 → 804–817 flows/s (+53–56 %), challenge p95 133 → 72–74 ms
 | Dashboard fonts (Inter variable, JetBrains Mono regular/semibold, woff2) | 525 KB | — |
 | 154 built-in PNG illustrations + manifest + README | 748 KB | — |
 | Embedded audio digit samples (6 languages × 10 digits) | 748 KB | — |
-| `verity` Linux amd64 binary (stripped, `-trimpath`) | 17.92 MB (17.09 MiB) (v3.0.0 remeasure) | — |
+| `verity` Linux amd64 binary (stripped, `-trimpath`) | 18.74 MB (17.87 MiB) (v3.0.0 remeasure) | — |
 
 The widget bundle is enforced by `web/widget/build.mjs`: `widget.js` build fails above 35 KB gzipped. `widget-pq.wasm` is served lazily beside `widget.js` (`/widget-pq.wasm`, `/v/<alias>/widget-pq.wasm`) and is not embedded.
 

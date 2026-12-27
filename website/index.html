@@ -109,7 +109,7 @@
           <span class="mono spec-tag">measured, not estimated</span>
         </div>
         <dl class="spec-list">
-          <div class="spec-row"><dt>Binary</dt><dd>17.92 <small>MB</small></dd></div>
+          <div class="spec-row"><dt>Binary</dt><dd>18.74 <small>MB</small></dd></div>
           <div class="spec-row"><dt>Idle memory</dt><dd>22.2 <small>MB RSS</small></dd></div>
           <div class="spec-row"><dt>Passive flow</dt><dd>817 <small>flows/s</small></dd></div>
           <div class="spec-row"><dt>Widget JS</dt><dd>26.42 <small>KiB gzip</small> + 4.61 <small>KiB wasm</small></dd></div>
@@ -819,9 +819,9 @@ app = VerityWSGIMiddleware(
 
       <div class="stats">
         <div class="stat">
-          <span class="stat-num">17.92 <small>MB</small></span>
+          <span class="stat-num">18.74 <small>MB</small></span>
           <span class="stat-label mono">stripped linux/amd64 binary · v3.0.0</span>
-          <p>Goal was 15 MB — about 19% over, because pure-Go SQLite, fonts, packs, audio, Argon2id/x-crypto and the embedded widget/wasm are all inside. 17.09 MiB (17,920,160 bytes).</p>
+          <p>Goal was 15 MB — about 25% over, because pure-Go SQLite, fonts, packs, audio, Argon2id/x-crypto and the embedded widget/wasm are all inside. 17.87 MiB (18,739,360 bytes).</p>
         </div>
         <div class="stat">
           <span class="stat-num">22.2 <small>MB</small></span>
@@ -857,7 +857,7 @@ app = VerityWSGIMiddleware(
       </div>
 
       <div class="perf-foot">
-        <p><strong>Method.</strong> Latency: Intel Xeon E3-1240 V2 @ 3.40 GHz (4 cores / 8 threads, 2012-era), 16 GB RAM, Linux amd64, Go 1.27.4, one <code>verity</code> process in dev mode, SQLite on local NVMe, log level <code>warn</code>, loopback HTTP (v3 micro-benchmarks; see performance notes). Load test: 50 closed-loop workers for 15 s with lifted per-IP limits and rotated <code>X-Forwarded-For</code> to simulate independent visitors — earlier host run, describes throughput, not a guarantee for your VPS. Binary size: 17.92 MB / 17.09 MiB (17,920,160 bytes), <code>CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.Version=v3.0.0"</code>, linux/amd64. Argon2id PoW is bounded to 4 concurrent server verifications.</p>
+        <p><strong>Method.</strong> Latency: Intel Xeon E3-1240 V2 @ 3.40 GHz (4 cores / 8 threads, 2012-era), 16 GB RAM, Linux amd64, Go 1.27.4, one <code>verity</code> process in dev mode, SQLite on local NVMe, log level <code>warn</code>, loopback HTTP (v3 micro-benchmarks; see performance notes). Load test: 50 closed-loop workers for 15 s with lifted per-IP limits and rotated <code>X-Forwarded-For</code> to simulate independent visitors — earlier host run, describes throughput, not a guarantee for your VPS. Binary size: 18.74 MB / 17.87 MiB (18,739,360 bytes), <code>CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.Version=v3.0.0"</code>, linux/amd64. Argon2id PoW is bounded to 4 concurrent server verifications.</p>
         <a class="link-arrow" href="docs/PERFORMANCE/">Raw benchmarks, bundle sizes and caveats <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
       </div>
     </div>

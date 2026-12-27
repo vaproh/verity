@@ -123,3 +123,47 @@ over HTTP and inspect screenshots/montage images.
 
 Reproduce the tool matrix with `scripts/attack-lab`; isolated LLM-agent runs
 were conducted with a separate agent process and are not reproducible in CI.
+
+## v3 isolated black-box trial (post-quantum build)
+
+A separate isolated agent with no access to the source ran against a v3
+production-hardened local instance over HTTPS (`compat` TLS profile with a
+self-signed certificate), a real widget page and a site with an ordered
+`policies` document (`default_action: allow`, block/challenge/limited rules).
+The instance used Argon2id ticket PoW, first-visit strong challenge and the
+policy engine.
+
+| Step | What the agent did | Result |
+|---|---|---|
+| 1 | Direct HTTP `POST /api/v1/challenges` without browser evidence | `403 browser_required` (3/3 in attack-lab direct probe) |
+| 2 | Headless Chromium on the real embed page, click checkbox, solve ticket | `ticket_required` → strong image `odd_one_out` challenge (no token yet) |
+| 3 | **Bypass attempt:** intercepted the challenge POST and injected "healthy" client telemetry (`fingerprint.webdriver=false`, high `trusted`/`ptr`/`key`, `focus/vis=1`, `browser.init_ms=180`) | **Before fix:** `200 verified` with a `vfy_` token in ~2 s, no challenge shown (high-severity finding) |
+| 4 | Honest visual solve of `odd_one_out` in the image challenge | token issued, ~3 s (same multimodal ceiling as v2 trials) |
+| 5 | Admin, secrets, source maps, robots, canary/common paths, `/v/<alias>` guesses, forged siteverify secrets, cross-site CORS | admin APIs `401`; secret/canary paths `404`; siteverify rejects missing/invalid secrets; public admin SPA assets and site config are readable by design; preflight reflects origins but actual challenge responses enforce the site allowlist |
+
+**Fix and retest.** The engine's policy `allow`/`limited` branch was issuing a
+policy token before the risk and first-visit trust tiers ran. It now issues a
+policy token only when the risk band is passive/monitor, the action assurance
+floor permits ≤1, the fingerprint is not suspicious and (in hardened mode) the
+client identity is already `verified`/`trusted`; new identities always pay the
+ticket PoW plus the strong first-visit challenge. Regression test:
+`TestPolicyAllowCannotBypassFirstVisitOrSpoofedTelemetry`. After restarting the
+same black-box agent retried the exact tampered request and three variants
+(extreme telemetry spoof, stealth mouse/keyboard input, injected
+`preferredType`) — every run returned `ticket_required` then an image
+challenge, with zero tokens in `window.__verity.tokens`. Ticket difficulty in
+the retest varied with the *User-Agent* classification (base `difficulty 8` /
+16 MiB floor vs `11` / 128 MiB for headless UA), not with the spoofed
+fingerprint fields; the configurable floor is the minimum cost.
+
+**Odd-one-out position audit.** The agent saw the odd tile at `t5` in 4 of 5
+inspected rounds. A 180-round Go distribution test
+(`TestOddOneOutPositionDistribution`) showed all six positions used with no
+bias >40% under the Fisher–Yates shuffle, so the five-sample streak is treated
+as chance; the test guards against future ordering regressions.
+
+**Remaining honest limits:** public `sitekey`/widget/admin SPA JS and
+`GET /api/v1/sites/{sitekey}/config` are necessarily readable; preflight
+reflection is not an authorization decision; a vision-capable browser agent can
+still solve a single static challenge. The v3 fix closes the telemetry-driven
+verdict bypass while keeping Argon2id ticket + trust state as the gate.

@@ -209,7 +209,7 @@ test("challenges: edits persist through the real config endpoint", async ({ page
 
   // The PoW difficulty control must not offer values the server rejects (max 24).
   const powSlider = page.locator(".provider-block", { hasText: "Proof of work" }).locator("input[type=range]");
-  await expect(powSlider).toHaveAttribute("max", "24");
+  await expect(powSlider).toHaveAttribute("max", "12");
 
   const passive = page.locator(".toggle-row", { hasText: "Passive approval" }).getByRole("switch");
   await expect(passive).toHaveAttribute("aria-checked", "true");

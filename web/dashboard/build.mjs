@@ -51,5 +51,5 @@ for (const file of walk(dist).sort()) {
 }
 console.log(report.join("\n"));
 console.log(`${"total".padEnd(42)} ${(total / 1024).toFixed(1).padStart(8)} KB`);
-if (total > 900 * 1024) console.warn("warning: dist exceeds the 900 KB budget");
+if (total > 1024 * 1024) console.warn("warning: dist exceeds the 1 MB budget");
 void js;

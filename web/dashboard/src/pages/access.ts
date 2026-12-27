@@ -9,10 +9,15 @@ import {
   CHALLENGE_PROVIDERS,
   INTEGRITY_KINDS,
   MIN_ASSURANCE_OPTIONS,
+  POLICY_ACTIONS,
+  POLICY_DEFAULT_ACTIONS,
+  POLICY_PROVIDERS,
   TRAFFIC_MODES,
   clone,
   defaultActionPolicy,
   defaultAgentPolicy,
+  defaultPolicyConfig,
+  type PolicyConfig as PolicyConfigType,
   type ActionPolicies,
   type ActionPolicy,
   type AgentPolicy,
@@ -21,10 +26,13 @@ import {
   type AgentSummary,
   type IntegrityItem,
   type IntegrityKind,
+  type PolicyAction,
+  type PolicyEvaluation,
   type TrafficMode,
   type TrafficState,
 } from "../data";
-import { fmtDate, fmtNumber, isValidIp, parseIntStrict, truncateMiddle } from "../format";
+import { POLICY_PRESETS, SAMPLE_POLICY_CONTEXT, evaluateExpression, evaluatePolicy, formatSharedLists, formatWeights, parseSharedLists, parseWeights, policyPreset } from "../policy";
+import { fmtDate, fmtNumber, isValidIp, parseFloatStrict, parseIntStrict, truncateMiddle } from "../format";
 import { store } from "../store";
 import type { PageCtx } from "../types";
 import {
@@ -45,6 +53,7 @@ import {
   selectBox,
   setBusy,
   setFieldError,
+  textarea,
   toast,
   toggle,
 } from "../ui";
@@ -86,10 +95,44 @@ interface AgentPolicyDraft {
   rules: RuleDraft[];
 }
 
+interface PolicyRuleDraft {
+  id: string;
+  description: string;
+  enabled: boolean;
+  expression: string;
+  action: string;
+  weight: string;
+  challenge_provider: string;
+  harder: string;
+  per_minute: string;
+  per_hour: string;
+  per_day: string;
+  reason: string;
+}
+
+interface PoliciesDraft {
+  default_action: string;
+  rules: PolicyRuleDraft[];
+  shared_text: string;
+  weights_text: string;
+}
+
 interface AccessDraft {
   action: ActionPolicyDraft;
   agent: AgentPolicyDraft;
+  policies: PoliciesDraft;
 }
+
+const POLICY_TONES: Record<string, "ok" | "accent" | "warn" | "danger" | "teal" | "neutral"> = {
+  allow: "ok",
+  challenge: "warn",
+  block: "danger",
+  flag: "teal",
+  harder: "accent",
+  limited: "accent",
+  maze: "warn",
+  weigh: "teal",
+};
 
 const ACTION_NAME_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 const SAMPLE_CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -149,6 +192,121 @@ function agentDraft(ap: AgentPolicy): AgentPolicyDraft {
   };
 }
 
+function policyDraftFromConfig(p: PolicyConfigType): PoliciesDraft {
+  return {
+    default_action: p.default_action,
+    rules: p.rules.map((r) => ({
+      id: r.id,
+      description: r.description,
+      enabled: r.enabled,
+      expression: r.expression,
+      action: r.action,
+      weight: String(r.weight),
+      challenge_provider: r.challenge_provider,
+      harder: String(r.harder),
+      per_minute: String(r.limits.per_minute),
+      per_hour: String(r.limits.per_hour),
+      per_day: String(r.limits.per_day),
+      reason: r.reason,
+    })),
+    shared_text: formatSharedLists(p.shared_lists),
+    weights_text: formatWeights(p.weights),
+  };
+}
+
+function newPolicyRuleDraft(index: number): PolicyRuleDraft {
+  return {
+    id: `rule_${Date.now().toString(36)}_${index}`,
+    description: "",
+    enabled: true,
+    expression: "",
+    action: "challenge",
+    weight: "1",
+    challenge_provider: "",
+    harder: "1",
+    per_minute: "60",
+    per_hour: "1000",
+    per_day: "10000",
+    reason: "",
+  };
+}
+
+function policiesCompareKey(p: PoliciesDraft): string {
+  return JSON.stringify(p);
+}
+
+function policyConfigFromDraft(d: PoliciesDraft): PolicyConfigType {
+  const shared = parseSharedLists(d.shared_text);
+  const weights = parseWeights(d.weights_text);
+  const int = (raw: string, fallback: number): number => {
+    const n = parseIntStrict(raw);
+    return Number.isNaN(n) ? fallback : Math.max(0, Math.min(1_000_000, n));
+  };
+  return {
+    version: 1,
+    default_action: d.default_action as PolicyAction,
+    rules: d.rules.map((r, i) => {
+      const weight = parseFloatStrict(r.weight);
+      const harder = parseIntStrict(r.harder);
+      return {
+        id: r.id,
+        description: r.description.trim(),
+        priority: i + 1,
+        enabled: r.enabled,
+        expression: r.expression.trim(),
+        action: r.action as PolicyAction,
+        weight: Number.isNaN(weight) ? 1 : Math.min(10, Math.max(0, weight)),
+        challenge_provider: r.challenge_provider,
+        harder: Number.isNaN(harder) ? 0 : Math.min(5, Math.max(0, harder)),
+        limits: {
+          per_minute: int(r.per_minute, 60),
+          per_hour: int(r.per_hour, 1000),
+          per_day: int(r.per_day, 10000),
+        },
+        reason: r.reason.trim(),
+      };
+    }),
+    shared_lists: shared.ok ? shared.value : {},
+    weights: weights.ok ? weights.value : {},
+  };
+}
+
+function validatePolicies(d: PoliciesDraft, errors: Record<string, string>): void {
+  if (!POLICY_DEFAULT_ACTIONS.some((a) => a.value === d.default_action)) errors["policy.default_action"] = "Choose a valid default action.";
+  if (d.rules.length > 50) errors["policy.rules"] = "Use at most 50 policy rules.";
+  const seen = new Set<string>();
+  d.rules.forEach((r, i) => {
+    const prefix = `policy.rule.${i}`;
+    if (!r.id || seen.has(r.id)) errors[`${prefix}.id`] = "Rule ids must be unique.";
+    seen.add(r.id);
+    const expr = r.expression.trim();
+    if (!expr) errors[`${prefix}.expression`] = "Enter an expression for this rule.";
+    else {
+      try {
+        evaluateExpression(expr, { risk: 0, agent_class: "", agent_verified: false, path: "/", headers: {} });
+      } catch (err) {
+        errors[`${prefix}.expression`] = err instanceof Error ? `Invalid expression: ${err.message}` : "Invalid expression.";
+      }
+    }
+    if (!POLICY_ACTIONS.some((a) => a.value === r.action)) errors[`${prefix}.action`] = "Choose a valid action.";
+    if (!POLICY_PROVIDERS.some((p) => p.value === r.challenge_provider)) errors[`${prefix}.challenge_provider`] = "Choose a valid challenge provider.";
+    const harder = parseIntStrict(r.harder);
+    if (Number.isNaN(harder) || harder < 0 || harder > 5) errors[`${prefix}.harder`] = "Enter a whole number from 0 to 5.";
+    const weight = parseFloatStrict(r.weight);
+    if (Number.isNaN(weight) || weight < 0 || weight > 10) errors[`${prefix}.weight`] = "Enter a number from 0 to 10.";
+    for (const key of ["per_minute", "per_hour", "per_day"] as const) {
+      const n = parseIntStrict(r[key]);
+      if (Number.isNaN(n) || n < 0 || n > 1_000_000) errors[`${prefix}.${key}`] = "Enter a whole number from 0 to 1000000.";
+    }
+    if (r.description.length > 120) errors[`${prefix}.description`] = "Use at most 120 characters.";
+    if (r.reason.length > 160) errors[`${prefix}.reason`] = "Use at most 160 characters.";
+  });
+  const shared = parseSharedLists(d.shared_text);
+  if (!shared.ok) errors["policy.shared_lists"] = shared.message;
+  const weights = parseWeights(d.weights_text);
+  if (!weights.ok) errors["policy.weights"] = weights.message;
+}
+
 function policyFromDraft(d: PolicyDraft): ActionPolicy {
   return {
     min_assurance: d.min_assurance as ActionPolicy["min_assurance"],
@@ -203,6 +361,7 @@ function validateDraft(draft: AccessDraft): Record<string, string> {
   const errors: Record<string, string> = {};
   const action = draft.action;
   const agent = draft.agent;
+  validatePolicies(draft.policies, errors);
 
   validatePolicy("default", action.default, errors);
   const seen = new Set<string>();
@@ -290,7 +449,9 @@ export function mount(ctx: PageCtx): void {
   let draft: AccessDraft = {
     action: actionDraft({ default: defaultActionPolicy(), actions: {} }),
     agent: agentDraft(defaultAgentPolicy()),
+    policies: policyDraftFromConfig(defaultPolicyConfig()),
   };
+  let remotePresets: Record<string, PolicyConfigType> | null = null;
   let saved: AccessDraft = clone(draft);
   let errors: Record<string, string> = {};
   let serverError: string | null = null;
@@ -315,12 +476,19 @@ export function mount(ctx: PageCtx): void {
   let simResult: AgentSimulation | null = null;
   let simServerError: string | null = null;
   let simBusy = false;
+  let evalContextText = SAMPLE_POLICY_CONTEXT;
+  let evalResult: PolicyEvaluation | null = null;
+  let evalSource: "api" | "local" | null = null;
+  let evalError: string | null = null;
+  let evalBusy = false;
+  let evalNote = "";
 
   const fieldRefs = new Map<string, HTMLElement>();
 
   const actionDirty = (): boolean => JSON.stringify(draft.action) !== JSON.stringify(saved.action);
   const agentDirty = (): boolean => JSON.stringify(draft.agent) !== JSON.stringify(saved.agent);
-  const isDirty = (): boolean => actionDirty() || agentDirty();
+  const policyDirty = (): boolean => policiesCompareKey(draft.policies) !== policiesCompareKey(saved.policies);
+  const isDirty = (): boolean => actionDirty() || agentDirty() || policyDirty();
 
   const updateBar = (): void => {
     const dirty = isDirty();
@@ -389,6 +557,7 @@ export function mount(ctx: PageCtx): void {
       value: string;
       min: number;
       max: number;
+      step?: number;
       onInput: (value: string) => void;
     }): HTMLInputElement =>
       input({
@@ -396,8 +565,8 @@ export function mount(ctx: PageCtx): void {
         value: opts.value,
         min: opts.min,
         max: opts.max,
-        step: 1,
-        inputmode: "numeric",
+        step: opts.step ?? 1,
+        inputmode: opts.step !== undefined && opts.step !== 1 ? "decimal" : "numeric",
         onInput: (ev) => opts.onInput((ev.target as HTMLInputElement).value),
       });
 
@@ -793,7 +962,448 @@ export function mount(ctx: PageCtx): void {
       ),
     });
 
-    replace(formHost, actionCard, agentCard);
+    // ---- Card 3: v3 policy rules -------------------------------------------
+    const policies = draft.policies;
+
+    const policyRuleNodes = policies.rules.map((r, i) => {
+      const prefix = `policy.rule.${i}`;
+      const enableTg = toggle({
+        checked: r.enabled,
+        ariaLabel: `Enable rule ${i + 1}`,
+        id: `policy-rule-enabled-${i}`,
+        onChange: (v) => {
+          r.enabled = v;
+          onEdit(`${prefix}.enabled`);
+        },
+      });
+      const descriptionField = attachError(
+        `${prefix}.description`,
+        field({
+          label: "Rule description",
+          control: input({
+            value: r.description,
+            placeholder: "Why this rule exists",
+            attrs: { maxlength: "120" },
+            onInput: (ev) => {
+              r.description = (ev.target as HTMLInputElement).value;
+              onEdit(`${prefix}.description`);
+            },
+          }),
+          optional: true,
+        }),
+      );
+      const expressionField = attachError(
+        `${prefix}.expression`,
+        field({
+          label: "Expression",
+          control: textarea({
+            value: r.expression,
+            rows: 2,
+            mono: true,
+            placeholder: 'risk >= 60 && agent_class == "ai_search"',
+            onInput: (ev) => {
+              r.expression = (ev.target as HTMLTextAreaElement).value;
+              onEdit(`${prefix}.expression`);
+            },
+          }),
+          hint: "Compare request fields with == != > < >= <=, combine with && || and !. Example: risk >= 60 && agent_class == \"ai_training\"",
+        }),
+      );
+      const actionField = selectField(
+        `${prefix}.action`,
+        "Action",
+        r.action,
+        POLICY_ACTIONS.map((a) => ({ value: a.value as string, label: a.label })),
+        (v) => {
+          r.action = v;
+          onEdit(`${prefix}.action`);
+        },
+        POLICY_ACTIONS.find((a) => a.value === r.action)?.description,
+      );
+      const providerField = selectField(
+        `${prefix}.challenge_provider`,
+        "Challenge provider",
+        r.challenge_provider,
+        POLICY_PROVIDERS,
+        (v) => {
+          r.challenge_provider = v;
+          onEdit(`${prefix}.challenge_provider`);
+        },
+        "Optional override for Challenge and Harder actions.",
+      );
+      const harderField = attachError(
+        `${prefix}.harder`,
+        field({
+          label: "Harder level",
+          control: numberInput({
+            value: r.harder,
+            min: 0,
+            max: 5,
+            onInput: (v) => {
+              r.harder = v;
+              onEdit(`${prefix}.harder`);
+            },
+          }),
+          hint: "Optional difficulty bump (0–5) when the action is Harder.",
+        }),
+      );
+      const weightField = attachError(
+        `${prefix}.weight`,
+        field({
+          label: "Weight",
+          control: numberInput({
+            value: r.weight,
+            min: 0,
+            max: 10,
+            step: 0.1,
+            onInput: (v) => {
+              r.weight = v;
+              onEdit(`${prefix}.weight`);
+            },
+          }),
+          hint: "0–10 · used by the weigh action.",
+        }),
+      );
+      const reasonField = attachError(
+        `${prefix}.reason`,
+        field({
+          label: "Reason",
+          control: input({
+            value: r.reason,
+            placeholder: "Shown in the decision log",
+            attrs: { maxlength: "160" },
+            onInput: (ev) => {
+              r.reason = (ev.target as HTMLInputElement).value;
+              onEdit(`${prefix}.reason`);
+            },
+          }),
+          optional: true,
+        }),
+      );
+      const limitInput = (key: "per_minute" | "per_hour" | "per_day", label: string): HTMLElement => {
+        const fieldKey = `${prefix}.${key}`;
+        return attachError(
+          fieldKey,
+          field({
+            label,
+            control: numberInput({
+              value: r[key],
+              min: 0,
+              max: 1_000_000,
+              onInput: (v) => {
+                r[key] = v;
+                onEdit(fieldKey);
+              },
+            }),
+            hint: "0 = unlimited.",
+          }),
+        );
+      };
+      const limitsRow = h("div", { class: "form-grid form-grid--3" }, limitInput("per_minute", "Limit per minute"), limitInput("per_hour", "Limit per hour"), limitInput("per_day", "Limit per day"));
+      const moveUp = iconBtn(
+        "arrowUp",
+        `Move rule ${i + 1} up`,
+        () => {
+          if (i === 0) return;
+          const [item] = policies.rules.splice(i, 1);
+          policies.rules.splice(i - 1, 0, item!);
+          clearPrefixErrors("policy.");
+          renderForm();
+          updateBar();
+        },
+        { class: "icon-btn--sm", disabled: i === 0, title: "Move up" },
+      );
+      const moveDown = iconBtn(
+        "arrowDown",
+        `Move rule ${i + 1} down`,
+        () => {
+          if (i >= policies.rules.length - 1) return;
+          const [item] = policies.rules.splice(i, 1);
+          policies.rules.splice(i + 1, 0, item!);
+          clearPrefixErrors("policy.");
+          renderForm();
+          updateBar();
+        },
+        { class: "icon-btn--sm", disabled: i === policies.rules.length - 1, title: "Move down" },
+      );
+      const removeBtn = btn("Remove", {
+        variant: "quiet-danger",
+        size: "sm",
+        icon: "trash",
+        attrs: { "aria-label": `Remove policy rule ${i + 1}` },
+        onClick: () => {
+          policies.rules.splice(i, 1);
+          clearPrefixErrors("policy.");
+          renderForm();
+          updateBar();
+        },
+      });
+      return h(
+        "fieldset",
+        { class: "fieldset policy-override policy-rule", dataset: { policyRule: r.id } },
+        h("legend", { class: "sr-only", text: `Policy rule ${i + 1}` }),
+        h(
+          "div",
+          { class: "policy-rule__head" },
+          h(
+            "div",
+            { class: "policy-rule__title" },
+            h("span", { class: "overline", text: `Rule ${i + 1} · ${r.id}` }),
+            h("span", { class: "policy-rule__state" }, enableTg.control, h("span", { class: "small muted", text: r.enabled ? "Enabled" : "Disabled" })),
+          ),
+          h("div", { class: "policy-rule__actions" }, moveUp, moveDown, removeBtn),
+        ),
+        h("div", { class: "form-grid form-grid--wide" }, descriptionField, actionField, providerField, weightField, harderField, reasonField),
+        expressionField,
+        limitsRow,
+      );
+    });
+
+    const policyRulesHost = h("div", { class: "stack" }, policyRuleNodes);
+    const addPolicyRuleBtn = btn("Add rule", {
+      variant: "secondary",
+      icon: "plus",
+      disabled: policies.rules.length >= 50,
+      onClick: () => {
+        if (policies.rules.length >= 50) return;
+        policies.rules.push(newPolicyRuleDraft(policies.rules.length));
+        clearPrefixErrors("policy.");
+        renderForm();
+        updateBar();
+      },
+    });
+    const policyDefaultField = selectField(
+      "policy.default_action",
+      "Default action",
+      policies.default_action,
+      POLICY_DEFAULT_ACTIONS.map((a) => ({ value: a.value as string, label: a.label })),
+      (v) => {
+        policies.default_action = v;
+        onEdit("policy.default_action");
+      },
+      "Applied when no rule matches.",
+    );
+    const presetMeta = h("p", { class: "field__hint", dataset: { policyPresetMeta: "true" }, text: "Start from Balanced, Strict, Privacy-first or Permissive, then tune rules and shared lists." });
+    let sharedField!: HTMLElement;
+    sharedField = attachError(
+      "policy.shared_lists",
+      field({
+        label: "Shared lists (JSON)",
+        control: textarea({
+          value: policies.shared_text,
+          rows: 3,
+          mono: true,
+          placeholder: '{"allow_countries":["IN","DE"]}',
+          onInput: (ev) => {
+            policies.shared_text = (ev.target as HTMLTextAreaElement).value;
+            const res = parseSharedLists(policies.shared_text);
+            if (res.ok) {
+              delete errors["policy.shared_lists"];
+              setFieldError(sharedField, null);
+            } else {
+              errors["policy.shared_lists"] = res.message;
+              setFieldError(sharedField, res.message);
+            }
+            updateBar();
+          },
+        }),
+        hint: 'Named string lists referenced by expressions, e.g. {"allow_countries":["IN","DE"]}.',
+      }),
+    );
+    let weightsField!: HTMLElement;
+    weightsField = attachError(
+      "policy.weights",
+      field({
+        label: "Rule weights (JSON)",
+        control: textarea({
+          value: policies.weights_text,
+          rows: 3,
+          mono: true,
+          placeholder: '{"risk.score": 1.5}',
+          onInput: (ev) => {
+            policies.weights_text = (ev.target as HTMLTextAreaElement).value;
+            const res = parseWeights(policies.weights_text);
+            if (res.ok) {
+              delete errors["policy.weights"];
+              setFieldError(weightsField, null);
+            } else {
+              errors["policy.weights"] = res.message;
+              setFieldError(weightsField, res.message);
+            }
+            updateBar();
+          },
+        }),
+        hint: 'Optional numeric weights used by weigh rules, e.g. {"risk.score": 1.5}. Stored with the policy.',
+      }),
+    );
+    const presetSelect = selectBox({
+      value: "",
+      options: [{ value: "", label: "Load a preset…" }, ...POLICY_PRESETS.map((pr) => ({ value: pr.id, label: pr.label }))],
+      attrs: { "aria-label": "Policy preset" },
+      onChange: () => {
+        const id = presetSelect.value;
+        presetSelect.value = "";
+        const next = remotePresets?.[id] ?? policyPreset(id);
+        if (!next) return;
+        const meta = POLICY_PRESETS.find((pr) => pr.id === id);
+        draft.policies = policyDraftFromConfig(next);
+        clearPrefixErrors("policy.");
+        renderForm();
+        updateBar();
+        toast(`${meta?.label ?? "Policy"} preset loaded — save to apply.`, "info", { duration: 2600 });
+      },
+    });
+
+    const policyCard = card({
+      overline: "07 · v3 policy rules",
+      title: "Policy rules",
+      icon: "code",
+      sub: "Ordered expression rules evaluated top to bottom. The first enabled match wins; otherwise the default action applies. Rules run before the adaptive risk engine.",
+      actions: h("div", { class: "policy-toolbar" }, presetSelect),
+      body: h(
+        "div",
+        { class: "stack" },
+        h("div", { class: "form-grid" }, policyDefaultField, presetMeta),
+        h("div", { class: "policy-block stack" }, h("div", { class: "row row--between" }, h("div", { class: "overline", text: "Rules" }), addPolicyRuleBtn), errors["policy.rules"] ? h("p", { class: "inline-error", attrs: { role: "alert" }, text: errors["policy.rules"] }) : null, policies.rules.length > 0 ? policyRulesHost : h("p", { class: "muted small", text: "No policy rules yet. Every request gets the default action." })),
+        h("div", { class: "policy-block stack" }, h("div", { class: "overline", text: "Shared lists & weights" }), h("div", { class: "form-grid form-grid--even" }, sharedField, weightsField)),
+      ),
+    });
+
+    // ---- Rule preview card ---------------------------------------------------
+    const previewResultHost = h("div", { class: "policy-preview__result", attrs: { "aria-live": "polite" }, dataset: { policyPreview: "true" } });
+
+    const renderPreviewResult = (): void => {
+      delete previewResultHost.dataset.decision;
+      if (evalBusy) {
+        replace(previewResultHost, loadingBlock("Evaluating rules…"));
+        return;
+      }
+      if (evalError) {
+        replace(previewResultHost, callout("danger", "Couldn’t evaluate policy", evalError));
+        return;
+      }
+      if (!evalResult) {
+        replace(previewResultHost, h("p", { class: "muted small", text: "Run an evaluation to see which rule fires and the full decision trace. Nothing is sent to the site." }));
+        return;
+      }
+      const result = evalResult;
+      previewResultHost.dataset.decision = result.action;
+      const actionMeta = POLICY_ACTIONS.find((a) => a.value === result.action);
+      const traceRows = result.trace.map((t) => {
+        const label = t.matched ? "Matched" : !t.enabled ? "Disabled" : t.error ? "Error" : "No match";
+        const tone: "ok" | "neutral" | "warn" | "danger" = t.matched ? "ok" : t.error ? "danger" : "neutral";
+        return h(
+          "li",
+          { class: `policy-trace__row${t.matched ? " is-matched" : ""}${!t.enabled ? " is-disabled" : ""}${t.error ? " is-error" : ""}`, dataset: { traceMatched: String(t.matched) } },
+          h(
+            "div",
+            { class: "policy-trace__head" },
+            h("span", { class: "policy-trace__idx", text: String(t.index + 1).padStart(2, "0") }),
+            h("span", { class: "policy-trace__id" }, h("code", { text: t.id || `rule_${t.index + 1}` }), t.description ? h("span", { class: "muted small", text: ` · ${t.description}` }) : null),
+            pill(label, tone, t.matched),
+          ),
+          h("code", { class: "policy-trace__expr", text: t.expression || "(empty)" }),
+          t.error ? h("p", { class: "inline-error", text: t.error }) : null,
+        );
+      });
+      replace(
+        previewResultHost,
+        h(
+          "div",
+          { class: "policy-decision" },
+          h("div", { class: "policy-decision__main" }, h("span", { class: "overline", text: "Decision" }), h("div", { class: "policy-decision__action" }, pill(actionMeta?.label ?? result.action, POLICY_TONES[result.action] ?? "accent", true), h("span", { class: "small muted", text: evalSource === "local" ? "Evaluated locally (fallback)" : "Evaluated by the server" }))),
+          h(
+            "div",
+            { class: "policy-decision__meta" },
+            h("div", {}, h("span", { class: "overline", text: result.matched ? "Matched rule" : "Fallback" }), h("code", { text: result.matched ? result.rule_id || "default" : "default" })),
+            h("div", {}, h("span", { class: "overline", text: "Reason" }), h("span", { class: "small", text: result.reason || "—" })),
+            h("div", {}, h("span", { class: "overline", text: "Score / harder" }), h("span", { class: "small", text: `${fmtNumber(result.score)}${result.harder ? ` · harder +${result.harder}` : ""}${result.challenge_provider ? ` · ${result.challenge_provider}` : ""}` })),
+          ),
+        ),
+        evalNote ? callout("info", "Local fallback", evalNote) : null,
+        h("div", { class: "policy-trace" }, h("div", { class: "overline", text: `Trace · ${result.trace.length} rule${result.trace.length === 1 ? "" : "s"} evaluated` }), traceRows.length > 0 ? h("ol", { class: "policy-trace__list" }, traceRows) : h("p", { class: "muted small", text: "No rules to evaluate — the default action applies." })),
+      );
+    };
+    renderPreviewResult();
+
+    const contextInput = textarea({
+      value: evalContextText,
+      rows: 7,
+      mono: true,
+      attrs: { "aria-label": "Evaluation context (JSON)", "data-policy-context": "true", spellcheck: "false" },
+      onInput: (ev) => {
+        evalContextText = (ev.target as HTMLTextAreaElement).value;
+      },
+    });
+    const evaluateBtn = btn("Evaluate rules", { variant: "primary", icon: "zap", type: "submit", disabled: evalBusy });
+    const runPolicyPreview = async (): Promise<void> => {
+      if (evalBusy) return;
+      evalError = null;
+      evalNote = "";
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(evalContextText || "{}");
+      } catch {
+        evalError = 'Context must be valid JSON, e.g. {"risk":42}.';
+        evalResult = null;
+        renderPreviewResult();
+        return;
+      }
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+        evalError = "Context must be a JSON object.";
+        evalResult = null;
+        renderPreviewResult();
+        return;
+      }
+      const context = parsed as Record<string, unknown>;
+      const config = policyConfigFromDraft(draft.policies);
+      evalBusy = true;
+      setBusy(evaluateBtn, true);
+      renderPreviewResult();
+      try {
+        const res = await api.evaluatePolicy(siteId, context, config);
+        if (!ctx.isCurrent()) return;
+        evalResult = res;
+        evalSource = "api";
+      } catch {
+        if (!ctx.isCurrent()) return;
+        evalResult = evaluatePolicy(config, context);
+        evalSource = "local";
+        evalNote = "The policy evaluation endpoint wasn’t reachable, so the decision was computed locally with the same expression rules.";
+      }
+      if (!ctx.isCurrent()) return;
+      evalBusy = false;
+      setBusy(evaluateBtn, false);
+      renderPreviewResult();
+    };
+    const previewForm = h(
+      "form",
+      {
+        class: "policy-preview__form stack",
+        attrs: { novalidate: "true", "aria-label": "Rule preview" },
+        on: {
+          submit: (ev) => {
+            ev.preventDefault();
+            void runPolicyPreview();
+          },
+        },
+      },
+      field({
+        label: "Evaluation context (JSON)",
+        control: contextInput,
+        hint: "Request fields: risk, agent_class, agent_verified, path, method, action, hostname, country, network, trust_state, solve_ms, challenges_per_min, browser, os, device, headers.*.",
+      }),
+      h("div", { class: "row" }, evaluateBtn),
+    );
+    const previewCard = card({
+      overline: "08 · Rule preview",
+      title: "Rule preview",
+      icon: "eye",
+      sub: "Try the current rules against a sample context. Uses the server evaluator when available and falls back to the local expression engine.",
+      body: h("div", { class: "policy-preview" }, previewForm, previewResultHost),
+    });
+
+    replace(formHost, actionCard, agentCard, policyCard, previewCard);
     if (focusKey) {
       const target = fieldRefs.get(focusKey)?.querySelector<HTMLElement>("input, select");
       target?.focus();
@@ -1355,6 +1965,7 @@ export function mount(ctx: PageCtx): void {
     const config: Record<string, unknown> = {};
     if (actionDirty()) config.action_policy = actionFromDraft(draft.action);
     if (agentDirty()) config.agent_policy = agentFromDraft(draft.agent);
+    if (policyDirty()) config.policies = policyConfigFromDraft(draft.policies);
     saving = true;
     setBusy(saveBtn, true);
     setBusy(topSave, true);
@@ -1365,7 +1976,7 @@ export function mount(ctx: PageCtx): void {
         const detail = await api.getSite(siteId);
         if (ctx.isCurrent()) {
           traffic = detail.traffic;
-          draft = { action: actionDraft(detail.config.action_policy), agent: agentDraft(detail.config.agent_policy) };
+          draft = { action: actionDraft(detail.config.action_policy), agent: agentDraft(detail.config.agent_policy), policies: policyDraftFromConfig(detail.config.policies) };
         }
       } catch {
         // Keep the saved draft even when the refresh fails.
@@ -1418,16 +2029,21 @@ export function mount(ctx: PageCtx): void {
     replace(integrityHost, loadingBlock("Loading integrity checks…"));
     void loadSummary();
     try {
-      const [detail, integrityResult] = await Promise.all([
+      const [detail, integrityResult, presetsResult] = await Promise.all([
         api.getSite(siteId),
         api.listIntegrity(siteId).then(
           (items) => ({ items, error: null as string | null }),
           (err: unknown) => ({ items: [] as IntegrityItem[], error: errorMessage(err) }),
         ),
+        api.listPolicyPresets().then(
+          (presets) => presets,
+          () => null,
+        ),
       ]);
       if (!ctx.isCurrent()) return;
+      remotePresets = presetsResult;
       traffic = detail.traffic;
-      draft = { action: actionDraft(detail.config.action_policy), agent: agentDraft(detail.config.agent_policy) };
+      draft = { action: actionDraft(detail.config.action_policy), agent: agentDraft(detail.config.agent_policy), policies: policyDraftFromConfig(detail.config.policies) };
       saved = clone(draft);
       errors = {};
       serverError = null;

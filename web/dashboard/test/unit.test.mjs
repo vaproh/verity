@@ -23,6 +23,7 @@ before(async () => {
       snippets: join(src, "snippets.ts"),
       routes: join(src, "routes.ts"),
       data: join(src, "data.ts"),
+      policy: join(src, "policy.ts"),
     },
     bundle: true,
     format: "esm",
@@ -31,7 +32,7 @@ before(async () => {
     outdir: tmp,
     logLevel: "silent",
   });
-  for (const name of ["format", "charts", "snippets", "routes", "data"]) {
+  for (const name of ["format", "charts", "snippets", "routes", "data", "policy"]) {
     m[name] = await import(pathToFileURL(join(tmp, `${name}.js`)).href);
   }
 });
@@ -362,8 +363,26 @@ test("snippets: preview options resolve auto theme against the canvas", () => {
   assert.equal(onInk.logo, "https://example.com/logo.svg");
   assert.equal(onInk.background, "#fff");
 
+  widget.trigger = "floating";
+  widget.density = "spacious";
+  widget.shape = "pill";
+  widget.position = "top-left";
+  widget.accent = "#112233";
+  widget.success_animation = false;
   const onPaper = s.buildPreviewOptions({ origin: "http://localhost:4173", sitekey: "pub_k", widget, canvas: "paper" });
   assert.equal(onPaper.theme, "light");
+  assert.equal(onPaper.trigger, "floating");
+  assert.equal(onPaper.density, "spacious");
+  assert.equal(onPaper.shape, "pill");
+  assert.equal(onPaper.position, "top-left");
+  assert.equal(onPaper.accent, "#112233");
+  assert.equal(onPaper.successAnimation, false);
+  widget.trigger = "inline";
+  widget.density = "comfortable";
+  widget.shape = "rounded";
+  widget.position = "bottom-right";
+  widget.accent = "";
+  widget.success_animation = true;
   widget.theme = "dark";
   assert.equal(s.buildPreviewOptions({ origin: "http://localhost:4173", sitekey: "pub_k", widget, canvas: "paper" }).theme, "dark");
   widget.theme = "light";
@@ -400,7 +419,7 @@ test("routes: hash parsing resolves known, unknown and login routes", () => {
   assert.equal(r.parseRoute("#/overview/").page, "overview");
   assert.equal(r.parseRoute("#/analytics?range=7d").page, "analytics");
   assert.equal(r.routeHash("assets"), "#/assets");
-  assert.equal(r.CONSOLE_PAGES.length, 10);
+  assert.equal(r.CONSOLE_PAGES.length, 12);
   assert.equal(r.parseRoute("#/access").page, "access");
   assert.equal(r.isSiteScoped("access"), true);
   assert.equal(r.isSiteScoped("keys"), true);
@@ -408,6 +427,12 @@ test("routes: hash parsing resolves known, unknown and login routes", () => {
   assert.equal(r.isSiteScoped("sites"), false);
   assert.equal(r.isSiteScoped("security"), false);
   assert.equal(r.isSiteScoped("login"), false);
+  assert.equal(r.parseRoute("#/accounts").page, "accounts");
+  assert.equal(r.parseRoute("#/integrations").page, "integrations");
+  assert.equal(r.isSiteScoped("accounts"), true);
+  assert.equal(r.isSiteScoped("integrations"), false);
+  assert.equal(r.PAGE_META.accounts.group, "Monitor");
+  assert.equal(r.PAGE_META.integrations.group, "System");
   const navPages = r.NAV_GROUPS.flatMap((g) => g.items.map((i) => i.page));
   assert.deepEqual([...navPages].sort(), [...r.CONSOLE_PAGES].sort());
 });
@@ -422,10 +447,18 @@ test("data: defaults match the documented site config", () => {
   assert.deepEqual(cfg, d.normalizeConfig({}));
   assert.deepEqual(cfg.widget.colors, { primary: "#6366f1", background: "#ffffff", text: "#18181b", border: "#e4e4e7", muted: "#71717a", success: "#16a34a", error: "#dc2626" });
   assert.equal(cfg.widget.radius, 12);
+  assert.equal(cfg.widget.trigger, "inline");
+  assert.equal(cfg.widget.density, "comfortable");
+  assert.equal(cfg.widget.shape, "rounded");
+  assert.equal(cfg.widget.position, "bottom-right");
+  assert.equal(cfg.widget.accent, "");
+  assert.equal(cfg.widget.success_animation, true);
+  assert.deepEqual(cfg.policies, { version: 0, default_action: "allow", rules: [], shared_lists: {}, weights: {} });
+  assert.deepEqual(cfg.form_proxy, { enabled: false, destination: "", forward_ip: false });
   assert.deepEqual(cfg.challenge.interactive_order, ["arithmetic", "image", "text"]);
   assert.deepEqual(cfg.challenge.strong_order, ["image", "text"]);
   assert.deepEqual(cfg.challenge.image.categories, [...d.IMAGE_CATEGORIES]);
-  assert.equal(cfg.challenge.pow.difficulty, 18);
+  assert.equal(cfg.challenge.pow.difficulty, 8);
   assert.deepEqual(cfg.risk.thresholds, { passive_approve: 20, monitor: 40, challenge: 70, strong: 90 });
   assert.equal(cfg.risk.collectors.network, false);
   assert.deepEqual(cfg.origins, []);
@@ -437,6 +470,14 @@ test("data: defaults match the documented site config", () => {
   assert.equal(partial.widget.colors.text, "#18181b");
   assert.deepEqual(partial.origins, ["https://a.example"]);
   assert.equal(d.defaultWidgetConfig().theme, "auto");
+  const legacyWidget = d.normalizeWidgetConfig({ trigger: "default", density: "spacious", shape: "pill", position: "top-left", accent: "#112233", success_animation: false });
+  assert.equal(legacyWidget.trigger, "inline");
+  assert.equal(legacyWidget.density, "spacious");
+  assert.equal(legacyWidget.shape, "pill");
+  assert.equal(legacyWidget.position, "top-left");
+  assert.equal(legacyWidget.accent, "#112233");
+  assert.equal(legacyWidget.success_animation, false);
+  assert.equal(d.normalizeWidgetConfig({ trigger: "bogus", accent: "not-a-color" }).accent, "");
   assert.equal(d.clone(cfg) !== cfg, true);
   assert.equal(d.clone(cfg).challenge !== cfg.challenge, true);
 });
@@ -699,4 +740,199 @@ test("data: agent summary and simulation normalizers", () => {
   assert.equal(bogus.decision.action, "allow");
   assert.equal(bogus.decision.matched_rule_index, -1);
   assert.deepEqual(bogus.decision.limits, { per_day: 5 });
+});
+
+
+// ---------------------------------------------------------------------------
+// v3: policies, integrations, accounts, analytics extras
+// ---------------------------------------------------------------------------
+
+test("policy: presets, expression evaluation and local decision traces", () => {
+  const p = m.policy;
+  const d = m.data;
+  assert.deepEqual(p.POLICY_PRESETS.map((x) => x.id), ["balanced", "strict", "privacy", "permissive"]);
+  for (const preset of p.POLICY_PRESETS) {
+    const cfg = preset.build();
+    assert.equal(cfg.version, 1);
+    assert.ok(cfg.rules.length > 0, preset.id);
+    assert.ok(d.POLICY_DEFAULT_ACTIONS.some((a) => a.value === cfg.default_action), `${preset.id} default_action`);
+    for (const [i, rule] of cfg.rules.entries()) {
+      assert.equal(rule.priority, i + 1);
+      assert.equal(rule.weight, 1);
+      assert.deepEqual(rule.limits, { per_minute: 60, per_hour: 1000, per_day: 10000 });
+      assert.ok(d.POLICY_ACTIONS.some((a) => a.value === rule.action));
+      // Preset expressions must parse.
+      assert.doesNotThrow(() => p.evaluateExpression(rule.expression, {}));
+    }
+  }
+  assert.equal(p.policyPreset("nope"), null);
+  const balanced = p.policyPreset("balanced");
+  const parsed = JSON.parse(p.SAMPLE_POLICY_CONTEXT);
+  assert.equal(parsed.risk, 42);
+  const ctx = { ...parsed, risk: 10, agent_class: "" };
+  const decision = p.evaluatePolicy(balanced, ctx);
+  assert.equal(decision.action, "allow");
+  assert.equal(decision.matched, true);
+  assert.equal(decision.rule_id, "allow_low_risk");
+  assert.equal(decision.trace.length, 1);
+  assert.equal(decision.trace[0].matched, true);
+  assert.equal(decision.trace[0].reason, "low risk human");
+  const blocked = p.evaluatePolicy(balanced, { ...parsed, risk: 92 });
+  assert.equal(blocked.action, "block");
+  assert.equal(blocked.rule_id, "block_automation");
+  const fallback = p.evaluatePolicy({ ...balanced, rules: [] }, ctx);
+  assert.equal(fallback.action, "challenge");
+  assert.equal(fallback.matched, false);
+  assert.equal(fallback.rule_id, "");
+  const invalid = p.evaluatePolicy({ ...balanced, default_action: "allow", rules: [p.newRule("bad", { expression: "risk >=" })] }, ctx);
+  assert.equal(invalid.action, "allow");
+  assert.equal(invalid.matched, false);
+  assert.ok(invalid.trace[0].error.length > 0);
+  assert.equal(p.evaluateExpression("risk >= 20 && agent_class == \"\"", { ...ctx, risk: 42 }), true);
+  assert.equal(p.evaluateExpression("country == 'IN' || risk > 100", ctx), true);
+  assert.equal(p.evaluateExpression("challenges_per_min < 10", { challenges_per_min: 4 }), true);
+  assert.equal(p.evaluateExpression("missing.field == 1", {}), false);
+});
+
+test("policy: shared list and weight text parsing", () => {
+  const p = m.policy;
+  assert.deepEqual(p.parseSharedLists(""), { ok: true, value: {} });
+  assert.deepEqual(p.parseSharedLists('{"allow_countries":["IN"," DE ",""]}'), { ok: true, value: { allow_countries: ["IN", "DE"] } });
+  assert.equal(p.parseSharedLists("{bad").ok, false);
+  assert.equal(p.parseSharedLists("[]").ok, false);
+  assert.equal(p.parseSharedLists('{"a":1}').ok, false);
+  assert.equal(p.parseSharedLists('{"bad name":["x"]}').ok, false);
+  assert.equal(p.formatSharedLists({}), "{}");
+  assert.ok(p.formatSharedLists({ a: ["x"] }).includes('"x"'));
+  assert.deepEqual(p.parseWeights(""), { ok: true, value: {} });
+  assert.deepEqual(p.parseWeights('{"risk.score":1.5,"country":2}'), { ok: true, value: { "risk.score": 1.5, country: 2 } });
+  assert.equal(p.parseWeights("{oops").ok, false);
+  assert.equal(p.parseWeights('{"risk":11}').ok, false);
+  assert.equal(p.parseWeights('{"risk":"x"}').ok, false);
+});
+
+test("data: policies config normalizer handles rules, limits, shared lists and weights", () => {
+  const d = m.data;
+  const cfg = d.normalizePolicyConfig({
+    version: 1,
+    default_action: "block",
+    rules: [
+      { id: "r1", description: "Block bots", priority: 2, enabled: false, expression: "risk >= 80", action: "block", weight: 1.5, challenge_provider: "pow", harder: 2, limits: { per_minute: 10, per_hour: 100, per_day: 1000 }, reason: "bot" },
+      { id: "", action: "bogus", weight: 99, harder: 9, limits: { per_minute: -5 }, enabled: "yes" },
+    ],
+    shared_lists: { allow_countries: ["IN", 7, "DE"], "": ["x"] },
+    weights: { "risk.score": 1.5, bad: "x" },
+  });
+  assert.equal(cfg.version, 1);
+  assert.equal(cfg.default_action, "block");
+  assert.equal(cfg.rules.length, 2);
+  assert.equal(cfg.rules[0].priority, 2);
+  assert.equal(cfg.rules[0].enabled, false);
+  assert.equal(cfg.rules[0].weight, 1.5);
+  assert.deepEqual(cfg.rules[0].limits, { per_minute: 10, per_hour: 100, per_day: 1000 });
+  assert.equal(cfg.rules[1].id, "rule_2");
+  assert.equal(cfg.rules[1].action, "challenge");
+  assert.equal(cfg.rules[1].weight, 10);
+  assert.equal(cfg.rules[1].harder, 5);
+  assert.equal(cfg.rules[1].enabled, true);
+  assert.deepEqual(cfg.rules[1].limits, { per_minute: 0, per_hour: 1000, per_day: 10000 });
+  assert.deepEqual(cfg.shared_lists, { allow_countries: ["IN", "DE"] });
+  assert.deepEqual(cfg.weights, { "risk.score": 1.5 });
+  assert.equal(d.normalizePolicyConfig({ default_action: "harder", version: "x" }).default_action, "allow");
+  assert.equal(d.normalizeConfig({ policies: { version: 1, default_action: "flag" } }).policies.version, 1);
+  assert.equal(d.normalizeFormProxyConfig({ enabled: true, destination: "https://app.example/x", forward_ip: true }).enabled, true);
+  assert.equal(d.normalizeConfig({ form_proxy: { enabled: true, destination: "/api/leads" } }).form_proxy.destination, "/api/leads");
+});
+
+test("data: policy evaluation, analytics extras, security and integration normalizers", () => {
+  const d = m.data;
+  const evaluation = d.normalizePolicyEvaluation({
+    decision: {
+      action: "harder",
+      matched: true,
+      rule_id: "step_up",
+      challenge_provider: "auto",
+      harder: 2,
+      limits: null,
+      score: 64,
+      trace: [{ index: 0, rule_id: "step_up", description: "Step up", expression: "risk >= 60", matched: true, action: "harder", reason: "elevated" }],
+    },
+  });
+  assert.equal(evaluation.action, "harder");
+  assert.equal(evaluation.matched, true);
+  assert.equal(evaluation.rule_id, "step_up");
+  assert.equal(evaluation.harder, 2);
+  assert.equal(evaluation.challenge_provider, "auto");
+  assert.equal(evaluation.score, 64);
+  assert.equal(evaluation.trace[0].id, "step_up");
+  assert.equal(evaluation.trace[0].reason, "elevated");
+  assert.equal(evaluation.reason, "elevated");
+  const fallback = d.normalizePolicyEvaluation({ decision: { action: "allow", matched: false, rule_id: "", trace: [] } });
+  assert.equal(fallback.matched, false);
+  assert.equal(fallback.rule_id, "");
+  assert.equal(d.normalizePolicyEvaluation({ matched: false, expression_error: "bad" }).action, "allow");
+
+  const analytics = d.normalizeAnalytics({
+    totals: { requests: 100 },
+    breakdowns: { countries: [{ key: "IN", count: 60 }, { key: "US", count: 40 }, { key: "", count: 3 }], browsers: [{ name: "chrome", count: 70 }] },
+    comparison: { requests: 90, verified: 50, success_rate: 0.84, blocked: 3 },
+  });
+  assert.equal(analytics.breakdowns.countries.length, 2);
+  assert.equal(analytics.breakdowns.countries[0].key, "IN");
+  assert.equal(analytics.breakdowns.browsers[0].key, "chrome");
+  assert.deepEqual(analytics.breakdowns.os, []);
+  assert.deepEqual(analytics.comparison, { requests: 90, verified: 50, success_rate: 0.84, blocked: 3 });
+  assert.equal(d.normalizeAnalytics({}).comparison, null);
+
+  const sec = d.normalizeSecurity({ posture: { ip_anonymization: false, audit_retention_days: 90 }, audit: [] });
+  assert.equal(sec.posture.ip_anonymization, false);
+  assert.equal(sec.posture.audit_retention_days, 90);
+  assert.equal(d.normalizeSecurity({}).posture.ip_anonymization, true);
+
+  const keys = d.normalizeApiKeyList({ api_keys: [{ id: "k1", name: "CI", prefix: "vak_abc", scope: "site", created_at: "2026-01-01T00:00:00Z", revoked_at: null }, { id: "k2", scope: "bogus", revoked_at: "2026-01-02T00:00:00Z" }, { name: "no id" }] });
+  assert.equal(keys.length, 2);
+  assert.equal(keys[0].active, true);
+  assert.equal(keys[0].scope, "site");
+  assert.equal(keys[1].scope, "read");
+  assert.equal(keys[1].active, false);
+  const created = d.normalizeApiKeyCreated({ key: { id: "k3", name: "New", scope: "full" }, token: "vak_secret" });
+  assert.equal(created.key.id, "k3");
+  assert.equal(created.token, "vak_secret");
+  assert.equal(d.normalizeApiKeyList([{ id: "flat", name: "Flat" }]).length, 1);
+
+  const hooks = d.normalizeWebhookList({ webhooks: [{ id: "w1", url: "https://x.example/h", events: ["risk.blocked", "bogus"], enabled: true, last_status: 200 }, { url: "no id" }] });
+  assert.equal(hooks.length, 1);
+  assert.deepEqual(hooks[0].events, ["risk.blocked"]);
+  assert.equal(hooks[0].enabled, true);
+  assert.equal(hooks[0].last_status, 200);
+  const hookCreated = d.normalizeWebhookCreated({ webhook: { id: "w2", url: "https://y.example/h" }, secret: "whsec_x" });
+  assert.equal(hookCreated.webhook.id, "w2");
+  assert.equal(hookCreated.secret, "whsec_x");
+
+  const links = d.normalizeShareLinkList({ share_links: [{ id: "s1", label: "Partner", url: "https://x/share/s1", views: 4, active: true }, { label: "no id" }] });
+  assert.equal(links.length, 1);
+  assert.equal(links[0].views, 4);
+  assert.equal(d.normalizeShareLinkCreated({ link: { id: "s2", label: "New" } }).id, "s2");
+  assert.equal(d.normalizeEdgeInfo({ edge: { algorithm: "ML-DSA-65", key_id: "edge_1", public_key: "pk" } }).algorithm, "ML-DSA-65");
+  assert.equal(d.normalizeEdgeInfo({}), null);
+
+  const accounts = d.normalizeAccountList({ accounts: [{ id: "a1", external_id: "usr_1", status: "watch", risk_score: 140, events_count: 3 }, { id: "a2", status: "bogus", risk_score: -5 }, { external_id: "no id" }] });
+  assert.equal(accounts.accounts.length, 2);
+  assert.equal(accounts.total, 2);
+  assert.equal(accounts.accounts[0].risk_score, 100);
+  assert.equal(accounts.accounts[1].status, "active");
+  assert.equal(accounts.accounts[1].risk_score, 0);
+  const normAsset = d.normalizeAsset({ id: "a1", mime: "image/png", digest: "abc123", builtin: false, site_id: "site_nimbus" });
+  assert.equal(normAsset.digest, "abc123");
+  assert.equal(d.normalizeAsset({ id: "a2" }).digest, "");
+  const verdict = d.normalizeAccountVerdict({ verdict: "block", score: 88, reasons: ["bot", 7], account: { id: "a1", external_id: "usr_1" } });
+  assert.equal(verdict.verdict, "block");
+  assert.deepEqual(verdict.reasons, ["bot"]);
+  assert.equal(verdict.account.id, "a1");
+  assert.equal(d.normalizeAccountVerdict({}).verdict, "challenge");
+
+  const events = d.normalizeLiveEvents({ events: [{ id: "e1", action: "login", outcome: "verified", risk: 12 }, { action: "no id" }] });
+  assert.equal(events.length, 1);
+  assert.equal(events[0].action, "login");
+  assert.deepEqual(d.normalizeLiveEvents([]), []);
 });

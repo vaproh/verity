@@ -3,6 +3,7 @@
 export const CONSOLE_PAGES = [
   "overview",
   "analytics",
+  "accounts",
   "sites",
   "keys",
   "challenges",
@@ -10,6 +11,7 @@ export const CONSOLE_PAGES = [
   "intelligence",
   "assets",
   "access",
+  "integrations",
   "security",
 ] as const;
 
@@ -43,6 +45,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { page: "overview", label: "Overview", icon: "overview", scoped: false },
       { page: "analytics", label: "Analytics", icon: "analytics", scoped: true },
+      { page: "accounts", label: "Accounts", icon: "accounts", scoped: true },
     ],
   },
   {
@@ -59,7 +62,10 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: "System",
-    items: [{ page: "security", label: "Security", icon: "security", scoped: false }],
+    items: [
+      { page: "integrations", label: "Integrations", icon: "integrations", scoped: false },
+      { page: "security", label: "Security", icon: "security", scoped: false },
+    ],
   },
 ];
 
@@ -67,6 +73,7 @@ export const PAGE_META: Record<RouteName, { title: string; group: string }> = {
   login: { title: "Sign in", group: "Console" },
   overview: { title: "Overview", group: "Monitor" },
   analytics: { title: "Analytics", group: "Monitor" },
+  accounts: { title: "Accounts", group: "Monitor" },
   sites: { title: "Sites", group: "Configure" },
   keys: { title: "API keys", group: "Configure" },
   challenges: { title: "Challenges", group: "Configure" },
@@ -74,6 +81,7 @@ export const PAGE_META: Record<RouteName, { title: string; group: string }> = {
   intelligence: { title: "Browser intelligence", group: "Configure" },
   assets: { title: "Assets", group: "Configure" },
   access: { title: "Access", group: "Configure" },
+  integrations: { title: "Integrations", group: "System" },
   security: { title: "Security", group: "System" },
 };
 

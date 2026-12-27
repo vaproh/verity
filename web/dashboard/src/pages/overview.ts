@@ -9,7 +9,7 @@ import { icon } from "../icons";
 import { embedLine } from "../snippets";
 import { store } from "../store";
 import type { PageCtx } from "../types";
-import { btn, callout, card, codeBlock, errorState, h, loadingBlock, pageHead, replace } from "../ui";
+import { btn, callout, card, codeBlock, countNumber, errorState, h, loadingBlock, pageHead, replace } from "../ui";
 import { openCreateSiteDialog } from "./createSite";
 import { bandPill, pointsLabel, scorePill, topSignals } from "./shared";
 
@@ -28,7 +28,7 @@ function splitDuration(ms: number | null): { value: string; unit: string } {
   return m ? { value: m[1]!, unit: m[2]! } : { value: s, unit: "" };
 }
 
-function metricTile(opts: { label: string; value: string; unit?: string; caption: string; bar?: number; tone?: "ok" | "accent" }): HTMLElement {
+function metricTile(opts: { label: string; value: string | HTMLElement; unit?: string; caption: string; bar?: number; tone?: "ok" | "accent" }): HTMLElement {
   return h(
     "div",
     { class: `metric ${opts.tone ? `metric--${opts.tone}` : ""}`.trim() },
@@ -215,10 +215,10 @@ function buildMetrics(a: Analytics): HTMLElement {
   return h(
     "section",
     { class: "metric-strip", attrs: { "aria-label": "Last 24 hours at a glance" } },
-    metricTile({ label: "Requests", value: fmtNumber(t.requests), caption: "last 24 hours" }),
-    metricTile({ label: "Challenges issued", value: fmtNumber(t.challenges_issued), caption: t.requests > 0 ? `${fmtPercent(issuedShare)} of requests` : "last 24 hours" }),
-    metricTile({ label: "Verified", value: fmtNumber(t.verified), caption: `${fmtNumber(t.passive_approved)} approved passively` }),
-    metricTile({ label: "Success rate", value: (t.success_rate * 100).toFixed(1), unit: "%", caption: `${fmtNumber(t.failed)} failed attempts`, bar: t.success_rate * 100, tone: "ok" }),
+    metricTile({ label: "Requests", value: countNumber(t.requests, fmtNumber), caption: "last 24 hours" }),
+    metricTile({ label: "Challenges issued", value: countNumber(t.challenges_issued, fmtNumber), caption: t.requests > 0 ? `${fmtPercent(issuedShare)} of requests` : "last 24 hours" }),
+    metricTile({ label: "Verified", value: countNumber(t.verified, fmtNumber), caption: `${fmtNumber(t.passive_approved)} approved passively` }),
+    metricTile({ label: "Success rate", value: countNumber(t.success_rate * 100, (n) => n.toFixed(1)), unit: "%", caption: `${fmtNumber(t.failed)} failed attempts`, bar: t.success_rate * 100, tone: "ok" }),
     metricTile({ label: "Avg completion · p50", value: completion.value, unit: completion.unit, caption: "interactive solves" }),
   );
 }

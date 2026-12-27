@@ -17,7 +17,7 @@ test("security: posture, rate limits and hardening checklist match GET /admin/se
   const info = await (await page.request.get("/api/v1/admin/security")).json();
 
   const tiles = page.locator(".posture-tile");
-  await expect(tiles).toHaveCount(16);
+  await expect(tiles).toHaveCount(17);
   const tile = (label: string) => page.locator(".posture-tile").filter({ has: page.locator(".overline", { hasText: new RegExp(`^${label}$`) }) });
   await expect(tile("Environment")).toContainText("Development");
   await expect(tile("HTTPS")).toContainText("Disabled");
@@ -36,7 +36,8 @@ test("security: posture, rate limits and hardening checklist match GET /admin/se
   await expect(tile("Audit retention")).toContainText("30 days");
   await expect(tile("Network feeds")).toContainText("0");
   await expect(tile("Network feeds")).toContainText("Reputation not configured");
-  await expect(tile("Version")).toContainText("v1.0.0");
+  await expect(tile("Version")).toContainText("v3.0.0");
+  await expect(tile("IP anonymization")).toContainText("On");
 
   // Rate limits table.
   const limitRows = page.locator("table[aria-label='Rate limits'] tbody tr");

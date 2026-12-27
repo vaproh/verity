@@ -41,7 +41,7 @@ function showSecretDialog(opts: { title: string; publicKey: string; secretKey: s
         h("div", { class: "row" }, copyButton(() => opts.secretKey, { label: "Copy secret" })),
       ),
     );
-    body.push(callout("warn", "Store this now — it won’t be shown again", opts.note ?? "Verity keeps only a hash of the secret key. Old keys are already revoked."));
+    body.push(callout("warn", "Store this now — it won’t be shown again", opts.note ?? "Verity keeps only a SHA3-512 hash of the secret key. Old keys are already revoked."));
   } else {
     body.push(callout("warn", "No secret key was returned", "The server did not include a secret key in its response. Rotate again if you need a new pair."));
   }
@@ -151,7 +151,7 @@ export function mount(ctx: PageCtx): void {
             { class: "key-hero__meta" },
             publicKey ? pill("Active", "ok", true) : null,
             active?.created_at ? h("span", { text: `Created ${fmtDate(active.created_at)}` }) : null,
-            h("span", { text: "Secret key stored as a SHA-256 hash only" }),
+            h("span", { text: "Secret key stored as a SHA3-512 hash only" }),
           ),
         ),
       ),
@@ -223,7 +223,19 @@ export function mount(ctx: PageCtx): void {
     });
     renderSnippet();
 
-    replace(bodyHost, hero, callout("info", "Secret keys are only shown once", "Verity stores only a hash of each secret. If you lose a secret, rotate keys to get a new pair — the old public and secret keys stop working immediately."), historyCard, integrationCard);
+    const scopedCard = card({
+      overline: "Automation",
+      title: "Scoped API keys",
+      icon: "keys",
+      sub: "Create keys with read, site or full scope for CI, scripts and dashboards. Tokens are shown once and can be revoked at any time.",
+      body: h(
+        "div",
+        { class: "row row--between" },
+        h("p", { class: "small muted", text: "Site keys above embed the widget and redeem tokens. Scoped API keys authenticate the admin API and do not affect visitors." }),
+        btn("Manage scoped API keys", { variant: "secondary", icon: "integrations", onClick: () => ctx.navigate("integrations") }),
+      ),
+    });
+    replace(bodyHost, hero, callout("info", "Secret keys are only shown once", "Verity stores only a SHA3-512 hash of each secret. If you lose a secret, rotate keys to get a new pair — the old public and secret keys stop working immediately."), historyCard, scopedCard, integrationCard);
   };
 
   page.append(head, bodyHost);

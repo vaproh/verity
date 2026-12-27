@@ -61,10 +61,41 @@ export const COLOR_LABELS: Record<ColorKey, string> = {
   error: "Error",
 };
 
+export type WidgetTrigger = "inline" | "floating";
+export type WidgetDensity = "compact" | "comfortable" | "spacious";
+export type WidgetShape = "rounded" | "square" | "pill";
+export type WidgetPosition = "bottom-right" | "bottom-left" | "top-right" | "top-left";
+export const WIDGET_TRIGGERS: { value: WidgetTrigger; label: string }[] = [
+  { value: "inline", label: "Inline box" },
+  { value: "floating", label: "Floating button" },
+];
+export const WIDGET_DENSITIES: { value: WidgetDensity; label: string }[] = [
+  { value: "compact", label: "Compact" },
+  { value: "comfortable", label: "Comfortable" },
+  { value: "spacious", label: "Spacious" },
+];
+export const WIDGET_SHAPES: { value: WidgetShape; label: string }[] = [
+  { value: "rounded", label: "Rounded" },
+  { value: "square", label: "Square" },
+  { value: "pill", label: "Pill" },
+];
+export const WIDGET_POSITIONS: { value: WidgetPosition; label: string }[] = [
+  { value: "bottom-right", label: "Bottom right" },
+  { value: "bottom-left", label: "Bottom left" },
+  { value: "top-right", label: "Top right" },
+  { value: "top-left", label: "Top left" },
+];
+
 export interface WidgetConfig {
   theme: string;
   size: string;
   verification_mode: string;
+  trigger: WidgetTrigger;
+  density: WidgetDensity;
+  shape: WidgetShape;
+  position: WidgetPosition;
+  accent: string;
+  success_animation: boolean;
   branding: boolean;
   locale: string;
   colors: ColorConfig;
@@ -72,6 +103,68 @@ export interface WidgetConfig {
   radius: number;
   logo: string;
   background: string;
+}
+
+// ---------------------------------------------------------------------------
+// v3 policy rules (expression-based access policies)
+// ---------------------------------------------------------------------------
+
+export type PolicyAction = "allow" | "challenge" | "block" | "flag" | "harder" | "limited" | "maze" | "weigh";
+export const POLICY_ACTIONS: { value: PolicyAction; label: string; description: string }[] = [
+  { value: "allow", label: "Allow", description: "Let the request through without a challenge." },
+  { value: "challenge", label: "Challenge", description: "Ask for a standard interactive or silent challenge." },
+  { value: "block", label: "Block", description: "Reject the request immediately (429)." },
+  { value: "flag", label: "Flag", description: "Allow the request but mark it and record an audit signal." },
+  { value: "harder", label: "Harder", description: "Raise the verification difficulty for this request." },
+  { value: "limited", label: "Limited", description: "Allow with a stricter rate limit." },
+  { value: "maze", label: "Maze", description: "Serve a slow, tar-pit challenge to waste automation time." },
+  { value: "weigh", label: "Weigh", description: "Defer the outcome to the adaptive risk score." },
+];
+export const POLICY_PROVIDERS: { value: string; label: string }[] = [
+  { value: "", label: "Default" },
+  { value: "pow", label: "Proof of work" },
+  { value: "auto", label: "Auto" },
+  { value: "image", label: "Image" },
+  { value: "text", label: "Text" },
+  { value: "arithmetic", label: "Arithmetic" },
+  { value: "audio", label: "Audio" },
+];
+export const POLICY_DEFAULT_ACTIONS: { value: PolicyAction; label: string }[] = POLICY_ACTIONS.filter((a) =>
+  ["allow", "challenge", "block", "flag", "maze"].includes(a.value),
+);
+
+export interface PolicyLimits {
+  per_minute: number;
+  per_hour: number;
+  per_day: number;
+}
+
+export interface PolicyRule {
+  id: string;
+  description: string;
+  priority: number;
+  enabled: boolean;
+  expression: string;
+  action: PolicyAction;
+  weight: number;
+  challenge_provider: string;
+  harder: number;
+  limits: PolicyLimits;
+  reason: string;
+}
+
+export interface PolicyConfig {
+  version: number;
+  default_action: PolicyAction;
+  rules: PolicyRule[];
+  shared_lists: Record<string, string[]>;
+  weights: Record<string, number>;
+}
+
+export interface FormProxyConfig {
+  enabled: boolean;
+  destination: string;
+  forward_ip: boolean;
 }
 
 export interface PoWConfig {
@@ -232,6 +325,8 @@ export interface SiteConfig {
   risk: RiskConfig;
   action_policy: ActionPolicies;
   agent_policy: AgentPolicy;
+  policies: PolicyConfig;
+  form_proxy: FormProxyConfig;
   origins: string[];
   hostnames: string[];
 }
@@ -310,6 +405,12 @@ export function defaultWidgetConfig(): WidgetConfig {
     theme: "auto",
     size: "normal",
     verification_mode: "checkbox",
+    trigger: "inline",
+    density: "comfortable",
+    shape: "rounded",
+    position: "bottom-right",
+    accent: "",
+    success_animation: true,
     branding: true,
     locale: "auto",
     colors: {
@@ -335,7 +436,7 @@ export function defaultChallengeConfig(): ChallengeConfig {
     interactive_order: ["arithmetic", "image", "text"],
     strong_order: ["image", "text"],
     audio_alternative: true,
-    pow: { difficulty: 18 },
+    pow: { difficulty: 8 },
     arithmetic: { operations: ["add", "sub", "mul"], difficulty: "easy" },
     image: { mode: "mixed", categories: [...IMAGE_CATEGORIES], packs: [], grid_size: 9, max_attempts: 3 },
     text: { length: 5, font: "sans", background: "light", max_attempts: 3 },
@@ -374,6 +475,14 @@ export function defaultAgentPolicy(): AgentPolicy {
   };
 }
 
+export function defaultPolicyConfig(): PolicyConfig {
+  return { version: 0, default_action: "allow", rules: [], shared_lists: {}, weights: {} };
+}
+
+export function defaultFormProxyConfig(): FormProxyConfig {
+  return { enabled: false, destination: "", forward_ip: false };
+}
+
 export function defaultSiteConfig(): SiteConfig {
   return {
     widget: defaultWidgetConfig(),
@@ -381,8 +490,82 @@ export function defaultSiteConfig(): SiteConfig {
     risk: defaultRiskConfig(),
     action_policy: defaultActionPolicies(),
     agent_policy: defaultAgentPolicy(),
+    policies: defaultPolicyConfig(),
+    form_proxy: defaultFormProxyConfig(),
     origins: [],
     hostnames: [],
+  };
+}
+
+function pickOne<T extends string>(o: Obj, key: string, allowed: readonly string[], fallback: T): T {
+  const v = o[key];
+  return typeof v === "string" && allowed.includes(v) ? (v as T) : fallback;
+}
+
+export function normalizePolicyRule(raw: unknown, index = 0): PolicyRule {
+  const o = asObj(raw);
+  const action = pickOne<PolicyAction>(
+    o,
+    "action",
+    POLICY_ACTIONS.map((a) => a.value),
+    "challenge",
+  );
+  const harderRaw = pickNum(o, "harder", 1);
+  const lim = asObj(o.limits);
+  const weightRaw = pickNum(o, "weight", 1);
+  return {
+    id: pickStr(o, "id") || `rule_${index + 1}`,
+    description: pickStr(o, "description"),
+    priority: Math.max(0, Math.floor(pickNum(o, "priority", index + 1))),
+    enabled: pickBool(o, "enabled", true),
+    expression: pickStr(o, "expression"),
+    action,
+    weight: Number.isFinite(weightRaw) ? Math.min(10, Math.max(0, weightRaw)) : 1,
+    challenge_provider: pickStr(o, "challenge_provider"),
+    harder: Number.isFinite(harderRaw) ? Math.min(5, Math.max(0, Math.floor(harderRaw))) : 1,
+    limits: {
+      per_minute: Math.max(0, Math.floor(pickNum(lim, "per_minute", 60))),
+      per_hour: Math.max(0, Math.floor(pickNum(lim, "per_hour", 1000))),
+      per_day: Math.max(0, Math.floor(pickNum(lim, "per_day", 10000))),
+    },
+    reason: pickStr(o, "reason"),
+  };
+}
+
+export function normalizePolicyConfig(raw: unknown): PolicyConfig {
+  const o = asObj(raw);
+  const d = defaultPolicyConfig();
+  const shared: Record<string, string[]> = {};
+  for (const [name, list] of Object.entries(asObj(o.shared_lists))) {
+    if (!name) continue;
+    if (Array.isArray(list)) shared[name] = list.filter((x): x is string => typeof x === "string");
+  }
+  const weights: Record<string, number> = {};
+  for (const [name, val] of Object.entries(asObj(o.weights))) {
+    if (name && typeof val === "number" && Number.isFinite(val)) weights[name] = val;
+  }
+  const versionRaw = pickNum(o, "version", d.version);
+  return {
+    version: Number.isInteger(versionRaw) && versionRaw >= 0 ? versionRaw : d.version,
+    default_action: pickOne<PolicyAction>(
+      o,
+      "default_action",
+      POLICY_DEFAULT_ACTIONS.map((a) => a.value),
+      d.default_action,
+    ),
+    rules: Array.isArray(o.rules) ? o.rules.map(normalizePolicyRule) : [],
+    shared_lists: shared,
+    weights,
+  };
+}
+
+export function normalizeFormProxyConfig(raw: unknown): FormProxyConfig {
+  const o = asObj(raw);
+  const d = defaultFormProxyConfig();
+  return {
+    enabled: pickBool(o, "enabled", d.enabled),
+    destination: pickStr(o, "destination", d.destination).slice(0, 512),
+    forward_ip: pickBool(o, "forward_ip", d.forward_ip),
   };
 }
 
@@ -394,6 +577,12 @@ export function normalizeWidgetConfig(raw: unknown): WidgetConfig {
     theme: pickStr(o, "theme", d.theme),
     size: pickStr(o, "size", d.size),
     verification_mode: pickStr(o, "verification_mode", d.verification_mode),
+    trigger: pickOne<WidgetTrigger>(o, "trigger", ["inline", "floating", "default"], d.trigger) === "floating" ? "floating" : "inline",
+    density: pickOne<WidgetDensity>(o, "density", ["compact", "comfortable", "spacious"], d.density),
+    shape: pickOne<WidgetShape>(o, "shape", ["rounded", "square", "pill"], d.shape),
+    position: pickOne<WidgetPosition>(o, "position", ["bottom-right", "bottom-left", "top-right", "top-left"], d.position),
+    accent: /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(pickStr(o, "accent")) ? pickStr(o, "accent") : "",
+    success_animation: pickBool(o, "success_animation", d.success_animation),
     branding: pickBool(o, "branding", d.branding),
     locale: pickStr(o, "locale", d.locale),
     colors: { ...d.colors },
@@ -630,6 +819,8 @@ export function normalizeConfig(raw: unknown): SiteConfig {
     risk: normalizeRiskConfig(o.risk),
     action_policy: normalizeActionPolicies(o.action_policy ?? d.action_policy),
     agent_policy: normalizeAgentPolicy(o.agent_policy ?? d.agent_policy),
+    policies: normalizePolicyConfig(o.policies ?? o.policy ?? d.policies),
+    form_proxy: normalizeFormProxyConfig(o.form_proxy ?? d.form_proxy),
     origins: pickStrArr(o, "origins", d.origins),
     hostnames: pickStrArr(o, "hostnames", d.hostnames),
   };
@@ -851,6 +1042,26 @@ export interface ActionStat {
   action: string;
   count: number;
 }
+export interface BreakdownRow {
+  key: string;
+  count: number;
+}
+export interface AnalyticsBreakdowns {
+  countries: BreakdownRow[];
+  networks: BreakdownRow[];
+  risk_flags: BreakdownRow[];
+  agents: BreakdownRow[];
+  failure_reasons: BreakdownRow[];
+  browsers: BreakdownRow[];
+  os: BreakdownRow[];
+  devices: BreakdownRow[];
+}
+export interface AnalyticsComparison {
+  requests: number;
+  verified: number;
+  success_rate: number;
+  blocked: number;
+}
 export interface Analytics {
   range: string;
   from: number;
@@ -864,6 +1075,36 @@ export interface Analytics {
   completion: { p50_ms: number | null; p95_ms: number | null };
   rate_limit_events: number;
   top_actions: ActionStat[];
+  breakdowns: AnalyticsBreakdowns;
+  comparison: AnalyticsComparison | null;
+}
+
+export function emptyBreakdowns(): AnalyticsBreakdowns {
+  return { countries: [], networks: [], risk_flags: [], agents: [], failure_reasons: [], browsers: [], os: [], devices: [] };
+}
+
+function normalizeBreakdown(raw: unknown): BreakdownRow[] {
+  return asArr(raw)
+    .map((r) => {
+      const o = asObj(r);
+      return { key: pickStr(o, "key") || pickStr(o, "name") || pickStr(o, "band"), count: pickNum(o, "count", 0) };
+    })
+    .filter((r) => r.key !== "")
+    .sort((a, b) => b.count - a.count);
+}
+
+function normalizeAnalyticsBreakdowns(raw: unknown): AnalyticsBreakdowns {
+  const o = asObj(raw);
+  return {
+    countries: normalizeBreakdown(o.countries),
+    networks: normalizeBreakdown(o.networks),
+    risk_flags: normalizeBreakdown(o.risk_flags),
+    agents: normalizeBreakdown(o.agents),
+    failure_reasons: normalizeBreakdown(o.failure_reasons),
+    browsers: normalizeBreakdown(o.browsers),
+    os: normalizeBreakdown(o.os),
+    devices: normalizeBreakdown(o.devices),
+  };
 }
 
 export function normalizeAnalytics(raw: unknown): Analytics {
@@ -872,7 +1113,20 @@ export function normalizeAnalytics(raw: unknown): Analytics {
   const t = asObj(o.totals);
   const lat = asObj(o.latency);
   const comp = asObj(o.completion);
+  const cmpRaw = o.comparison ?? o.previous;
+  const cmpObj = asObj(cmpRaw);
+  const comparison: AnalyticsComparison | null =
+    Array.isArray(cmpRaw) || Object.keys(cmpObj).length === 0
+      ? null
+      : {
+          requests: pickNum(cmpObj, "requests", 0),
+          verified: pickNum(cmpObj, "verified", 0),
+          success_rate: pickNum(cmpObj, "success_rate", 0),
+          blocked: pickNum(cmpObj, "blocked", 0),
+        };
   return {
+    breakdowns: normalizeAnalyticsBreakdowns(o.breakdowns),
+    comparison,
     range: pickStr(o, "range", "24h"),
     from: pickNum(o, "from", 0),
     to: pickNum(o, "to", 0),
@@ -1004,6 +1258,7 @@ export interface Asset {
   size_bytes: number;
   builtin: boolean;
   created_at: string;
+  digest: string;
 }
 
 export interface Quota {
@@ -1038,6 +1293,7 @@ export function normalizeAsset(raw: unknown): Asset {
     size_bytes: pickNum(o, "size_bytes", 0),
     builtin: pickBool(o, "builtin", siteId === null),
     created_at: pickStr(o, "created_at"),
+    digest: pickStr(o, "digest") || pickStr(o, "sha3_512"),
   };
 }
 
@@ -1108,6 +1364,7 @@ export interface SecurityPosture {
   version: string;
   network_feeds: number | null;
   login_challenge_enabled: boolean;
+  ip_anonymization: boolean;
 }
 
 export interface SecurityInfo {
@@ -1171,6 +1428,7 @@ export function normalizeSecurity(raw: unknown): SecurityInfo {
       version: pickStr(p, "version"),
       network_feeds,
       login_challenge_enabled: pickBool(p, "login_challenge_enabled", false),
+      ip_anonymization: pickBool(p, "ip_anonymization", true),
     },
     audit: auditList.map(normalizeAuditEntry),
   };
@@ -1184,3 +1442,361 @@ export const RATE_LIMIT_LABELS: Record<string, { label: string; unit: string }> 
   siteverify_per_minute: { label: "Server-side token redemption", unit: "per site" },
   admin_login_per_minute: { label: "Admin sign-in attempts", unit: "per IP" },
 };
+
+// ---------------------------------------------------------------------------
+// Integrations, scoped API keys, webhooks, share links, edge, accounts
+// ---------------------------------------------------------------------------
+
+export type ApiKeyScope = "read" | "site" | "full";
+export const API_KEY_SCOPES: { value: ApiKeyScope; label: string; description: string }[] = [
+  { value: "read", label: "Read", description: "Read analytics, decisions and configuration. No mutations." },
+  { value: "site", label: "Site", description: "Rotate keys, update config and manage assets for permitted sites." },
+  { value: "full", label: "Full", description: "Everything the console can do, including site and security changes." },
+];
+
+export interface ApiKeyItem {
+  id: string;
+  name: string;
+  prefix: string;
+  scope: ApiKeyScope;
+  created_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+  active: boolean;
+}
+
+export interface ApiKeyCreated {
+  key: ApiKeyItem;
+  token: string;
+}
+
+export function normalizeApiKeyItem(raw: unknown): ApiKeyItem {
+  const o = asObj(raw);
+  const revoked = typeof o.revoked_at === "string" && o.revoked_at ? o.revoked_at : null;
+  return {
+    id: pickStr(o, "id"),
+    name: pickStr(o, "name", "Untitled key"),
+    prefix: pickStr(o, "prefix"),
+    scope: pickOne<ApiKeyScope>(
+      o,
+      "scope",
+      API_KEY_SCOPES.map((s) => s.value),
+      "read",
+    ),
+    created_at: pickStr(o, "created_at"),
+    last_used_at: typeof o.last_used_at === "string" && o.last_used_at ? o.last_used_at : null,
+    revoked_at: revoked,
+    active: pickBool(o, "active", revoked === null),
+  };
+}
+
+export function normalizeApiKeyList(raw: unknown): ApiKeyItem[] {
+  const o = asObj(raw);
+  const list = Array.isArray(raw) ? raw : asArr(o.api_keys ?? o.keys ?? o.items ?? o.data);
+  return list.map(normalizeApiKeyItem).filter((k) => k.id !== "");
+}
+
+export function normalizeApiKeyCreated(raw: unknown): ApiKeyCreated {
+  const o = asObj(raw);
+  const src = o.key && typeof o.key === "object" ? asObj(o.key) : o;
+  return {
+    key: normalizeApiKeyItem(src),
+    token: pickStr(o, "token") || pickStr(src, "token") || pickStr(o, "api_key"),
+  };
+}
+
+export const WEBHOOK_EVENTS: { value: string; label: string }[] = [
+  { value: "verification.completed", label: "Verification completed" },
+  { value: "verification.failed", label: "Verification failed" },
+  { value: "risk.blocked", label: "Risk blocked" },
+  { value: "policy.triggered", label: "Policy rule triggered" },
+  { value: "site.config_updated", label: "Site config updated" },
+];
+
+export interface WebhookItem {
+  id: string;
+  url: string;
+  description: string;
+  events: string[];
+  enabled: boolean;
+  created_at: string;
+  secret_prefix: string;
+  last_delivery_at: string | null;
+  last_status: number | null;
+}
+
+export interface WebhookCreated {
+  webhook: WebhookItem;
+  secret: string;
+}
+
+export function normalizeWebhookItem(raw: unknown): WebhookItem {
+  const o = asObj(raw);
+  const statusRaw = o.last_status;
+  return {
+    id: pickStr(o, "id"),
+    url: pickStr(o, "url"),
+    description: pickStr(o, "description"),
+    events: pickStrArr(o, "events", []).filter((e) => WEBHOOK_EVENTS.some((w) => w.value === e)),
+    enabled: pickBool(o, "enabled", true),
+    created_at: pickStr(o, "created_at"),
+    secret_prefix: pickStr(o, "secret_prefix"),
+    last_delivery_at: typeof o.last_delivery_at === "string" && o.last_delivery_at ? o.last_delivery_at : null,
+    last_status: typeof statusRaw === "number" && Number.isFinite(statusRaw) ? statusRaw : null,
+  };
+}
+
+export function normalizeWebhookList(raw: unknown): WebhookItem[] {
+  const o = asObj(raw);
+  const list = Array.isArray(raw) ? raw : asArr(o.webhooks ?? o.items ?? o.data);
+  return list.map(normalizeWebhookItem).filter((w) => w.id !== "");
+}
+
+export function normalizeWebhookCreated(raw: unknown): WebhookCreated {
+  const o = asObj(raw);
+  const src = o.webhook && typeof o.webhook === "object" ? asObj(o.webhook) : o;
+  return { webhook: normalizeWebhookItem(src), secret: pickStr(o, "secret") };
+}
+
+export interface ShareLinkItem {
+  id: string;
+  label: string;
+  token: string;
+  url: string;
+  created_at: string;
+  expires_at: string | null;
+  views: number;
+  active: boolean;
+}
+
+export function normalizeShareLinkItem(raw: unknown): ShareLinkItem {
+  const o = asObj(raw);
+  const expires = o.expires_at;
+  return {
+    id: pickStr(o, "id"),
+    label: pickStr(o, "label"),
+    token: pickStr(o, "token"),
+    url: pickStr(o, "url"),
+    created_at: pickStr(o, "created_at"),
+    expires_at: typeof expires === "string" && expires ? expires : null,
+    views: pickNum(o, "views", 0),
+    active: pickBool(o, "active", true),
+  };
+}
+
+export function normalizeShareLinkList(raw: unknown): ShareLinkItem[] {
+  const o = asObj(raw);
+  const list = Array.isArray(raw) ? raw : asArr(o.share_links ?? o.links ?? o.items ?? o.data);
+  return list.map(normalizeShareLinkItem).filter((l) => l.id !== "");
+}
+
+export function normalizeShareLinkCreated(raw: unknown): ShareLinkItem {
+  const o = asObj(raw);
+  const src = o.link && typeof o.link === "object" ? asObj(o.link) : o;
+  return normalizeShareLinkItem(src);
+}
+
+export interface EdgeInfo {
+  algorithm: string;
+  key_id: string;
+  public_key: string;
+  verify_url: string;
+  header: string;
+  clock_skew_seconds: number;
+}
+
+export function normalizeEdgeInfo(raw: unknown): EdgeInfo | null {
+  const o = asObj(raw);
+  const info = asObj(o.edge ?? o);
+  const key_id = pickStr(info, "key_id");
+  const public_key = pickStr(info, "public_key");
+  if (!key_id && !public_key) return null;
+  return {
+    algorithm: pickStr(info, "algorithm", "ML-DSA-65"),
+    key_id,
+    public_key,
+    verify_url: pickStr(info, "verify_url"),
+    header: pickStr(info, "header"),
+    clock_skew_seconds: pickNum(info, "clock_skew_seconds", 60),
+  };
+}
+
+export type AccountStatus = "active" | "restricted" | "blocked" | "watch";
+export const ACCOUNT_STATUSES: { value: AccountStatus; label: string }[] = [
+  { value: "active", label: "Active" },
+  { value: "watch", label: "Watch" },
+  { value: "restricted", label: "Restricted" },
+  { value: "blocked", label: "Blocked" },
+];
+
+export interface AccountItem {
+  id: string;
+  site_id: string;
+  external_id: string;
+  email: string;
+  status: AccountStatus;
+  risk_score: number;
+  events_count: number;
+  last_seen_at: string;
+  country: string;
+}
+
+export interface AccountList {
+  accounts: AccountItem[];
+  total: number;
+}
+
+export function normalizeAccountItem(raw: unknown): AccountItem {
+  const o = asObj(raw);
+  return {
+    id: pickStr(o, "id"),
+    site_id: pickStr(o, "site_id"),
+    external_id: pickStr(o, "external_id") || pickStr(o, "account_id"),
+    email: pickStr(o, "email"),
+    status: pickOne<AccountStatus>(
+      o,
+      "status",
+      ACCOUNT_STATUSES.map((s) => s.value),
+      "active",
+    ),
+    risk_score: clampScore(pickNum(o, "risk_score", 0)),
+    events_count: Math.max(0, Math.floor(pickNum(o, "events_count", 0))),
+    last_seen_at: pickStr(o, "last_seen_at"),
+    country: pickStr(o, "country"),
+  };
+}
+
+function clampScore(n: number): number {
+  return Math.min(100, Math.max(0, Math.round(n)));
+}
+
+export function normalizeAccountList(raw: unknown): AccountList {
+  const o = asObj(raw);
+  const list = Array.isArray(raw) ? raw : asArr(o.accounts ?? o.items ?? o.data);
+  const accounts = list.map(normalizeAccountItem).filter((a) => a.id !== "");
+  return { accounts, total: Math.max(accounts.length, pickNum(o, "total", accounts.length)) };
+}
+
+export type AccountVerdictKind = "allow" | "challenge" | "block";
+export interface AccountVerdict {
+  verdict: AccountVerdictKind;
+  score: number;
+  reasons: string[];
+  account: AccountItem | null;
+  matched_rule_index: number;
+}
+
+export function normalizeAccountVerdict(raw: unknown): AccountVerdict {
+  const o = asObj(raw);
+  const accountRaw = o.account;
+  return {
+    verdict: pickOne<AccountVerdictKind>(o, "verdict", ["allow", "challenge", "block"], "challenge"),
+    score: clampScore(pickNum(o, "score", 0)),
+    reasons: pickStrArr(o, "reasons", []),
+    account: accountRaw && typeof accountRaw === "object" && !Array.isArray(accountRaw) ? normalizeAccountItem(accountRaw) : null,
+    matched_rule_index: Math.floor(pickNum(o, "matched_rule_index", -1)),
+  };
+}
+
+export interface PolicyRuleTrace {
+  index: number;
+  id: string;
+  description: string;
+  enabled: boolean;
+  expression: string;
+  matched: boolean;
+  action: string;
+  reason: string;
+  error: string;
+}
+
+export interface PolicyEvaluation {
+  action: PolicyAction;
+  matched: boolean;
+  rule_id: string;
+  reason: string;
+  challenge_provider: string;
+  harder: number;
+  score: number;
+  trace: PolicyRuleTrace[];
+  default_action: PolicyAction;
+}
+
+export function normalizePolicyEvaluation(raw: unknown): PolicyEvaluation {
+  const o = asObj(raw);
+  const decision = asObj(o.decision);
+  const src = Object.keys(decision).length > 0 ? decision : o;
+  const trace = asArr(o.trace ?? src.trace).map((t, i) => {
+    const s = asObj(t);
+    return {
+      index: Math.floor(pickNum(s, "index", i)),
+      id: pickStr(s, "id") || pickStr(s, "rule_id"),
+      description: pickStr(s, "description"),
+      enabled: pickBool(s, "enabled", true),
+      expression: pickStr(s, "expression"),
+      matched: pickBool(s, "matched", false),
+      action: pickStr(s, "action"),
+      reason: pickStr(s, "reason"),
+      error: pickStr(s, "error") || pickStr(s, "expression_error"),
+    };
+  });
+  const matchedTrace = trace.find((t) => t.matched);
+  const ruleId = pickStr(src, "rule_id") || pickStr(src, "rule") || matchedTrace?.id || "";
+  const matched = pickBool(src, "matched", ruleId !== "");
+  return {
+    action: pickOne<PolicyAction>(
+      src,
+      "action",
+      POLICY_ACTIONS.map((a) => a.value),
+      "allow",
+    ),
+    matched,
+    rule_id: matched ? ruleId : "",
+    reason: pickStr(src, "reason") || matchedTrace?.reason || matchedTrace?.description || "",
+    challenge_provider: pickStr(src, "challenge_provider"),
+    harder: Math.max(0, Math.floor(pickNum(src, "harder", 0))),
+    score: clampScore(pickNum(src, "score", 0)),
+    trace,
+    default_action: pickOne<PolicyAction>(
+      src,
+      "default_action",
+      POLICY_DEFAULT_ACTIONS.map((a) => a.value),
+      "allow",
+    ),
+  };
+}
+
+export interface LiveEvent {
+  id: string;
+  ts: string;
+  site_id: string;
+  action: string;
+  outcome: string;
+  challenge: string;
+  risk: number;
+  band: string;
+  country: string;
+  agent: string;
+}
+
+export function normalizeLiveEvent(raw: unknown): LiveEvent {
+  const o = asObj(raw);
+  return {
+    id: pickStr(o, "id"),
+    ts: pickStr(o, "ts"),
+    site_id: pickStr(o, "site_id"),
+    action: pickStr(o, "action"),
+    outcome: pickStr(o, "outcome"),
+    challenge: pickStr(o, "challenge"),
+    risk: pickNum(o, "risk", 0),
+    band: pickStr(o, "band"),
+    country: pickStr(o, "country"),
+    agent: pickStr(o, "agent"),
+  };
+}
+
+export function normalizeLiveEvents(raw: unknown): LiveEvent[] {
+  const o = asObj(raw);
+  const list = Array.isArray(raw) ? raw : asArr(o.events ?? o.items ?? o.data);
+  return list.map(normalizeLiveEvent).filter((e) => e.id !== "");
+}

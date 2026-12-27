@@ -53,8 +53,8 @@ test("challenges: edits policy, providers and origins, then persists via PATCH c
 
   // Providers.
   const pow = provider(page, "Proof of work");
-  await pow.getByLabel("Proof of work difficulty value").fill("21");
-  await expect(pow.locator("input[type=range]")).toHaveValue("21");
+  await pow.getByLabel("Argon2id memory difficulty value").fill("10");
+  await expect(pow.locator("input[type=range]")).toHaveValue("10");
 
   const arith = provider(page, "Arithmetic");
   await arith.locator(".chip", { hasText: "Subtraction" }).click();
@@ -93,7 +93,7 @@ test("challenges: edits policy, providers and origins, then persists via PATCH c
   expect(ch.audio_alternative).toBe(false);
   expect(ch.interactive_order).toEqual(["arithmetic", "image", "text"]);
   expect(ch.strong_order).toEqual(["image", "text"]);
-  expect(ch.pow.difficulty).toBe(21);
+  expect(ch.pow.difficulty).toBe(10);
   expect(ch.arithmetic).toEqual({ operations: ["add", "mul"], difficulty: "medium" });
   expect(ch.image.mode).toBe("odd_one_out");
   expect(ch.image.grid_size).toBe(6);
@@ -114,7 +114,7 @@ test("challenges: edits policy, providers and origins, then persists via PATCH c
   await expect(groupField(page, "Always require a challenge").locator("select")).toHaveValue("image");
   await expect(page.getByLabel("Allowed origins")).toHaveValue("https://shop.example.com\nhttps://checkout.example.com");
   await expect(page.getByLabel("Extra hostnames")).toHaveValue("shop.example.com");
-  await expect(provider(page, "Proof of work").getByLabel("Proof of work difficulty value")).toHaveValue("21");
+  await expect(provider(page, "Proof of work").getByLabel("Argon2id memory difficulty value")).toHaveValue("10");
   await expect(provider(page, "Arithmetic").locator(".chip", { hasText: "Subtraction" }).locator("input")).not.toBeChecked();
   await expect(provider(page, "Arithmetic").getByRole("radio", { name: "Medium" })).toBeChecked();
   await expect(provider(page, "Image").getByLabel("Mode")).toHaveValue("odd_one_out");
@@ -173,13 +173,13 @@ test("challenges: surfaces a server-side validation error without losing edits",
     }
     await route.continue();
   });
-  await provider(page, "Proof of work").getByLabel("Proof of work difficulty value").fill("20");
+  await provider(page, "Proof of work").getByLabel("Argon2id memory difficulty value").fill("6");
   await page.locator(".save-bar").getByRole("button", { name: "Save changes" }).click();
   await expect(page.locator(".callout--danger")).toContainText("Couldn’t save changes");
   await expect(page.locator(".callout--danger")).toContainText("risk.thresholds must be strictly ascending");
   await expect(page.locator(".save-bar__status")).toContainText("Couldn’t save");
   // The edit is still there and can be saved again.
-  await expect(provider(page, "Proof of work").getByLabel("Proof of work difficulty value")).toHaveValue("20");
+  await expect(provider(page, "Proof of work").getByLabel("Argon2id memory difficulty value")).toHaveValue("6");
   await page.locator(".save-bar").getByRole("button", { name: "Save changes" }).click();
   await expect(page.locator(".save-bar__status")).toContainText("All changes saved");
   await expect(page.locator(".callout--danger")).toHaveCount(0);
@@ -244,6 +244,17 @@ test("appearance: live preview follows unsaved edits and saves the widget config
   await expect(mount).toHaveAttribute("data-render-size", "expanded");
   await page.getByLabel("Corner radius in pixels").fill("20");
   await expect(mount).toHaveAttribute("data-render-radius", "20");
+  await page.getByRole("radiogroup", { name: "Widget trigger" }).getByText("Floating button", { exact: true }).click();
+  await page.getByRole("radiogroup", { name: "Widget density" }).getByText("Spacious", { exact: true }).click();
+  await page.getByRole("radiogroup", { name: "Widget shape" }).getByText("Pill", { exact: true }).click();
+  await page.getByLabel("Accent hex value").fill("#334155");
+  await page.locator(".toggle-row", { hasText: "Success animation" }).getByRole("switch").click();
+  await expect(mount).toHaveAttribute("data-render-trigger", "floating");
+  await expect(mount).toHaveAttribute("data-render-density", "spacious");
+  await expect(mount).toHaveAttribute("data-render-shape", "pill");
+  await expect(mount).toHaveAttribute("data-render-accent", "#334155");
+  await expect(mount).toHaveAttribute("data-render-success", "false");
+  await expect(page.locator(".preview-floating")).toBeVisible();
   await page.getByLabel("Language").selectOption("fr");
   await page.getByLabel("Font family").fill('"IBM Plex Sans", sans-serif');
   await page.getByLabel("Logo URL").fill("/brand-mark.png");
@@ -258,6 +269,12 @@ test("appearance: live preview follows unsaved edits and saves the widget config
     theme: "auto",
     size: "expanded",
     verification_mode: "inline",
+    trigger: "floating",
+    density: "spacious",
+    shape: "pill",
+    position: "bottom-right",
+    accent: "#334155",
+    success_animation: false,
     branding: false,
     locale: "fr",
     colors: { primary: "#112233", background: "#ffffff", text: "#14201b", border: "#dce7e1", muted: "#5d7168", success: "#15803d", error: "#dc2626" },
@@ -275,9 +292,20 @@ test("appearance: live preview follows unsaved edits and saves the widget config
   await expect(page.locator("[data-preview-mount]")).toHaveAttribute("data-render-primary", "#112233");
   await expect(page.locator("[data-preview-mount]")).toHaveAttribute("data-render-size", "expanded");
   await expect(page.locator("[data-preview-mount]")).toHaveAttribute("data-render-radius", "20");
+  await expect(page.locator("[data-preview-mount]")).toHaveAttribute("data-render-trigger", "floating");
+  await expect(page.locator("[data-preview-mount]")).toHaveAttribute("data-render-density", "spacious");
+  await expect(page.locator("[data-preview-mount]")).toHaveAttribute("data-render-shape", "pill");
+  await expect(page.locator("[data-preview-mount]")).toHaveAttribute("data-render-accent", "#334155");
+  await expect(page.locator("[data-preview-mount]")).toHaveAttribute("data-render-success", "false");
+  await expect(page.locator(".preview-floating")).toBeVisible();
   await expect(page.locator('[data-color-text="primary"]')).toHaveValue("#112233");
   await expect(page.getByRole("radio", { name: "Expanded" })).toBeChecked();
-  await expect(page.getByRole("radio", { name: "Inline" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Inline", exact: true })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Floating button", exact: true })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Spacious", exact: true })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Pill", exact: true })).toBeChecked();
+  await expect(page.getByLabel("Accent hex value")).toHaveValue("#334155");
+  await expect(page.locator(".toggle-row", { hasText: "Success animation" }).getByRole("switch")).toHaveAttribute("aria-checked", "false");
   await expect(page.getByLabel("Corner radius in pixels")).toHaveValue("20");
   await expect(page.getByLabel("Language")).toHaveValue("fr");
   await expect(page.getByLabel("Font family")).toHaveValue('"IBM Plex Sans", sans-serif');

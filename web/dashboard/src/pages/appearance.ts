@@ -2,11 +2,12 @@
 // branding and locale — with a live preview rendered by the real /widget.js.
 
 import { api, errorMessage } from "../api";
-import { COLOR_KEYS, COLOR_LABELS, clone, defaultWidgetConfig, type ColorKey, type WidgetConfig } from "../data";
+import { COLOR_KEYS, COLOR_LABELS, WIDGET_DENSITIES, WIDGET_POSITIONS, WIDGET_SHAPES, WIDGET_TRIGGERS, clone, defaultWidgetConfig, type ColorKey, type WidgetConfig } from "../data";
 import { parseIntStrict, validateHexColor } from "../format";
 import { icon } from "../icons";
 import { WIDGET_PRESETS, buildPreviewOptions, embedLine, type PreviewCanvas, type WidgetRenderOptions } from "../snippets";
 import { store } from "../store";
+import { themeControls } from "../theme";
 import type { PageCtx } from "../types";
 import {
   btn,
@@ -128,11 +129,15 @@ export function mount(ctx: PageCtx): void {
   let fontInvalid: string | null = null;
   let logoInvalid: string | null = null;
   let bgInvalid: string | null = null;
+  let accentInvalid: string | null = null;
 
   // Preview handles
   let canvasEl: HTMLElement | null = null;
   let mountEl: HTMLElement | null = null;
   let placeholderEl: HTMLElement | null = null;
+  let floatingDemo: HTMLElement | null = null;
+  let successDemo: HTMLElement | null = null;
+  let summaryEl: HTMLElement | null = null;
   let noteEl: HTMLElement | null = null;
   let widgetHandle: WidgetHandle | null = null;
   let scriptState: "loading" | "ready" | "missing" = "loading";
@@ -151,7 +156,7 @@ export function mount(ctx: PageCtx): void {
   });
 
   const isDirty = (): boolean => JSON.stringify(state) !== JSON.stringify(saved);
-  const hasErrors = (): boolean => invalidColors.size > 0 || fontInvalid !== null || logoInvalid !== null || bgInvalid !== null;
+  const hasErrors = (): boolean => invalidColors.size > 0 || fontInvalid !== null || logoInvalid !== null || bgInvalid !== null || accentInvalid !== null;
 
   const updateBar = (): void => {
     const dirty = isDirty();
@@ -210,10 +215,42 @@ export function mount(ctx: PageCtx): void {
     return buildPreviewOptions({ origin: location.origin, sitekey: publicKey, widget: state, canvas });
   }
 
+  function syncPreviewChrome(opts: WidgetRenderOptions): void {
+    if (!canvasEl) return;
+    const floating = opts.trigger === "floating";
+    const compact = opts.density === "compact";
+    const spacious = opts.density === "spacious";
+    const animate = opts.successAnimation !== false;
+    const shape = state.shape === "square" || state.shape === "pill" ? state.shape : "rounded";
+    const position = state.position;
+    canvasEl.className = `preview-canvas preview-canvas--${canvas}${compact ? " preview-canvas--compact" : ""}${spacious ? " preview-canvas--spacious" : ""}${floating ? " preview-canvas--floating" : ""}${animate ? "" : " preview-canvas--static"} preview-canvas--shape-${shape} preview-canvas--pos-${position}`;
+    const px = (n: number): string => `${Math.max(0, n)}px`;
+    const style = canvasEl.style;
+    style.setProperty("--pv-bg", state.colors.background);
+    style.setProperty("--pv-ink", state.colors.text);
+    style.setProperty("--pv-muted", state.colors.muted);
+    style.setProperty("--pv-border", state.colors.border);
+    style.setProperty("--pv-primary", state.accent || state.colors.primary);
+    style.setProperty("--pv-success", state.colors.success);
+    style.setProperty("--pv-radius", shape === "pill" ? "999px" : shape === "square" ? "2px" : px(state.radius));
+    style.setProperty("--pv-surface", state.background || state.colors.background);
+    style.setProperty("--pv-font", state.font || "var(--font-sans)");
+    if (floatingDemo) floatingDemo.hidden = !floating;
+    if (successDemo) {
+      successDemo.hidden = !animate;
+      successDemo.classList.toggle("is-playing", animate);
+    }
+    if (summaryEl) {
+      const parts = [floating ? "Floating trigger" : "Inline trigger", floating ? (WIDGET_POSITIONS.find((pp) => pp.value === position)?.label ?? position) : "", WIDGET_DENSITIES.find((d) => d.value === opts.density)?.label ?? "Comfortable", WIDGET_SHAPES.find((sh) => sh.value === shape)?.label ?? "Rounded"];
+      parts.push(animate ? "Success animation on" : "Success animation off");
+      summaryEl.textContent = parts.filter(Boolean).join(" · ");
+    }
+  }
+
   function renderPreview(): void {
     if (destroyed || !canvasEl || !mountEl || !placeholderEl || !noteEl) return;
-    canvasEl.className = `preview-canvas preview-canvas--${canvas}`;
     const opts = currentOptions();
+    syncPreviewChrome(opts);
     noteEl.textContent = state.theme === "auto" ? `Auto → ${opts.theme} on ${canvas} canvas` : `${opts.theme === "dark" ? "Dark" : "Light"} widget on ${canvas} canvas`;
     if (!publicKey) {
       destroyWidget();
@@ -242,6 +279,12 @@ export function mount(ctx: PageCtx): void {
       mountEl.dataset.renderPrimary = opts.colors.primary;
       mountEl.dataset.renderSize = opts.size;
       mountEl.dataset.renderRadius = String(opts.radius);
+      mountEl.dataset.renderTrigger = opts.trigger ?? "inline";
+      mountEl.dataset.renderDensity = opts.density ?? "comfortable";
+      mountEl.dataset.renderShape = state.shape;
+      mountEl.dataset.renderPosition = state.position;
+      mountEl.dataset.renderAccent = state.accent;
+      mountEl.dataset.renderSuccess = String(opts.successAnimation !== false);
       mountEl.dataset.rendered = "0";
     }
     try {
@@ -276,6 +319,7 @@ export function mount(ctx: PageCtx): void {
     fontInvalid = null;
     logoInvalid = null;
     bgInvalid = null;
+    accentInvalid = null;
     const w = state;
 
     // Card: theme & size
@@ -323,6 +367,56 @@ export function mount(ctx: PageCtx): void {
     const localeSel = h("select", { class: "input select", id: uid("locale"), on: { change: () => { state.locale = localeSel.value; updateBar(); renderPreview(); } } });
     for (const l of LOCALES) localeSel.append(h("option", { text: l.label, attrs: { value: l.value } }));
     localeSel.value = w.locale;
+    const triggerSeg = segmented<string>({
+      options: WIDGET_TRIGGERS.map((t) => ({ value: t.value as string, label: t.label })),
+      value: w.trigger === "floating" ? "floating" : "inline",
+      ariaLabel: "Widget trigger",
+      onChange: (v) => {
+        state.trigger = v === "floating" ? "floating" : "inline";
+        updateBar();
+        renderPreview();
+      },
+    });
+    const densitySeg = segmented<string>({
+      options: WIDGET_DENSITIES.map((t) => ({ value: t.value as string, label: t.label })),
+      value: w.density === "compact" || w.density === "spacious" ? w.density : "comfortable",
+      ariaLabel: "Widget density",
+      onChange: (v) => {
+        state.density = v === "compact" || v === "spacious" ? v : "comfortable";
+        updateBar();
+        renderPreview();
+      },
+    });
+    const shapeSeg = segmented<string>({
+      options: WIDGET_SHAPES.map((t) => ({ value: t.value as string, label: t.label })),
+      value: w.shape === "square" || w.shape === "pill" ? w.shape : "rounded",
+      ariaLabel: "Widget shape",
+      onChange: (v) => {
+        state.shape = v === "square" || v === "pill" ? v : "rounded";
+        updateBar();
+        renderPreview();
+      },
+    });
+    const positionSeg = segmented<string>({
+      options: WIDGET_POSITIONS.map((t) => ({ value: t.value as string, label: t.label })),
+      value: w.position,
+      ariaLabel: "Floating position",
+      onChange: (v) => {
+        state.position = (WIDGET_POSITIONS.some((p) => p.value === v) ? v : "bottom-right") as WidgetConfig["position"];
+        updateBar();
+        renderPreview();
+      },
+    });
+    const successToggle = toggle({
+      checked: w.success_animation !== false,
+      label: "Success animation",
+      description: "Play a short checkmark celebration when verification succeeds.",
+      onChange: (v) => {
+        state.success_animation = v;
+        updateBar();
+        renderPreview();
+      },
+    });
     const brandingToggle = toggle({
       checked: w.branding,
       label: "Show Verity branding",
@@ -332,6 +426,13 @@ export function mount(ctx: PageCtx): void {
         updateBar();
         renderPreview();
       },
+    });
+    const consoleCard = card({
+      overline: "Console · Workspace",
+      title: "Console appearance",
+      sub: "Theme, accent, density and motion for this console only — saved in this browser, never sent to the server.",
+      class: "console-appearance-card",
+      body: themeControls(),
     });
     const themeCard = card({
       overline: "01 · Theme & size",
@@ -352,6 +453,16 @@ export function mount(ctx: PageCtx): void {
           control: h("div", { class: "seg-flex" }, verificationSeg.el),
           hint: "Checkbox + popup shows an “I’m not a bot” box; clicking it starts verification and opens every challenge in a popup. Inline starts immediately and renders the challenge inside the widget.",
         }),
+        h(
+          "div",
+          { class: "form-grid" },
+          field({ label: "Trigger", control: h("div", { class: "seg-flex" }, triggerSeg.el), hint: "Inline renders the box in place. Floating shows a compact button anchored to a page corner." }),
+          field({ label: "Density", control: h("div", { class: "seg-flex" }, densitySeg.el), hint: "Compact tightens padding; spacious adds room for large layouts." }),
+          field({ label: "Shape", control: h("div", { class: "seg-flex" }, shapeSeg.el), hint: "Rounded uses the radius slider; square and pill override it." }),
+          field({ label: "Floating position", control: h("div", { class: "seg-flex" }, positionSeg.el), hint: "Corner where the floating trigger anchors." }),
+        ),
+        h("hr", { class: "divider" }),
+        successToggle.el,
         h("hr", { class: "divider" }),
         brandingToggle.el,
       ),
@@ -494,15 +605,64 @@ export function mount(ctx: PageCtx): void {
       renderPreview();
     });
 
+    const accentSwatch = h("input", { class: "color-input", attrs: { type: "color", value: w.accent || w.colors.primary, "aria-label": "Accent color picker", "data-accent-swatch": "true" } });
+    const accentText = input({ value: w.accent, mono: true, placeholder: "Optional, e.g. #6366f1", attrs: { "aria-label": "Accent hex value", "data-accent-text": "true", maxlength: "7", autocomplete: "off" } });
+    const accentErr = h("div", { class: "color-row__error", hidden: true, dataset: { accentError: "true" } });
+    const accentFieldEl = field({
+      label: "Accent color override",
+      control: h("div", { class: "range-row accent-row" }, accentSwatch, accentText, accentErr),
+      optional: true,
+      hint: "Optional hex color stored as widget.accent; used for highlights and the preview trigger. Leave empty to use the Primary color.",
+    });
+    accentSwatch.addEventListener("input", () => {
+      accentText.value = accentSwatch.value.toLowerCase();
+      state.accent = accentText.value;
+      accentInvalid = null;
+      setFieldError(accentFieldEl, null);
+      accentErr.hidden = true;
+      updateBar();
+      renderPreview();
+    });
+    accentText.addEventListener("input", () => {
+      const raw = accentText.value.trim();
+      if (!raw) {
+        state.accent = "";
+        accentInvalid = null;
+        accentSwatch.value = state.colors.primary;
+        setFieldError(accentFieldEl, null);
+        accentErr.hidden = true;
+        updateBar();
+        renderPreview();
+        return;
+      }
+      const res = validateHexColor(raw);
+      if (res.ok) {
+        state.accent = res.value;
+        accentSwatch.value = res.value;
+        accentInvalid = null;
+        setFieldError(accentFieldEl, null);
+        accentErr.hidden = true;
+        updateBar();
+        renderPreview();
+      } else {
+        state.accent = raw;
+        accentInvalid = res.message + " (e.g. #6366f1)";
+        setFieldError(accentFieldEl, accentInvalid);
+        accentErr.textContent = accentInvalid;
+        accentErr.hidden = false;
+        updateBar();
+      }
+    });
+
     const radiusField = field({ label: "Corner radius (0–24 px)", control: h("div", { class: "range-row" }, radiusRange, radiusNum, radiusVal) });
     const shapeCard = card({
       overline: "03 · Shape & type",
       title: "Surface details",
-      sub: "Radii, fonts and optional logo or background overrides.",
-      body: h("div", { class: "stack" }, radiusField, fontField, h("div", { class: "form-grid" }, logoField, bgField)),
+      sub: "Radii, fonts, accent override and optional logo or background.",
+      body: h("div", { class: "stack" }, radiusField, accentFieldEl, fontField, h("div", { class: "form-grid" }, logoField, bgField)),
     });
 
-    replace(layoutHost, h("div", { class: "appearance-grid" }, h("div", { class: "appearance-controls" }, themeCard, paletteCard, shapeCard), buildPreviewColumn()));
+    replace(layoutHost, h("div", { class: "appearance-grid" }, h("div", { class: "appearance-controls" }, consoleCard, themeCard, paletteCard, shapeCard), buildPreviewColumn()));
     updateBar();
   }
 
@@ -510,8 +670,16 @@ export function mount(ctx: PageCtx): void {
     canvasEl = h("div", { class: `preview-canvas preview-canvas--${canvas}`, dataset: { canvas } });
     mountEl = h("div", { class: "preview-mount", dataset: { previewMount: "true" } });
     placeholderEl = h("div", { class: "preview-placeholder", hidden: true });
-    canvasEl.append(mountEl, placeholderEl);
+    floatingDemo = h(
+      "div",
+      { class: "preview-floating", hidden: true, attrs: { "aria-hidden": "true" } },
+      h("span", { class: "preview-floating__icon" }, icon("shield", 16)),
+      h("span", { text: "Verify you’re human" }),
+    );
+    successDemo = h("div", { class: "preview-success-demo", hidden: true, attrs: { "aria-hidden": "true" } }, h("span", { class: "preview-success-demo__ring" }, icon("check", 14)), h("span", { text: "Verified" }));
+    canvasEl.append(mountEl, placeholderEl, floatingDemo, successDemo);
     noteEl = h("span", { dataset: { previewNote: "true" } });
+    summaryEl = h("span", { class: "preview-summary", dataset: { previewSummary: "true" } });
 
     const canvasSeg = segmented<string>({
       options: [
@@ -530,7 +698,12 @@ export function mount(ctx: PageCtx): void {
       { class: "card preview-panel" },
       h("div", { class: "preview-toolbar" }, h("div", { class: "preview-toolbar__title" }, h("span", { class: "live-dot", attrs: { "aria-hidden": "true" } }), h("span", { class: "overline", text: "Live preview" })), h("div", { attrs: { "aria-label": "Preview canvas" } }, canvasSeg.el)),
       canvasEl,
-      h("div", { class: "preview-foot" }, h("span", {}, "sitekey ", h("code", { text: publicKey ? publicKey.slice(0, 14) + (publicKey.length > 14 ? "…" : "") : "—" }), " · action ", h("code", { text: "preview" })), noteEl),
+      h(
+        "div",
+        { class: "preview-foot" },
+        h("span", {}, "sitekey ", h("code", { text: publicKey ? publicKey.slice(0, 14) + (publicKey.length > 14 ? "…" : "") : "—" }), " · action ", h("code", { text: "preview" })),
+        h("div", { class: "preview-foot__meta" }, noteEl, summaryEl),
+      ),
     );
 
     const snippetCard = card({
@@ -570,6 +743,12 @@ export function mount(ctx: PageCtx): void {
       toast("Fix the highlighted fields before saving.", "error");
       const firstBad = layoutHost.querySelector<HTMLElement>(".color-row--invalid .input, [aria-invalid='true']");
       firstBad?.focus();
+      return;
+    }
+    if (state.accent && !validateHexColor(state.accent).ok) {
+      accentInvalid = "Use a hex color like #6366f1 or leave the accent empty.";
+      updateBar();
+      toast("Accent color must be a valid hex value.", "error");
       return;
     }
     if (!Number.isInteger(state.radius) || state.radius < 0 || state.radius > 24) {

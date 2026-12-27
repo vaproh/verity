@@ -1,8 +1,8 @@
 # Verity admin console (`web/dashboard`)
 
-The administration dashboard for Verity: a framework-free TypeScript single-page app
-(`#/overview`, `#/analytics`, `#/sites`, `#/keys`, `#/challenges`, `#/appearance`,
-`#/intelligence`, `#/assets`, `#/security`, `#/login`) built with esbuild and served by
+The administration dashboard for Verity v3: a framework-free TypeScript single-page app
+(`#/overview`, `#/analytics`, `#/accounts`, `#/sites`, `#/keys`, `#/challenges`, `#/appearance`,
+`#/intelligence`, `#/assets`, `#/access`, `#/integrations`, `#/security`, `#/login`) built with esbuild and served by
 the Go binary at `/admin/`.
 
 No runtime dependencies. No inline scripts, no `eval`, no external fonts, scripts or
@@ -41,7 +41,8 @@ web/dashboard/
 │   ├── main.ts                boot, auth gate, hash router, sidebar/top bar shell, mobile drawer
 │   ├── api.ts                 typed fetch client (/api/v1/admin), CSRF header, 401/429 handling
 │   ├── store.ts               admin + sites + selected site (localStorage: selection only)
-│   ├── theme.ts               System/Light/Dark mode + accent scheme state, storage, controls
+│   ├── theme.ts               System/Light/Dark, accent + custom hex, density, motion state and controls
+│   ├── policy.ts              pure policy presets, shared-list/weight parsing, expression evaluator + trace
 │   ├── data.ts                shared types, defaults, tolerant response normalizers
 │   ├── format.ts              pure formatters, parsers and validators
 │   ├── charts.ts              pure chart geometry + SVG time-series renderer/tooltip
@@ -51,8 +52,8 @@ web/dashboard/
 │   ├── ui.ts                  h(), modal/confirm/secret dialogs, toasts, copy, tabs, toggles, fields…
 │   ├── styles.css             design tokens + components + pages + responsive + reduced motion
 │   ├── fonts/                 Inter Variable + JetBrains Mono (woff2) with their OFL license texts
-│   └── pages/                 login, overview, analytics, sites, keys, challenges, appearance,
-│                              intelligence, assets, security, plus shared helpers and createSite dialog
+│   └── pages/                 login, overview, analytics, accounts, sites, keys, challenges, appearance,
+│                              intelligence, assets, access, integrations, security, plus shared helpers and createSite dialog
 ├── test/
 │   ├── unit.test.mjs          formatters, validators, chart geometry, snippets, routes, normalizers
 │   └── e2e/*.spec.ts          Playwright: auth, overview, sites, keys, configure, assets, analytics,
@@ -66,7 +67,8 @@ web/dashboard/
 (ES module, minified), `app.css` (minified; fonts emitted to `dist/fonts/` with their
 OFL license texts). `index.html` references `./app.css` and `./app.js` relatively so it
 works under `/admin/` without a `<base>` tag. The build prints per-file sizes and warns
-above the 900 KB budget (currently ≈ 800 KB, dominated by the Inter variable font).
+above the 1 MB budget (currently ≈ 940 KB, dominated by the bundled Inter/JetBrains Mono fonts;
+app.js ≈ 297 KB, app.css ≈ 110 KB).
 
 ## Design — "Verity verification console"
 
@@ -78,21 +80,31 @@ A calm, editorial security instrument rather than a template dashboard:
   `#b45309` for warnings, teal `#0f766e` for the monitor band. Every colour is a CSS
   custom property (`--paper`, `--ink-3`, `--accent-fill`, `--chart-*`, `--band-*`, `--code-*`,
   `--shadow-*`), with dark mode overrides for the same semantic tokens.
-- **Themes & color schemes:** System / Light / Dark plus four accent schemes —
-  Ultramarine (`indigo`, default), Emerald (`emerald`), Rose (`rose`), Slate (`slate`).
-  Controls live in the sidebar footer and on the login screen (theme mode segmented
-  control + accent swatches). `theme.ts` persists the choices in `localStorage` under
-  `verity.theme` (`system|light|dark`, default `system`) and `verity.accent`
-  (`indigo|emerald|rose|slate`, default `indigo`) and sets `data-theme` (resolved
-  `light|dark`), `data-theme-mode` and `data-accent` on `<html>` as soon as `main.ts`
-  loads (`initTheme()`), before boot. `system` follows `prefers-color-scheme` live via
-  `matchMedia`; CSS also has a pre-init `@media (prefers-color-scheme: dark)` fallback for
-  `html:not([data-theme])` so there is no light flash before the module runs, and sets
-  `color-scheme` alongside the meta tag. Risk-band and severity/success/warning colours stay
+- **Themes, density & motion:** System / Light / Dark plus four accent schemes —
+  Ultramarine (`indigo`, default), Emerald (`emerald`), Rose (`rose`), Slate (`slate`) —
+  and an optional **custom hex accent** (`verity.accent_custom`, applied as derived accent
+  CSS variables; Reset clears it). **Interface density** (`verity.density`,
+  `comfortable|compact`) sets `data-density` and tightens card/table spacing in compact mode.
+  Controls live in the sidebar footer, on the login screen and in the Appearance page's
+  "Console appearance" card. `theme.ts` persists `verity.theme` (`system|light|dark`),
+  `verity.accent`, `verity.accent_custom`, `verity.density` and `verity.motion`
+  (`full|reduce`) and sets `data-theme`, `data-theme-mode`, `data-accent`, `data-density`,
+  `data-motion` and `data-animations` (`on|off` — off for reduced motion or explicit
+  preference) on `<html>` in `initTheme()` before boot. `system` follows
+  `prefers-color-scheme` live via `matchMedia`; CSS also has a pre-init
+  `@media (prefers-color-scheme: dark)` fallback for `html:not([data-theme])` so there is
+  no light flash before the module runs. Risk-band and severity/success/warning colours stay
   semantically stable across schemes (bands use `--band-*` tokens, chart series use
   `--chart-*` tokens); accents drive `--accent`, `--accent-fill`, `--accent-ink`,
   `--accent-wash`, `--accent-line`, `--accent-border`, `--accent-ring`, `--accent-bright`
   and `--accent-glow`.
+- **v3 motion:** page fade/slide and staggered entrance, hover lift on cards/stat tiles,
+  button press scale, spring toggle knobs, shimmery skeletons, SVG chart bar rise/fade,
+  sliding toasts, dialog pop, sidebar active pill transition, KPI count-up numbers
+  (skipped when `data-animations="off"` or `prefers-reduced-motion`). No layout-shifting
+  keyframes: only opacity/transform. `html[data-animations="off"]` and the
+  `prefers-reduced-motion` query disable animations/transitions; axe scans run with
+  reduced motion so contrast checks see final styles.
   **Adding a scheme:** add the id and label to `ACCENT_SCHEMES` in
   `web/dashboard/src/theme.ts`, add a light block `html[data-accent="<id>"] { … }` and a
   dark block `html[data-theme="dark"][data-accent="<id>"] { … }` defining the accent tokens
@@ -123,14 +135,17 @@ A calm, editorial security instrument rather than a template dashboard:
 | Route | What it does |
 |---|---|
 | `#/overview` | Onboarding with 3 steps when there are no sites; otherwise 24h metric strip (5 tiles), 24h activity chart with toggleable legend and hover/keyboard tooltip, challenge mix bars, recent risk decisions (limit 6), quick-start embed snippet with copy, recent audit activity. |
-| `#/analytics` | Range segmented (24h/7d/30d) + refresh; 8 stat cards; SVG time-series with legend toggles, hover/keyboard tooltip, `role="img"` summary and an expandable data-table alternative; challenge-type table; risk-band distribution; latency/completion tiles; top actions; empty state for zero traffic. |
+| `#/analytics` | Range segmented (24h/7d/30d) + refresh; 8 animated stat cards with prior-period delta pills; "What changed" comparison; live event stream toggle (polls `/events/live` every 3s, stopped on cleanup) with retention/IP-anonymization display; SVG time-series with legend toggles, tooltip, accessible data table; challenge-type table; risk-band distribution; latency/completion tiles; top actions; breakdown cards (countries, networks, risk flags, agents, failure reasons, browsers/OS/devices); empty state for zero traffic. |
+| `#/accounts` | Site-scoped account risk list (account, status pill, risk score bar, events, country, last seen) and a report simulator (account, event, User-Agent, IP, note) that posts to `/accounts/report` and displays the verdict, score, reasons and updated account. |
 | `#/sites` | Sites table (name, id, active public key with copy, 24h requests/verified, created, actions). Create dialog shows the secret key once with embed snippet. Detail drawer with stats, key, config shortcuts and delete. Delete requires typing the exact site name. |
 | `#/keys` | Active public key with copy, key history, rotate flow (confirm → secret shown once), six copyable snippet tabs: HTML, React, Vue, Svelte, Verify (Go), Verify (cURL). |
-| `#/challenges` | Adaptive policy (passive approval, **always require a challenge** per site — off, any interactive, image, text, arithmetic, audio or proof of work — audio alternative, interactive/strong order chips), provider settings (including image **asset pack** chips from the site's available packs; empty = all packs) (PoW 10–24, arithmetic ops + difficulty, image mode/categories/grid/attempts, text length/font/background/attempts, audio language/length/attempts), origins + hostnames with line validation. Save bar with dirty state; PATCH sends only `{challenge, origins, hostnames}`. |
-| `#/appearance` | Theme, size, **verification flow** (`checkbox` = I'm not a bot + popup, or `inline` = auto-start), locale, branding, 7-color palette (swatches + validated hex, presets Indigo/Emerald/Rose/Mono), radius 0–24, font, logo, background. Live preview renders the real `/widget.js` with unsaved options in preview mode (`Verity.render(mount, {theme, size, colors, radius, font, logo, background, branding, locale, apiBase, preview: true})`), which shows the verified card **without any network request** (no config fetch, challenge creation or verify), canvas switch (Paper/Ink/Checker; `auto` resolves against the canvas), friendly placeholder if the widget is missing or renders nothing. Save bar: Restore defaults, Reset to saved, Save. |
+| `#/challenges` | Adaptive policy (passive approval, **always require a challenge** per site — off, any interactive, image, text, arithmetic, audio or proof of work — audio alternative, interactive/strong order chips), provider settings (including image **asset pack** chips from the site's available packs; empty = all packs) (Argon2id memory difficulty 4–12 default 8, arithmetic ops + difficulty, image mode/categories/grid/attempts, text length/font/background/attempts, audio language/length/attempts), origins + hostnames with line validation. Save bar with dirty state; PATCH sends only `{challenge, origins, hostnames}`. |
+| `#/appearance` | **Console appearance** card (theme, palette + custom hex accent, density, motion) plus widget settings: theme, size, **verification flow** (`checkbox` = I'm not a bot + popup, or `inline` = auto-start), **trigger** (`inline` inline box / `floating`), **density** (`compact|comfortable|spacious`), **shape** (`rounded|square|pill`), **floating position** (4 corners), optional **accent** hex override, **success animation** toggle, locale, branding, 7-color palette (swatches + validated hex, presets Indigo/Emerald/Rose/Mono), radius 0–24, font, logo, background. PATCH forwards every widget field including `trigger`, `density`, `shape`, `position`, `accent` and `success_animation`. Live preview renders the real `/widget.js` with unsaved options in preview mode (`Verity.render(mount, {theme, size, verificationMode, trigger, density, shape, position, accent, successAnimation, colors, radius, font, logo, background, branding, locale, apiBase, preview: true})`) — **no network request** — and reflects the options through `data-render-*` attributes, preview palette CSS variables plus a CSS-only floating-trigger demo, success-animation demo chip and option summary; canvas switch (Paper/Ink/Checker), friendly placeholder if the widget is missing/empty. Save bar: Restore defaults, Reset to saved, Save. |
 | `#/intelligence` | Live 0–100 band meter with 5 bands driven by four threshold inputs (strictly ascending validation), six collector cards with toggles and the real signal names, dispositions legend, collapsible "Advanced: signal weights" table (0–10, duplicate/empty validation), save bar, and recent decisions table (limit 25) with inline expansion showing every signal (category, disposition, value, confidence, signed points, "unavailable — contributes 0", explanation). |
 | `#/assets` | Built-in library + per-site uploads. Stats (built-ins, site uploads, quota), scope segmented, category filter chips (7 + Custom), debounced search, pack select, responsive card grid with lazy images and error fallback, Load more pagination (60/page), upload dialog (single file via FormData; drag & drop; 413/415/422 friendly errors; result summary), delete uploads with confirmation. Built-ins are read-only. |
-| `#/security` | Change password form (policy hint + mirrored inline validation + server errors), **Sign-in protection** card (opt-in "Require a Verity challenge on admin sign-in" toggle with toast/error state), 16 posture tiles (including the sign-in challenge state), rate limit table, hardening checklist, audit log with All/Warn/Error filters, expandable pretty-printed JSON `data` in `<pre>` and refresh. |
+| `#/security` | Change password form (Argon2id hash copy, policy hint + mirrored inline validation + server errors), **Sign-in protection** card, **Privacy & retention** card (audit retention days 7–365 + IP anonymization toggle saved via `POST /security/retention`), 17 posture tiles (including sign-in challenge and IP anonymization), rate limit table, hardening checklist, audit log with All/Warn/Error filters, search box with live row filtering, **Export CSV** download and refresh, expandable pretty-printed JSON `data` in `<pre>`. |
+| `#/access` | Action policies, agent policy (service agents), v3 **Policy rules** builder (ordered rules with enable toggles, move up/down, remove, description, expression editor, action allow/challenge/block/flag/harder/limited/maze/weigh, provider, weight, harder level, per-minute/hour/day limits, reason; default action; shared lists JSON; weights JSON; server presets via `/policies/presets` with local fallback), save PATCHes only dirty sections including `policies` (always saved with `version: 1` and the full rule shape). **Rule preview** card posts `{policy, request}` to `/sites/{id}/policies/evaluate` and renders the decision, trace and errors, falling back to the bundled local expression engine when the endpoint is unavailable. Traffic mode, service agent summary + simulator and integrity checks remain. |
+| `#/integrations` | Global **Scoped API keys** (list, create read/site/full via modal, token shown once, revoke), **Webhooks** (list, create URL/description/events, signing secret shown once, per-endpoint enable toggle, event chips PATCH, delete). Site-scoped **Share links** (create with expiry, copy, revoke), **Form proxy destination** config (enable, destination URL/path, forward client IP, saved via PATCH `form_proxy`), and **Edge verification** info (ML-DSA-65 key, header, verify URL, clock skew). |
 | `#/login` | Boots by fetching `GET /api/v1/admin/login/config` (retryable error screen if unreachable). Dark brand panel (dot grid, headline, three feature lines, risk-meter specimen) + sign-in form. When the challenge is required, a labelled "Verity verification" block sits above the password field, loads `/widget.js` once (idempotent, retry on failure), renders `Verity.render(..., {sitekey, action: "admin_login", theme: light/dark})`, disables Sign in until a token arrives ("Complete the verification to continue"), re-renders on dashboard theme changes, and resets the widget after `invalid_credentials` / `challenge_required` / `invalid_challenge` so every attempt uses a fresh token. Remembers the intended route, shows inline errors and 429 messages, and stores the CSRF token only in memory. |
 
 ## Auth & API behaviour
@@ -161,7 +176,20 @@ A calm, editorial security instrument rather than a template dashboard:
 
 ## Mock server (`mock/server.mjs`)
 
-Plain Node `http`, no dependencies, in-memory state, resets on restart:
+Plain Node `http`, no dependencies, in-memory state, resets on restart. v3 defaults:
+widget `trigger: "inline"`, `density: "comfortable"`, `shape: "rounded"`, `position: "bottom-right"`,
+`accent: ""`, `success_animation: true`; PoW difficulty `8` (range 4–12);
+`policies: {version: 0 (disabled), default_action: "allow", rules: [], shared_lists: {}, weights: {}}`;
+`form_proxy: {enabled: false, destination: "", forward_ip: false}`; `/me` and `/security` report
+version `3.0.0`. Additional admin endpoints: `GET/POST /api-keys`, `DELETE /api-keys/{id}`,
+`GET/POST /webhooks`, `PATCH/DELETE /webhooks/{id}`, `GET/POST /sites/{id}/share-links`,
+`DELETE /sites/{id}/share-links/{id}`, `GET /sites/{id}/edge`,
+`POST /sites/{id}/policies/evaluate` (`{policy, request, expression?}` → `{decision}` or
+`{matched, expression_error?}`), `GET /policies/presets`, `GET /accounts`, `POST /accounts/report`,
+`GET /events/live`, `POST /security/retention`. Analytics fixtures include `breakdowns`
+(countries/networks/risk_flags/agents/failure_reasons/browsers/os/devices) and `comparison`;
+fake pages skip them with a friendly note.
+
 
 - Admin auth: cookie `verity_admin=<token>; HttpOnly; SameSite=Strict; Path=/`, login
   `admin` / `verity-admin-123`, CSRF enforced on every mutating admin route (403
@@ -204,14 +232,16 @@ Plain Node `http`, no dependencies, in-memory state, resets on restart:
 
 ## Tests
 
-- **Unit** (`test/unit.test.mjs`): bundles the pure modules with esbuild and imports them
-  in Node. 20 tests covering number/percent/ms/byte/TTL/date/relative formatting, hex
+- **Unit** (`test/unit.test.mjs`): bundles the pure modules (format, charts, snippets, routes,
+  data, policy) with esbuild and imports them in Node. 27 tests covering number/percent/ms/byte/TTL/date/relative formatting, hex
   colors, origins/hostnames parsing, threshold validation, identifier helpers, nice axis
   scales, time-series geometry invariants (bar bounds, stacks ≤ requests, hidden series,
   zero data), band segments, band/rank percentages, snippet generation, preview option
   resolution (`auto` vs canvas), route parsing, config defaults, admin password policy
   validation and all response normalizers (flat and wrapped shapes, missing fields,
-  login config, `login_challenge_enabled`).
+  login config, `login_challenge_enabled`), v3 widget fields, policies/rule limits/shared
+  lists/weights, presets + local policy evaluator traces, integration/account/analytics
+  normalizers, edge info and live events.
 - **E2E** (`test/e2e/*.spec.ts`): auth (wrong/correct password, intended route, logout,
   expired session, boot 401, mobile drawer), overview, sites, keys, challenges,
   appearance, intelligence, assets, analytics, security (posture with sign-in challenge
@@ -301,4 +331,4 @@ alternatives (raw arrays, `{sites: […]}` / `{keys: […]}` / `{decisions: […
 
 ## Access page
 
-The **Access** page (`#/access`) configures action policies (assurance, TTL, client IP binding, mint quotas), the crawler/agent policy with a balanced preset, service agent traffic over the last 24 hours, a service check simulator that previews classification (User-Agent + IP) and the resulting policy action without sending traffic, traffic mode (automatic or manual normal/guarded/under_attack/block_new), and integrity markers (`/c/<token>` canaries with hit counts).
+The **Access** page (`#/access`) configures action policies (assurance, TTL, client IP binding, mint quotas), the crawler/agent policy with a balanced preset, service agent traffic over the last 24 hours, a service check simulator that previews classification (User-Agent + IP) and the resulting policy action without sending traffic, traffic mode (automatic or manual normal/guarded/under_attack/block_new), integrity markers (`/c/<token>` canaries with hit counts), and v3 **Policy rules**: ordered expression rules (`risk`, `agent_class`, `agent_verified`, `path`, `country`, `network`, `challenges_per_min`, …), default action, shared lists JSON, weights JSON, server presets with local fallback, and a rule preview that calls the server evaluator or the local expression engine. Saving sets `policies.version = 1` and sends the full rule shape (`id`, `description`, `priority`, `enabled`, `expression`, `action`, `weight`, `challenge_provider`, `harder`, `limits`, `reason`, `shared_lists`, `weights`).

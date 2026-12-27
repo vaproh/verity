@@ -10,7 +10,7 @@ test("shows the active public key, key history and copyable integration snippets
   await page.goto("/admin/#/keys");
   await expect(page.locator("[data-public-key]")).toHaveText("pub_nm7Qk3xR2vL9pA4tYw8s");
   await expect(page.locator(".key-hero")).toContainText("Active");
-  await expect(page.locator(".key-hero")).toContainText("Secret key stored as a SHA-256 hash only");
+  await expect(page.locator(".key-hero")).toContainText("Secret key stored as a SHA3-512 hash only");
 
   const rows = page.locator("table[aria-label='Key history'] tbody tr");
   await expect(rows).toHaveCount(2);

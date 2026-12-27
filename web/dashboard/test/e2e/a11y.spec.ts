@@ -29,6 +29,7 @@ test("every console page passes an axe scan", async ({ page }) => {
   const pages: [string, string][] = [
     ["#/overview", ".metric-strip"],
     ["#/analytics", ".ts-chart svg"],
+    ["#/accounts", "[data-accounts] tbody tr"],
     ["#/sites", "table tbody tr"],
     ["#/keys", ".snippet-panel .code"],
     ["#/challenges", ".provider-block"],
@@ -36,6 +37,7 @@ test("every console page passes an axe scan", async ({ page }) => {
     ["#/intelligence", ".decision-row"],
     ["#/assets", ".asset-card"],
     ["#/access", ".traffic-current"],
+    ["#/integrations", "[data-api-keys] tbody tr"],
     ["#/security", ".audit-row"],
   ];
   for (const [hash, ready] of pages) {

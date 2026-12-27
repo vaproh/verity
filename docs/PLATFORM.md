@@ -34,6 +34,7 @@ SQLite database, returned once at creation, and never listed again):
 
 - `GET /api/v1/admin/webhooks?site_id=` — list (secrets omitted).
 - `POST /api/v1/admin/webhooks` — `{url, site_id?, events?}`; returns `{webhook, secret}` (`whsec_...`). Empty `events` subscribes to all types.
+- `PATCH /api/v1/admin/webhooks/{id}` — `{enabled?, events?}`; pauses/resumes delivery or replaces the event subscription (disabled webhooks are skipped by the dispatcher).
 - `DELETE /api/v1/admin/webhooks/{id}` — delete.
 
 Supported event types: `challenge.blocked` (engine `risk.blocked`),
@@ -62,6 +63,7 @@ Read-only public snapshots (`share_links`, token stored hashed, scope
 - `POST /api/v1/admin/share-links` — `{site_id, scope, expires_in_seconds?}` (default 24h, 60s–30d); returns `{share_link, token, url}` once.
 - `GET /api/v1/admin/share-links?site_id=` — list.
 - `DELETE /api/v1/admin/share-links/{id}` — revoke.
+- Dashboard-aligned site-scoped aliases: `GET/POST /api/v1/admin/sites/{id}/share-links` (POST `{label?, scope?, expires_in_days? | expires_in_seconds?}` returns `{link, token, url}`) and `DELETE /api/v1/admin/sites/{id}/share-links/{linkId}`. Labels are optional (≤64 chars) and shown in the console.
 - `GET /share/{token}` — unauthenticated JSON snapshot, rate-limited per IP (60/min), `404` when missing/expired/revoked. Analytics snapshot covers the last 24h with hourly buckets; audit snapshot returns the latest 200 entries for the site.
 - `GET /share/{token}?format=csv` — same data as CSV download.
 
@@ -133,6 +135,8 @@ safe client.
 
 ## Edge tokens and MCP
 
+The dashboard edge-verification card reads `GET /api/v1/admin/sites/{id}/edge`, which returns the installation ML-DSA-65 public key, algorithm, verification URL and header name; minting remains `POST /api/v1/admin/sites/{id}/edge-token`.
+
 - `GET /api/v1/edge/keys` — public `{alg: "ML-DSA-65", public_key}` (base64url).
   The signer seed is generated lazily with `pq.NewRandomEdgeSigner` and stored
   in `meta.edge_signing_seed`.
@@ -153,6 +157,10 @@ no OAuth). Tools: `list_sites`, `get_site_config`, `traffic_mode`,
 `agents_summary` (all accept `site_id` except `list_sites`; backed by admin GET
 endpoints). Supports `initialize`, `notifications/initialized`, `ping`,
 `tools/list`, `tools/call`.
+
+## Privacy preferences
+
+`POST /api/v1/admin/security/retention` accepts `{audit_retention_days: 7..365, ip_anonymization: bool}` and returns the updated security posture (same shape as `GET /api/v1/admin/security`, now including `ip_anonymization`). **Shortcut:** the values are persisted in `meta` and reflected in the security posture; the background cleanup interval still comes from startup configuration and stored events always keep keyed IP hashes, so toggling anonymization does not start storing raw IPs.
 
 ## Health probes
 

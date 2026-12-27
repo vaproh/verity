@@ -24,6 +24,7 @@ import (
 
 	"github.com/vaproh/verity/internal/config"
 	"github.com/vaproh/verity/internal/domain"
+	"github.com/vaproh/verity/internal/geoip"
 	"github.com/vaproh/verity/internal/installseed"
 	"github.com/vaproh/verity/internal/netrep"
 	"github.com/vaproh/verity/internal/pq"
@@ -68,6 +69,7 @@ type Engine struct {
 	challengeTTL  time.Duration
 	traffic       *trafficTracker
 	verifyCrawler func(id, ip string) bool
+	geo           *geoip.DB
 
 	// Audit entries are batched off the request path (see auditLoop). Call
 	// FlushAudits in tests and Close on shutdown to drain the queue.
@@ -96,6 +98,13 @@ func New(ctx context.Context, cfg *config.Config, store storage.Store, registry 
 	if err != nil {
 		return nil, fmt.Errorf("engine: seed: %w", err)
 	}
+	var geo *geoip.DB
+	if strings.TrimSpace(cfg.Risk.Network.GeoIPFile) != "" {
+		geo, err = geoip.LoadCSV(cfg.Risk.Network.GeoIPFile)
+		if err != nil {
+			return nil, fmt.Errorf("engine: load geoip: %w", err)
+		}
+	}
 	eng := &Engine{
 		cfg:           cfg,
 		store:         store,
@@ -112,6 +121,7 @@ func New(ctx context.Context, cfg *config.Config, store storage.Store, registry 
 		challengeTTL:  ChallengeTTL,
 		traffic:       newTrafficTracker(),
 		verifyCrawler: netrep.VerifiedCrawler,
+		geo:           geo,
 		auditCh:       make(chan *domain.AuditLog, 8192),
 		auditFlush:    make(chan chan struct{}),
 		auditDone:     make(chan struct{}),

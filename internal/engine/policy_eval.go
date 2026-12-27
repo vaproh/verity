@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/vaproh/verity/internal/domain"
+	"github.com/vaproh/verity/internal/geoip"
 	"github.com/vaproh/verity/internal/netrep"
 	"github.com/vaproh/verity/internal/policy"
 )
@@ -53,6 +54,7 @@ func (e *Engine) evaluateSitePolicy(ctx context.Context, siteID string, cfg *dom
 		Language: headers["accept-language"], Browser: deviceHint(req.Fingerprint, "browser"),
 		OS: deviceHint(req.Fingerprint, "os"), Device: deviceHint(req.Fingerprint, "device"),
 		IP: req.HTTP.IP, Network: network, TrustState: trust, AgentClass: class,
+		Country: geoCountry(e.geo, req.HTTP.IP), ASN: geoASN(e.geo, req.HTTP.IP),
 		AgentVerified: ag.Verified, Risk: report.Score, VisitorID: req.ClientID,
 		Headers: headers, Now: now,
 	}
@@ -82,4 +84,14 @@ func policyAuditLevel(action string) string {
 	default:
 		return "info"
 	}
+}
+
+func geoCountry(db *geoip.DB, ip string) string {
+	c, _ := db.Lookup(ip)
+	return c
+}
+
+func geoASN(db *geoip.DB, ip string) string {
+	_, a := db.Lookup(ip)
+	return a
 }

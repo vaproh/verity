@@ -96,7 +96,8 @@ type RiskServerConfig struct {
 }
 
 type NetworkConfig struct {
-	Feeds []NetworkFeed `yaml:"feeds"`
+	Feeds     []NetworkFeed `yaml:"feeds"`
+	GeoIPFile string        `yaml:"geoip_file"` // optional offline CSV cidr,country,asn
 }
 
 type NetworkFeed struct {
@@ -225,6 +226,7 @@ func applyEnv(c *Config) error {
 	set("VERITY_TLS_KEY_FILE", &c.TLS.KeyFile)
 	set("VERITY_DATABASE_PATH", &c.Database.Path)
 	set("VERITY_ASSETS_DIR", &c.Assets.Dir)
+	set("VERITY_GEOIP_FILE", &c.Risk.Network.GeoIPFile)
 
 	if v, ok := os.LookupEnv("VERITY_TRUSTED_PROXIES"); ok {
 		c.TrustedProxies = splitList(v)

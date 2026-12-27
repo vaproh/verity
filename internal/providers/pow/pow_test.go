@@ -117,7 +117,11 @@ func TestVerifyCorrectAndWrong(t *testing.T) {
 			t.Errorf("answer %s: got %+v", answer, vr)
 		}
 	}
-	vr := verifyWith(t, res, `"`+nonce+"1"+`"`)
+	wrong := "99999999999999999999"
+	if wrong == nonce {
+		wrong = "99999999999999999998"
+	}
+	vr := verifyWith(t, res, `"`+wrong+`"`)
 	if vr.Correct || vr.Reason != "incorrect" {
 		t.Errorf("wrong nonce: got %+v", vr)
 	}

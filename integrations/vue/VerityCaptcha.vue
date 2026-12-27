@@ -14,6 +14,11 @@ const props = defineProps<{
   theme?: string;
   size?: string;
   colors?: Record<string, string>;
+  accent?: string;
+  shape?: "rounded" | "square" | "pill";
+  density?: "compact" | "comfortable" | "spacious";
+  position?: "bottom-right" | "bottom-left" | "top-right" | "top-left";
+  trigger?: "inline" | "floating";
   radius?: number | string;
   font?: string;
   logo?: string;
@@ -50,6 +55,11 @@ const optionsKey = computed(() =>
     props.theme,
     props.size,
     props.colors,
+    props.accent,
+    props.shape,
+    props.density,
+    props.position,
+    props.trigger,
     props.radius,
     props.font,
     props.logo,
@@ -78,6 +88,11 @@ async function mountWidget() {
   if (props.theme !== undefined) options.theme = props.theme;
   if (props.size !== undefined) options.size = props.size;
   if (props.colors !== undefined) options.colors = props.colors;
+  if (props.accent !== undefined) options.accent = props.accent;
+  if (props.shape !== undefined) options.shape = props.shape;
+  if (props.density !== undefined) options.density = props.density;
+  if (props.position !== undefined) options.position = props.position;
+  if (props.trigger !== undefined) options.trigger = props.trigger;
   if (props.radius !== undefined) options.radius = props.radius;
   if (props.font !== undefined) options.font = props.font;
   if (props.logo !== undefined) options.logo = props.logo;

@@ -103,6 +103,11 @@ export interface VerityCaptchaProps {
   theme?: string;
   size?: string;
   colors?: Record<string, string>;
+  accent?: string;
+  shape?: "rounded" | "square" | "pill";
+  density?: "compact" | "comfortable" | "spacious";
+  position?: "bottom-right" | "bottom-left" | "top-right" | "top-left";
+  trigger?: "inline" | "floating";
   radius?: number | string;
   font?: string;
   logo?: string;
@@ -130,6 +135,11 @@ export const VerityCaptcha = React.forwardRef<VerityCaptchaHandle, VerityCaptcha
       theme,
       size,
       colors,
+      accent,
+      shape,
+      density,
+      position,
+      trigger,
       radius,
       font,
       logo,
@@ -194,6 +204,11 @@ export const VerityCaptcha = React.forwardRef<VerityCaptchaHandle, VerityCaptcha
       theme,
       size,
       colors,
+      accent,
+      shape,
+      density,
+      position,
+      trigger,
       radius,
       font,
       logo,
@@ -217,6 +232,11 @@ export const VerityCaptcha = React.forwardRef<VerityCaptchaHandle, VerityCaptcha
       if (theme !== undefined) options.theme = theme;
       if (size !== undefined) options.size = size;
       if (colors !== undefined) options.colors = colors;
+      if (accent !== undefined) options.accent = accent;
+      if (shape !== undefined) options.shape = shape;
+      if (density !== undefined) options.density = density;
+      if (position !== undefined) options.position = position;
+      if (trigger !== undefined) options.trigger = trigger;
       if (radius !== undefined) options.radius = radius;
       if (font !== undefined) options.font = font;
       if (logo !== undefined) options.logo = logo;

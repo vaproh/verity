@@ -9,6 +9,11 @@ export interface VerityWidgetOptions {
   theme?: string;
   size?: string;
   colors?: Record<string, string>;
+  accent?: string;
+  shape?: "rounded" | "square" | "pill";
+  density?: "compact" | "comfortable" | "spacious";
+  position?: "bottom-right" | "bottom-left" | "top-right" | "top-left";
+  trigger?: "inline" | "floating";
   radius?: number | string;
   font?: string;
   logo?: string;

@@ -13,6 +13,11 @@
   export let theme: string | undefined = undefined;
   export let size: string | undefined = undefined;
   export let colors: Record<string, string> | undefined = undefined;
+  export let accent: string | undefined = undefined;
+  export let shape: "rounded" | "square" | "pill" | undefined = undefined;
+  export let density: "compact" | "comfortable" | "spacious" | undefined = undefined;
+  export let position: "bottom-right" | "bottom-left" | "top-right" | "top-left" | undefined = undefined;
+  export let trigger: "inline" | "floating" | undefined = undefined;
   export let radius: number | string | undefined = undefined;
   export let font: string | undefined = undefined;
   export let logo: string | undefined = undefined;
@@ -45,6 +50,11 @@
     theme,
     size,
     colors,
+    accent,
+    shape,
+    density,
+    position,
+    trigger,
     radius,
     font,
     logo,
@@ -71,6 +81,11 @@
     if (theme !== undefined) options.theme = theme;
     if (size !== undefined) options.size = size;
     if (colors !== undefined) options.colors = colors;
+    if (accent !== undefined) options.accent = accent;
+    if (shape !== undefined) options.shape = shape;
+    if (density !== undefined) options.density = density;
+    if (position !== undefined) options.position = position;
+    if (trigger !== undefined) options.trigger = trigger;
     if (radius !== undefined) options.radius = radius;
     if (font !== undefined) options.font = font;
     if (logo !== undefined) options.logo = logo;

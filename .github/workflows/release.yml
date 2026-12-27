@@ -45,7 +45,7 @@ jobs:
           make packs
           cp packs/dist/*.zip dist/
           # checksums.txt covers binaries and add-on pack archives alike.
-          (cd dist && sha256sum *.tar.gz *.zip > checksums.txt)
+          (cd dist && ../scripts/sha3sum.sh *.tar.gz *.zip > checksums.txt)
 
       - name: Upload release binaries
         uses: actions/upload-artifact@v7

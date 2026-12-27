@@ -5,6 +5,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -51,7 +52,13 @@ Usage:
   verity backup --config path <destination>
   verity hash-password [--username admin]
                                    validate a password from stdin against the admin
-                                   policy and print its PBKDF2 hash
+                                   policy and print its Argon2id PHC hash
+  verity pki init --dir DIR [--host h1,h2] [--days 365]
+                                   create an ML-DSA-87 CA and ML-DSA-65 TLS leaf
+  verity pki sign --key FILE --in FILE --out FILE.sig
+                                   ML-DSA detached signature for release artifacts
+  verity pki verify --cert FILE --in FILE --sig FILE
+                                   verify an ML-DSA detached signature
   verity version                   print the version
 
 Configuration is read from --config (or $VERITY_CONFIG, default verity.yaml when
@@ -76,6 +83,8 @@ func run(args []string) error {
 		return hashPasswordCmd(args)
 	case "backup":
 		return backupCmd(args)
+	case "pki":
+		return pkiCmd(args)
 	case "serve":
 		return serveCmd(args)
 	default:
@@ -250,6 +259,11 @@ func serveCmd(args []string) error {
 	} else if seeded > 0 {
 		logger.Info("built-in asset packs seeded", "assets_added", seeded)
 	}
+	if reconciled, rerr := assetSvc.ReconcileDigests(ctx); rerr != nil {
+		return fmt.Errorf("reconcile uploaded asset digests: %w", rerr)
+	} else if reconciled > 0 {
+		logger.Info("uploaded asset digests reconciled", "assets_updated", reconciled)
+	}
 
 	eng, err := engine.New(ctx, cfg, store, registry, netSet, logger)
 	if err != nil {
@@ -315,6 +329,15 @@ func serveCmd(args []string) error {
 		}
 		var serveErr error
 		if cfg.TLS.Mode == "direct" {
+			tlsCfg := &tls.Config{MinVersion: tls.VersionTLS13}
+			if cfg.TLS.Profile == "pq-strict" {
+				// shortcut: Go's TLS 1.3 stack negotiates the cipher from the
+				// client's preference list, so only an external terminator such
+				// as deployments/pq-tls can enforce AES-256-GCM-only. The direct
+				// server still pins ML-KEM-1024 and ML-DSA certificates.
+				tlsCfg.CurvePreferences = []tls.CurveID{tls.MLKEM1024}
+			}
+			httpSrv.TLSConfig = tlsCfg
 			serveErr = httpSrv.ListenAndServeTLS(cfg.TLS.CertFile, cfg.TLS.KeyFile)
 		} else {
 			serveErr = httpSrv.ListenAndServe()

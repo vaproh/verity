@@ -1716,7 +1716,7 @@ function main() {
       category: catName,
       title: CATS[catName].title,
       assets: Object.keys(CATS[catName].items).map((slug) => ({
-        id: 'ast_' + createHash('sha256').update(`${catName}/${slug}`).digest('hex').slice(0, 16),
+        id: 'ast_' + createHash('sha3-512').update(`${catName}/${slug}`).digest('hex').slice(0, 16),
         file: `${catName}/${slug}.png`,
         label: label(slug),
         category: catName,

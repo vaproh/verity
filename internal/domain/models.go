@@ -125,7 +125,7 @@ type Asset struct {
 	Width      int       `json:"width"`
 	Height     int       `json:"height"`
 	SizeBytes  int64     `json:"size_bytes"`
-	SHA256     string    `json:"sha256,omitempty"`
+	Digest     string    `json:"digest,omitempty"`
 	StorageKey string    `json:"-"`
 	License    string    `json:"license,omitempty"`
 	Provenance string    `json:"provenance,omitempty"`

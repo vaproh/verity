@@ -5,12 +5,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/pbkdf2"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/vaproh/verity/internal/pq"
 	"image"
 	"image/color"
 	"image/png"
@@ -81,19 +78,14 @@ func noisePNG(t testing.TB, w, h int) []byte {
 	return buf.Bytes()
 }
 
-// fastTestHash produces a valid pbkdf2-sha256 hash with a low iteration count
-// so admin logins in tests are fast and do not straddle rate-limit windows.
+// fastTestHash produces a valid Argon2id hash with low test parameters.
 func fastTestHash(t testing.TB, password string) string {
 	t.Helper()
-	salt := make([]byte, 16)
-	if _, err := rand.Read(salt); err != nil {
-		t.Fatal(err)
-	}
-	key, err := pbkdf2.Key(sha256.New, password, salt, 1000, 32)
+	h, err := pq.HashPasswordParams(password, 4096, 1, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return "pbkdf2-sha256$1000$" + base64.RawStdEncoding.EncodeToString(salt) + "$" + base64.RawStdEncoding.EncodeToString(key)
+	return h
 }
 
 type apiTest struct {

@@ -15,6 +15,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/vaproh/verity/internal/pq"
 	"github.com/vaproh/verity/internal/token"
 )
 
@@ -40,11 +41,12 @@ type AdminConfig struct {
 	Username     string `yaml:"username"`
 	Host         string `yaml:"host"`          // optional canonical hostname for /admin and /api/v1/admin
 	Password     string `yaml:"password"`      // plaintext; hashed in memory at startup, never written to disk
-	PasswordHash string `yaml:"password_hash"` // pbkdf2-sha256$iterations$salt$hash
+	PasswordHash string `yaml:"password_hash"` // PHC Argon2id string ($argon2id$v=19$m=...,t=...,p=...$salt$hash)
 }
 
 type TLSConfig struct {
-	Mode     string `yaml:"mode"` // off | behind_proxy | direct
+	Mode     string `yaml:"mode"`    // off | behind_proxy | direct
+	Profile  string `yaml:"profile"` // pq-strict (default) | compat
 	CertFile string `yaml:"cert_file"`
 	KeyFile  string `yaml:"key_file"`
 }
@@ -118,7 +120,7 @@ func Default() Config {
 		Admin: AdminConfig{
 			Username: "admin",
 		},
-		TLS:            TLSConfig{Mode: "off"},
+		TLS:            TLSConfig{Mode: "off", Profile: "pq-strict"},
 		TrustedProxies: []string{},
 		Database: DatabaseConfig{
 			Path:         "",
@@ -216,6 +218,7 @@ func applyEnv(c *Config) error {
 	set("VERITY_ADMIN_PASSWORD", &c.Admin.Password)
 	set("VERITY_ADMIN_PASSWORD_HASH", &c.Admin.PasswordHash)
 	set("VERITY_TLS_MODE", &c.TLS.Mode)
+	set("VERITY_TLS_PROFILE", &c.TLS.Profile)
 	set("VERITY_TLS_CERT_FILE", &c.TLS.CertFile)
 	set("VERITY_TLS_KEY_FILE", &c.TLS.KeyFile)
 	set("VERITY_DATABASE_PATH", &c.Database.Path)
@@ -329,8 +332,8 @@ func (c *Config) Validate() error {
 	if c.Admin.Password == "" && c.Admin.PasswordHash == "" {
 		return errors.New("admin password is required: set VERITY_ADMIN_PASSWORD or admin.password_hash")
 	}
-	if c.Admin.PasswordHash != "" && !strings.HasPrefix(c.Admin.PasswordHash, "pbkdf2-sha256$") {
-		return errors.New("admin.password_hash must be a pbkdf2-sha256 hash")
+	if c.Admin.PasswordHash != "" && !pq.ValidPasswordHash(c.Admin.PasswordHash) {
+		return errors.New("admin.password_hash must be an Argon2id PHC hash ($argon2id$v=19$...)")
 	}
 	if c.Tokens.ExpirationSeconds < 30 || c.Tokens.ExpirationSeconds > 900 {
 		return errors.New("tokens.expiration_seconds must be between 30 and 900")
@@ -394,6 +397,11 @@ func (c *Config) Validate() error {
 		if _, err := parsePrefix(p); err != nil {
 			return fmt.Errorf("trusted_proxies: %w", err)
 		}
+	}
+	switch c.TLS.Profile {
+	case "pq-strict", "compat":
+	default:
+		return fmt.Errorf("tls.profile must be pq-strict or compat, got %q", c.TLS.Profile)
 	}
 	switch c.TLS.Mode {
 	case "off", "behind_proxy", "direct":

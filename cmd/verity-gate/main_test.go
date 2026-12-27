@@ -473,7 +473,7 @@ func TestNonHTMLPassesThrough(t *testing.T) {
 	for i, tc := range cases {
 		rec := serve(env.handler, tc.method, tc.target, tc.body, map[string]string{
 			"Accept": tc.accept,
-			"Cookie": "vg_session=forged; theme=dark",
+			"Cookie": "vg_session_v3=forged; theme=dark",
 		})
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s %s: status = %d", tc.method, tc.target, rec.Code)
@@ -514,7 +514,7 @@ func TestResponseBasedHTMLGating(t *testing.T) {
 		for _, target := range []string{"http://app.example.com/dashboard", "http://app.example.com/page.html"} {
 			rec := serve(env.handler, http.MethodGet, target, "", map[string]string{
 				"Accept": "application/json",
-				"Cookie": "vg_session=forged",
+				"Cookie": "vg_session_v3=forged",
 			})
 			if rec.Code != http.StatusOK {
 				t.Fatalf("%s status = %d, want 200", target, rec.Code)
@@ -544,7 +544,7 @@ func TestResponseBasedHTMLGating(t *testing.T) {
 			"Accept":     "application/json",
 			"Upgrade":    "websocket",
 			"Connection": "Upgrade",
-			"Cookie":     "vg_session=forged",
+			"Cookie":     "vg_session_v3=forged",
 		})
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200", rec.Code)
@@ -638,7 +638,7 @@ func TestVerifySuccessSetsCookieAndGrantsAccess(t *testing.T) {
 		t.Error("verify response must not set CORS headers")
 	}
 	setCookie := rec.Header().Get("Set-Cookie")
-	for _, want := range []string{"vg_session=", "Path=/", "Max-Age=300", "HttpOnly", "SameSite=Lax"} {
+	for _, want := range []string{"vg_session_v3=", "Path=/", "Max-Age=300", "HttpOnly", "SameSite=Lax"} {
 		if !strings.Contains(setCookie, want) {
 			t.Errorf("Set-Cookie %q missing %q", setCookie, want)
 		}
@@ -826,7 +826,7 @@ func TestVerifyRejections(t *testing.T) {
 			if tc.wantStatus != http.StatusOK && body != `{"ok":false}` {
 				t.Errorf("failure body = %q, want generic {\"ok\":false}", body)
 			}
-			if tc.wantStatus != http.StatusOK && strings.Contains(strings.ToLower(rec.Header().Get("Set-Cookie")), "vg_session=") {
+			if tc.wantStatus != http.StatusOK && strings.Contains(strings.ToLower(rec.Header().Get("Set-Cookie")), "vg_session_v3=") {
 				t.Errorf("failure set cookie: %q", rec.Header().Get("Set-Cookie"))
 			}
 			if strings.Contains(body, tc.token) && tc.token != "" {
@@ -1136,7 +1136,7 @@ func TestHealthLogoutAndUnknownGatePaths(t *testing.T) {
 		t.Fatalf("logout = %d %q", rec.Code, rec.Body.String())
 	}
 	setCookie := rec.Header().Get("Set-Cookie")
-	for _, want := range []string{"vg_session=", "Max-Age=0", "Path=/", "HttpOnly", "SameSite=Lax", "Secure"} {
+	for _, want := range []string{"vg_session_v3=", "Max-Age=0", "Path=/", "HttpOnly", "SameSite=Lax", "Secure"} {
 		if !strings.Contains(setCookie, want) {
 			t.Errorf("logout Set-Cookie %q missing %q", setCookie, want)
 		}

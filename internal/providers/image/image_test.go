@@ -519,7 +519,7 @@ func TestHashTwinsAreNeverPairedWithinAChallenge(t *testing.T) {
 	for i, a := range real.assets["animals"] {
 		f.assets["custom"] = append(f.assets["custom"], providers.AssetInfo{
 			ID: fmt.Sprintf("upload-%02d", i), Category: "custom", Label: a.Label,
-			URL: fmt.Sprintf("https://cdn.test/uploads/upload-%02d.png", i), SHA256: "sha-animal-" + fmt.Sprint(i),
+			URL: fmt.Sprintf("https://cdn.test/uploads/upload-%02d.png", i), Digest: "sha-animal-" + fmt.Sprint(i),
 		})
 	}
 	for c, list := range f.assets {
@@ -527,12 +527,12 @@ func TestHashTwinsAreNeverPairedWithinAChallenge(t *testing.T) {
 			continue
 		}
 		for i := range list {
-			f.assets[c][i].SHA256 = "sha-" + c + "-" + fmt.Sprint(i)
+			f.assets[c][i].Digest = "sha-" + c + "-" + fmt.Sprint(i)
 		}
 	}
 	// Make the uploaded copies share the built-in hashes.
 	for i := range f.assets["custom"] {
-		f.assets["custom"][i].SHA256 = f.assets["animals"][i].SHA256
+		f.assets["custom"][i].Digest = f.assets["animals"][i].Digest
 	}
 
 	p := New()
@@ -560,11 +560,11 @@ func TestHashTwinsAreNeverPairedWithinAChallenge(t *testing.T) {
 					for c, list := range f.assets {
 						for _, a := range list {
 							if a.URL == url {
-								hash = c + "|" + a.SHA256
-								if a.SHA256 == "" {
+								hash = c + "|" + a.Digest
+								if a.Digest == "" {
 									hash = url
 								} else if strings.HasPrefix(url, "https://cdn.test/uploads/") {
-									hash = "animal-hash:" + a.SHA256
+									hash = "animal-hash:" + a.Digest
 								}
 							}
 						}

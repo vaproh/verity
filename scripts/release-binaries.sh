@@ -29,6 +29,6 @@ for target in "${targets[@]}"; do
   fi
   rm -rf "$stage"
 done
-(cd "$OUT" && sha256sum verity_"${VERSION}"_*.tar.gz verity_"${VERSION}"_*.zip > checksums.txt)
+(cd "$OUT" && "$OLDPWD/scripts/sha3sum.sh" verity_"${VERSION}"_*.tar.gz verity_"${VERSION}"_*.zip > checksums.txt)
 echo "artifacts:"
 ls -lh "$OUT" | grep -E "verity_${VERSION}|checksums" || true

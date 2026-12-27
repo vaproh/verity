@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
@@ -11,13 +10,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/vaproh/verity/internal/domain"
 	"github.com/vaproh/verity/internal/netrep"
+	"github.com/vaproh/verity/internal/pq"
 	"github.com/vaproh/verity/internal/storage"
 	"github.com/vaproh/verity/internal/token"
 )
@@ -26,8 +25,13 @@ import (
 // pay a small CPU cost before a challenge is created.
 type TicketInfo struct {
 	Ticket     string `json:"ticket"`
+	Algorithm  string `json:"algorithm"`
 	Difficulty int    `json:"difficulty"`
 	ExpiresAt  int64  `json:"expires_at"`
+	Salt       string `json:"salt"`
+	MemoryKiB  uint32 `json:"m_kib"`
+	Time       uint32 `json:"time"`
+	Threads    uint32 `json:"threads"`
 }
 
 // TicketRequired is returned by CreateChallenge when the caller must solve a
@@ -58,7 +62,7 @@ func (e *Engine) nowUTC() time.Time { return e.now().UTC() }
 // --- client identity ---
 
 func (e *Engine) clientSig(id string) string {
-	return token.HMAC(e.seed.Key("client-id/v1"), "client:"+id)[:32]
+	return token.HMAC(e.seed.Key("client-id/v1"), "client:"+id)[:64]
 }
 
 func (e *Engine) newClientID() string {
@@ -78,7 +82,7 @@ func (e *Engine) ValidClientID(id string) bool {
 		return false
 	}
 	body, sig := id[:i], id[i+1:]
-	if !strings.HasPrefix(body, "vcid_") || len(sig) != 32 {
+	if !strings.HasPrefix(body, "vcid_") || len(sig) != 64 {
 		return false
 	}
 	want := e.clientSig(body)
@@ -126,7 +130,7 @@ func (e *Engine) parseTicket(raw string) (*ticketPayload, string, error) {
 	if err := json.Unmarshal(b, &p); err != nil {
 		return nil, "", errors.New("bad ticket payload")
 	}
-	return &p, want[:16], nil
+	return &p, want[:32], nil
 }
 
 // IssueTicket creates a signed, short-lived proof-of-work ticket.
@@ -149,7 +153,10 @@ func (e *Engine) issueTicket(siteID, clientID string, now time.Time, difficulty 
 		Difficulty: difficulty,
 		NewClient:  newClient,
 	}
-	return TicketInfo{Ticket: e.signTicket(p), Difficulty: p.Difficulty, ExpiresAt: p.ExpiresAt}
+	raw := e.signTicket(p)
+	binding := "ticket:" + raw
+	return TicketInfo{Ticket: raw, Algorithm: pq.PoWAlgorithm, Difficulty: p.Difficulty, ExpiresAt: p.ExpiresAt,
+		Salt: base64.RawURLEncoding.EncodeToString(pq.PowSalt(binding)), MemoryKiB: pq.PowMemoryKiB(p.Difficulty), Time: pq.PoWTime, Threads: pq.PoWThreads}
 }
 
 func leadingZeroBits(b []byte) int {
@@ -185,12 +192,16 @@ func (e *Engine) verifyTicketDetailed(raw, nonce, siteID, clientID string, now t
 	if !exp.After(now) {
 		return "", time.Time{}, 0, false, errors.New("ticket expired")
 	}
-	n, perr := strconv.ParseUint(strings.TrimSpace(nonce), 10, 32)
-	if perr != nil {
-		return "", time.Time{}, 0, false, errors.New("invalid nonce")
+	if p.Difficulty < pq.PoWMinDifficulty || p.Difficulty > pq.PoWMaxDifficulty {
+		return "", time.Time{}, 0, false, errors.New("unsupported ticket difficulty")
 	}
-	sum := sha256.Sum256([]byte("verity-ticket-v1:" + raw + ":" + strconv.FormatUint(n, 10)))
-	if leadingZeroBits(sum[:]) < p.Difficulty {
+	// shortcut: PoW difficulty is the Argon2id memory-cost exponent; the
+	// nonce is the decimal proof derived from the single memory-hard output.
+	ok, verr := pq.VerifyPow(context.Background(), "verity-ticket-v3:"+raw, "ticket:"+raw, p.Difficulty, strings.TrimSpace(nonce))
+	if verr != nil {
+		return "", time.Time{}, 0, false, verr
+	}
+	if !ok {
 		return "", time.Time{}, 0, false, errors.New("insufficient proof of work")
 	}
 	return p.ID, exp, p.Difficulty, p.NewClient, nil
@@ -371,7 +382,7 @@ func (e *Engine) FingerprintHash(fp map[string]any) string {
 	if err != nil {
 		return ""
 	}
-	return token.HMAC(e.seed.Key("fingerprint/v1"), "fp:"+string(b))[:32]
+	return token.HMAC(e.seed.Key("fingerprint/v1"), "fp:"+string(b))[:64]
 }
 
 func fpNumber(fp map[string]any, key string) (float64, bool) {
@@ -997,7 +1008,7 @@ func (e *Engine) SignAssetAlias(assetID string) string {
 	}
 	body := assetID + "|" + base64.RawURLEncoding.EncodeToString(nonce[:])
 	enc := base64.RawURLEncoding.EncodeToString([]byte(body))
-	sig := token.HMAC(e.seed.Key("asset-alias/v1"), enc)[:24]
+	sig := token.HMAC(e.seed.Key("asset-alias/v1"), enc)[:64]
 	return "alt_" + enc + "." + sig
 }
 
@@ -1012,7 +1023,7 @@ func (e *Engine) ResolveAssetAlias(alias string) (string, bool) {
 		return "", false
 	}
 	enc, sig := rest[:i], rest[i+1:]
-	want := token.HMAC(e.seed.Key("asset-alias/v1"), enc)[:24]
+	want := token.HMAC(e.seed.Key("asset-alias/v1"), enc)[:64]
 	if subtle.ConstantTimeCompare([]byte(sig), []byte(want)) != 1 {
 		return "", false
 	}

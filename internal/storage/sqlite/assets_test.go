@@ -16,7 +16,7 @@ func ptr(s string) *string { return &s }
 func builtinAsset(id, pack, cat, label, sha string) domain.Asset {
 	return domain.Asset{
 		ID: id, Pack: pack, Category: cat, Label: label, MIME: "image/png",
-		Width: 64, Height: 64, SizeBytes: 100, SHA256: sha, StorageKey: "builtin/" + id,
+		Width: 64, Height: 64, SizeBytes: 100, Digest: sha, StorageKey: "builtin/" + id,
 		License: "CC0", Provenance: "original", CreatedAt: base,
 	}
 }
@@ -24,7 +24,7 @@ func builtinAsset(id, pack, cat, label, sha string) domain.Asset {
 func uploadAsset(id, site, pack, cat, label, sha string, created time.Time) *domain.Asset {
 	return &domain.Asset{
 		ID: id, SiteID: ptr(site), Pack: pack, Category: cat, Label: label, MIME: "image/jpeg",
-		Width: 100, Height: 100, SizeBytes: 200, SHA256: sha, StorageKey: "uploads/" + id,
+		Width: 100, Height: 100, SizeBytes: 200, Digest: sha, StorageKey: "uploads/" + id,
 		License: "", Provenance: "", CreatedAt: created,
 	}
 }
@@ -78,7 +78,7 @@ func TestAssetsSeedingAndConflicts(t *testing.T) {
 	b, err := s.GetAsset(ctx, "b_animals_1")
 	mustNoErr(t, err, "GetAsset builtin")
 	if !b.Builtin || b.SiteID != nil || b.Pack != "pack1" || b.Category != "animals" || b.Label != "Cat" ||
-		b.SHA256 != "sha_b1" || b.StorageKey != "builtin/b_animals_1" || b.License != "CC0" || b.Provenance != "original" ||
+		b.Digest != "sha_b1" || b.StorageKey != "builtin/b_animals_1" || b.License != "CC0" || b.Provenance != "original" ||
 		b.Width != 64 || b.Height != 64 || b.SizeBytes != 100 || !b.CreatedAt.Equal(base) {
 		t.Fatalf("builtin asset: %+v", b)
 	}

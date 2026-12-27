@@ -245,7 +245,7 @@ func DefaultSiteConfig() SiteConfig {
 			InteractiveOrder: []string{ProviderArithmetic, ProviderImage, ProviderText},
 			StrongOrder:      []string{ProviderImage, ProviderText},
 			AudioAlternative: true,
-			PoW:              PoWConfig{Difficulty: 18},
+			PoW:              PoWConfig{Difficulty: 8},
 			Arithmetic:       ArithmeticConfig{Operations: []string{"add", "sub", "mul"}, Difficulty: "easy"},
 			Image:            ImageConfig{Mode: "mixed", Categories: append([]string(nil), ImageCategories...), Packs: []string{}, GridSize: 9, MaxAttempts: 3},
 			Text:             TextConfig{Length: 5, Font: "sans", Background: "light", MaxAttempts: 3},
@@ -258,7 +258,7 @@ func DefaultSiteConfig() SiteConfig {
 		},
 		ActionPolicy: ActionPolicies{Default: DefaultActionPolicy(), Actions: map[string]ActionPolicy{}},
 		AgentPolicy:  DefaultAgentPolicy(),
-		Traffic:      TrafficConfig{AutoEscalate: true, TicketDifficulty: 14, GuardedAbusePerMin: 30, AttackAbusePerMin: 120},
+		Traffic:      TrafficConfig{AutoEscalate: true, TicketDifficulty: 8, GuardedAbusePerMin: 30, AttackAbusePerMin: 120},
 		Origins:      []string{},
 		Hostnames:    []string{},
 	}
@@ -394,8 +394,8 @@ func (c *SiteConfig) Validate() error {
 	if ch.ForceChallenge == ProviderAudio && !ch.AudioAlternative {
 		return fmt.Errorf("challenge.force_challenge audio requires challenge.audio_alternative to be enabled")
 	}
-	if ch.PoW.Difficulty < 10 || ch.PoW.Difficulty > 24 {
-		return fmt.Errorf("challenge.pow.difficulty must be between 10 and 24")
+	if ch.PoW.Difficulty < 4 || ch.PoW.Difficulty > 12 {
+		return fmt.Errorf("challenge.pow.difficulty must be between 4 and 12")
 	}
 	if len(ch.Arithmetic.Operations) == 0 {
 		return fmt.Errorf("challenge.arithmetic.operations must not be empty")
@@ -519,8 +519,8 @@ func (c *SiteConfig) Validate() error {
 			}
 		}
 	}
-	if c.Traffic.TicketDifficulty < 8 || c.Traffic.TicketDifficulty > 24 {
-		return fmt.Errorf("traffic.ticket_difficulty must be between 8 and 24")
+	if c.Traffic.TicketDifficulty < 4 || c.Traffic.TicketDifficulty > 12 {
+		return fmt.Errorf("traffic.ticket_difficulty must be between 4 and 12")
 	}
 	if c.Traffic.GuardedAbusePerMin < 1 || c.Traffic.AttackAbusePerMin <= c.Traffic.GuardedAbusePerMin || c.Traffic.AttackAbusePerMin > 1000000 {
 		return fmt.Errorf("traffic abuse thresholds must be ascending between 1 and 1000000")

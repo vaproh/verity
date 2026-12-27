@@ -154,3 +154,34 @@ func mapErr(err error) error {
 	}
 	return err
 }
+
+// MigrateCryptoV3 invalidates credentials issued under v2 primitives. The
+// caller then stores a fresh 64-byte installation secret.
+func (s *Store) MigrateCryptoV3(ctx context.Context) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	stmts := []string{
+		`DELETE FROM sessions`,
+		`DELETE FROM verification_tokens`,
+		`DELETE FROM challenge_tickets`,
+		`DELETE FROM client_states`,
+		`DELETE FROM rate_limits`,
+		`UPDATE site_keys SET revoked_at = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE revoked_at IS NULL`,
+		`DELETE FROM meta WHERE key IN ('admin_password_hash','admin_login_site_id')`,
+		`UPDATE meta SET value = '0' WHERE key = 'admin_login_challenge'`,
+		`DELETE FROM sites WHERE internal = 1`,
+	}
+	for _, q := range stmts {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			// Some tables only exist after later migrations; ignore missing table errors.
+			if strings.Contains(err.Error(), "no such table") {
+				continue
+			}
+			return fmt.Errorf("sqlite: migrate crypto v3: %w", err)
+		}
+	}
+	return tx.Commit()
+}

@@ -120,22 +120,37 @@ func New(ctx context.Context, cfg *config.Config, store storage.Store, registry 
 }
 
 func loadServerSecret(ctx context.Context, store storage.Store) ([]byte, error) {
-	v, err := store.GetMeta(ctx, "server_secret")
-	if err == nil {
+	version, verr := store.GetMeta(ctx, "crypto_version")
+	if verr != nil && !errors.Is(verr, storage.ErrNotFound) {
+		return nil, verr
+	}
+	if version == "3" {
+		v, err := store.GetMeta(ctx, "server_secret")
+		if err != nil {
+			return nil, err
+		}
 		b, decErr := base64.RawStdEncoding.DecodeString(v)
-		if decErr != nil || len(b) < 16 {
-			return nil, errors.New("stored server secret is invalid")
+		if decErr != nil || len(b) < 48 {
+			return nil, errors.New("stored server secret is invalid for crypto v3")
 		}
 		return b, nil
 	}
-	if !errors.Is(err, storage.ErrNotFound) {
-		return nil, err
+	// First boot on a fresh database, or a v2 database being upgraded. The
+	// cutover is deliberately breaking: rotate the install secret and clear
+	// every credential that was issued under the old primitives.
+	if m, ok := store.(storage.CryptoMigrator); ok && version != "" {
+		if err := m.MigrateCryptoV3(ctx); err != nil {
+			return nil, fmt.Errorf("crypto v3 migration: %w", err)
+		}
 	}
-	b := make([]byte, 32)
+	b := make([]byte, 64)
 	if _, err := rand.Read(b); err != nil {
 		return nil, err
 	}
 	if err := store.SetMeta(ctx, "server_secret", base64.RawStdEncoding.EncodeToString(b)); err != nil {
+		return nil, err
+	}
+	if err := store.SetMeta(ctx, "crypto_version", "3"); err != nil {
 		return nil, err
 	}
 	return b, nil
@@ -1300,7 +1315,7 @@ func (e *Engine) Pick(ctx context.Context, siteID string, categories, packs []st
 	for _, a := range assets {
 		out = append(out, providers.AssetInfo{
 			ID: a.ID, Category: a.Category, Label: a.Label,
-			URL: e.assetURL(a.ID), SHA256: a.SHA256,
+			URL: e.assetURL(a.ID), Digest: a.Digest,
 		})
 	}
 	return out, nil

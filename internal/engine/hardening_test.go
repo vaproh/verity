@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/vaproh/verity/internal/config"
 	"github.com/vaproh/verity/internal/domain"
+	"github.com/vaproh/verity/internal/pq"
 	"github.com/vaproh/verity/internal/token"
 )
 
@@ -21,14 +21,8 @@ func hardenedEnv(t *testing.T) *testEnv {
 
 func solveTicket(t *testing.T, ti TicketInfo) string {
 	t.Helper()
-	for n := uint64(0); n < 1<<32; n++ {
-		sum := sha256.Sum256([]byte("verity-ticket-v1:" + ti.Ticket + ":" + itoa(n)))
-		if leadingZeroBits(sum[:]) >= ti.Difficulty {
-			return itoa(n)
-		}
-	}
-	t.Fatal("could not solve ticket")
-	return ""
+	msg := "verity-ticket-v3:" + ti.Ticket
+	return pq.PowNonce(pq.PowDigest(msg, "ticket:"+ti.Ticket, ti.Difficulty))
 }
 
 func itoa(n uint64) string {
@@ -451,8 +445,8 @@ func TestHardenedDerivedKeyFunctions(t *testing.T) {
 	}
 	fp := map[string]any{"webdriver": false, "platform": "linux"}
 	fh := env.eng.FingerprintHash(fp)
-	if len(fh) != 32 || fh != env.eng.FingerprintHash(fp) {
-		t.Fatalf("FingerprintHash = %q (len %d), want deterministic 32 chars", fh, len(fh))
+	if len(fh) != 64 || fh != env.eng.FingerprintHash(fp) {
+		t.Fatalf("FingerprintHash = %q (len %d), want deterministic 64 chars", fh, len(fh))
 	}
 	if fh == env.eng.FingerprintHash(map[string]any{"webdriver": true, "platform": "linux"}) {
 		t.Fatal("FingerprintHash did not change with input")

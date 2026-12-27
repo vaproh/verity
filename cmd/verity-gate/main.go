@@ -6,9 +6,7 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
@@ -27,10 +25,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vaproh/verity/internal/pq"
 )
 
 const (
-	cookieName         = "vg_session"
+	cookieName         = "vg_session_v3"
 	verifyPath         = "/__gate/verify"
 	healthPath         = "/__gate/health"
 	logoutPath         = "/__gate/logout"
@@ -434,9 +434,7 @@ func hasValidSession(r *http.Request, secret []byte, now time.Time) bool {
 
 func signSession(secret []byte, exp int64) string {
 	expStr := strconv.FormatInt(exp, 10)
-	mac := hmac.New(sha256.New, secret)
-	mac.Write([]byte(expStr))
-	return expStr + "." + hex.EncodeToString(mac.Sum(nil))
+	return expStr + "." + pq.MAC(secret, expStr)
 }
 
 func validSessionValue(secret []byte, value string, now time.Time) bool {
@@ -449,12 +447,14 @@ func validSessionValue(secret []byte, value string, now time.Time) bool {
 		return false
 	}
 	sig, err := hex.DecodeString(sigHex)
-	if err != nil || len(sig) != sha256.Size {
+	if err != nil || len(sig) != 64 {
 		return false
 	}
-	mac := hmac.New(sha256.New, secret)
-	mac.Write([]byte(expStr))
-	return subtle.ConstantTimeCompare(sig, mac.Sum(nil)) == 1
+	want, err := hex.DecodeString(pq.MAC(secret, expStr))
+	if err != nil {
+		return false
+	}
+	return subtle.ConstantTimeCompare(sig, want) == 1
 }
 
 func stripCookie(h http.Header, name string) {

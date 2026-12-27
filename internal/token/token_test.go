@@ -43,7 +43,7 @@ func TestVerificationTokenHas256BitsOfRandomness(t *testing.T) {
 	if len(raw) < 32 {
 		t.Fatalf("verification token carries only %d bits", len(raw)*8)
 	}
-	if hash != Hash(plain) || len(hash) != 64 {
+	if hash != Hash(plain) || len(hash) != 128 {
 		t.Fatalf("hash mismatch or wrong length: %q", hash)
 	}
 	if strings.Contains(hash, plain) {
@@ -66,7 +66,7 @@ func TestKeyPairAndSessionTokens(t *testing.T) {
 	if kp.SecretHash != Hash(kp.SecretKey) || kp.SecretHash == kp.SecretKey {
 		t.Fatal("secret must be stored as a hash only")
 	}
-	if len(kp.SecretHash) != 64 {
+	if len(kp.SecretHash) != 128 {
 		t.Fatalf("unexpected hash length %d", len(kp.SecretHash))
 	}
 	plain, hash, err := NewSessionToken()
@@ -77,8 +77,8 @@ func TestKeyPairAndSessionTokens(t *testing.T) {
 		t.Fatal("bad session token")
 	}
 	raw, _ := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(plain, "ses_"))
-	if len(raw) != 24 {
-		t.Fatalf("session token should be 24 bytes, got %d", len(raw))
+	if len(raw) != 36 {
+		t.Fatalf("session token should be 36 bytes, got %d", len(raw))
 	}
 }
 
@@ -87,7 +87,7 @@ func TestPasswordHashing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(hash, "pbkdf2-sha256$600000$") {
+	if !strings.HasPrefix(hash, "$argon2id$v=19$") {
 		t.Fatalf("unexpected hash format %q", hash)
 	}
 	if strings.Contains(hash, "correct horse") {
@@ -111,7 +111,7 @@ func TestPasswordHashing(t *testing.T) {
 		t.Fatal("second hash does not verify")
 	}
 	// Malformed encodings never verify and never panic.
-	for _, bad := range []string{"", "plain", "pbkdf2-sha256$abc$x$y", "pbkdf2-sha256$1000$!!!$!!!", "pbkdf2-sha256$600000$c2FsdA$", "bcrypt$10$x$y"} {
+	for _, bad := range []string{"", "plain", "$argon2id$v=19$m=abc,t=1,p=1$x$y", "$argon2id$v=19$m=65536,t=3,p=1$!!!$!!!", "$argon2id$v=19$m=100,t=1,p=1$c2FsdA$", "bcrypt$10$x$y"} {
 		if VerifyPassword(bad, "anything") {
 			t.Fatalf("malformed hash %q verified", bad)
 		}
@@ -122,8 +122,8 @@ func TestPasswordHashing(t *testing.T) {
 }
 
 func TestHashHMACAndConstantTimeEqual(t *testing.T) {
-	if Hash("abc") == Hash("abd") || len(Hash("abc")) != 64 {
-		t.Fatal("sha256 hash looks wrong")
+	if Hash("abc") == Hash("abd") || len(Hash("abc")) != 128 {
+		t.Fatal("SHA3-512 hash looks wrong")
 	}
 	a := HMAC([]byte("secret"), "data")
 	b := HMAC([]byte("secret"), "data")

@@ -94,13 +94,13 @@ CREATE TABLE assets (
     width       INTEGER NOT NULL,
     height      INTEGER NOT NULL,
     size_bytes  INTEGER NOT NULL,
-    sha256      TEXT NOT NULL,
+    digest      TEXT NOT NULL,
     storage_key TEXT NOT NULL,
     license     TEXT NOT NULL DEFAULT '',
     provenance  TEXT NOT NULL DEFAULT '',
     created_at  INTEGER NOT NULL
 );
-CREATE UNIQUE INDEX idx_assets_owner_sha ON assets(COALESCE(site_id, ''), sha256);
+CREATE UNIQUE INDEX idx_assets_owner_sha ON assets(COALESCE(site_id, ''), digest);
 CREATE INDEX idx_assets_site_category ON assets(site_id, category);
 CREATE INDEX idx_assets_pack ON assets(pack, category);
 

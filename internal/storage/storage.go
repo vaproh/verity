@@ -188,6 +188,7 @@ type Store interface {
 	// DeleteAsset deletes an asset owned by siteID. Returns ErrNotFound when the
 	// asset does not exist, belongs to another site, or is built-in.
 	DeleteAsset(ctx context.Context, id, siteID string) error
+	SetAssetDigest(ctx context.Context, id, digest string) error
 	ListAssets(ctx context.Context, f AssetFilter) (assets []domain.Asset, total int, err error)
 	CountSiteAssets(ctx context.Context, siteID string) (int, error)
 	// PickAssets returns up to limit random assets available to the site (built-in
@@ -251,4 +252,11 @@ type Store interface {
 	// rate limit events older than 7 days, and open challenges that expired more
 	// than 24h ago.
 	Cleanup(ctx context.Context, now time.Time, retentionDays int) error
+}
+
+// CryptoMigrator is implemented by stores that can perform the v2 -> v3
+// cryptographic cutover: rotate the installation secret, invalidate legacy
+// sessions/tokens/tickets/client identities and revoke old site keys.
+type CryptoMigrator interface {
+	MigrateCryptoV3(ctx context.Context) error
 }

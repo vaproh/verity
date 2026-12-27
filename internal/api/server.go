@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -22,6 +21,7 @@ import (
 	"github.com/vaproh/verity/internal/assets"
 	"github.com/vaproh/verity/internal/config"
 	"github.com/vaproh/verity/internal/engine"
+	"github.com/vaproh/verity/internal/pq"
 	"github.com/vaproh/verity/internal/storage"
 	"github.com/vaproh/verity/web"
 )
@@ -67,11 +67,16 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("api: read embedded widget.css: %w", err)
 	}
+	widgetPQ, err := fs.ReadFile(widgetFS, "widget-pq.wasm")
+	if err != nil {
+		return nil, fmt.Errorf("api: read embedded widget-pq.wasm: %w", err)
+	}
 	pub := &public.Handler{
 		Cfg: opts.Cfg, Store: opts.Store, Engine: opts.Engine, Assets: opts.Assets,
 		IP: ip, Log: logger,
 		WidgetJSBytes: widgetJS, WidgetJSGzipBytes: gzipBytes(widgetJS), WidgetJSEtag: strongETag(widgetJS),
 		WidgetCSSBytes: widgetCSS, WidgetCSSGzipBytes: gzipBytes(widgetCSS), WidgetCSSEtag: strongETag(widgetCSS),
+		WidgetPQBytes: widgetPQ, WidgetPQGzipBytes: gzipBytes(widgetPQ), WidgetPQEtag: strongETag(widgetPQ),
 	}
 	adm, err := admin.NewHandler(ctx, opts.Cfg, opts.Store, opts.Assets, opts.Engine, ip, opts.Version, logger)
 	if err != nil {
@@ -139,6 +144,8 @@ func registerPublic(mux *http.ServeMux, pub *public.Handler, prefix string) {
 	mux.HandleFunc("GET "+prefix+"/api/v1/widget.js", pub.WidgetJS)
 	mux.HandleFunc("GET "+prefix+"/widget.css", pub.WidgetCSS)
 	mux.HandleFunc("GET "+prefix+"/api/v1/widget.css", pub.WidgetCSS)
+	mux.HandleFunc("GET "+prefix+"/widget-pq.wasm", pub.WidgetPQ)
+	mux.HandleFunc("GET "+prefix+"/api/v1/widget-pq.wasm", pub.WidgetPQ)
 	mux.HandleFunc(prefix+"/api/v1/", pub.NotFound)
 }
 
@@ -180,8 +187,8 @@ func gzipBytes(b []byte) []byte {
 }
 
 func strongETag(b []byte) string {
-	sum := sha256.Sum256(b)
-	return `"` + hex.EncodeToString(sum[:12]) + `"`
+	sum := pq.HashBytes(b)
+	return `"` + hex.EncodeToString(sum[:16]) + `"`
 }
 
 // static serves the embedded dashboard bundle from memory.

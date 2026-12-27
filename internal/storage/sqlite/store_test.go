@@ -115,8 +115,8 @@ func TestOpenPragmasParentDirsAndIdempotentMigration(t *testing.T) {
 	if err := s2.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_migrations").Scan(&version); err != nil {
 		t.Fatalf("schema_migrations: %v", err)
 	}
-	if version != 5 {
-		t.Fatalf("schema_migrations rows = %d, want 5", version)
+	if version != 6 {
+		t.Fatalf("schema_migrations rows = %d, want 6", version)
 	}
 	// Data survives reopen.
 	createSiteFixture(t, s2, "site_1", "One")
@@ -344,8 +344,8 @@ func TestSitesAndKeysLifecycle(t *testing.T) {
 	mustNoErr(t, s.CompleteChallengeVerify(ctx, ch, tokenFixture("tok_a", ch.ID, "site_a", sess.ID, base), base.Add(2*time.Second), 10), "CompleteChallengeVerify")
 	uploadID := "ast_a"
 	siteA := "site_a"
-	mustNoErr(t, s.CreateAsset(ctx, &domain.Asset{ID: uploadID, SiteID: &siteA, Pack: "p", Category: "c", Label: "L", MIME: "image/png", Width: 10, Height: 10, SHA256: "sha_a", StorageKey: "k", CreatedAt: base}), "CreateAsset")
-	_, err = s.SeedBuiltinAssets(ctx, []domain.Asset{{ID: "ast_builtin", Pack: "p", Category: "c", Label: "B", MIME: "image/png", Width: 10, Height: 10, SHA256: "sha_b", StorageKey: "kb", CreatedAt: base}})
+	mustNoErr(t, s.CreateAsset(ctx, &domain.Asset{ID: uploadID, SiteID: &siteA, Pack: "p", Category: "c", Label: "L", MIME: "image/png", Width: 10, Height: 10, Digest: "sha_a", StorageKey: "k", CreatedAt: base}), "CreateAsset")
+	_, err = s.SeedBuiltinAssets(ctx, []domain.Asset{{ID: "ast_builtin", Pack: "p", Category: "c", Label: "B", MIME: "image/png", Width: 10, Height: 10, Digest: "sha_b", StorageKey: "kb", CreatedAt: base}})
 	mustNoErr(t, err, "SeedBuiltinAssets")
 
 	mustNoErr(t, s.DeleteSite(ctx, "site_a"), "DeleteSite")

@@ -4,7 +4,6 @@ package public
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -24,6 +23,7 @@ import (
 	"github.com/vaproh/verity/internal/config"
 	"github.com/vaproh/verity/internal/domain"
 	"github.com/vaproh/verity/internal/engine"
+	"github.com/vaproh/verity/internal/pq"
 	"github.com/vaproh/verity/internal/storage"
 )
 
@@ -52,6 +52,9 @@ type Handler struct {
 	WidgetCSSBytes     []byte
 	WidgetCSSGzipBytes []byte
 	WidgetCSSEtag      string
+	WidgetPQBytes      []byte
+	WidgetPQGzipBytes  []byte
+	WidgetPQEtag       string
 
 	arenaMu    sync.Mutex
 	arenaCache *storage.ArenaStats
@@ -449,10 +452,10 @@ func (h *Handler) AssetImage(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, http.StatusNotFound, "not_found", "asset not found")
 		return
 	}
-	etag := asset.SHA256
+	etag := asset.Digest
 	if etag == "" {
-		sum := sha256.Sum256(data)
-		etag = hex.EncodeToString(sum[:])
+		sum := pq.HashBytes(data)
+		etag = hex.EncodeToString(sum)
 	}
 	etag = `"` + etag + `"`
 	hdr := w.Header()
@@ -481,6 +484,11 @@ func (h *Handler) WidgetJS(w http.ResponseWriter, r *http.Request) {
 // WidgetCSS serves the optional standalone host stylesheet.
 func (h *Handler) WidgetCSS(w http.ResponseWriter, r *http.Request) {
 	serveAsset(w, r, "text/css; charset=utf-8", h.WidgetCSSEtag, h.WidgetCSSBytes, h.WidgetCSSGzipBytes, "public, max-age=600")
+}
+
+// WidgetPQ serves the lazy-loaded Argon2id proof-of-work WASM module.
+func (h *Handler) WidgetPQ(w http.ResponseWriter, r *http.Request) {
+	serveAsset(w, r, "application/wasm", h.WidgetPQEtag, h.WidgetPQBytes, h.WidgetPQGzipBytes, "public, max-age=86400")
 }
 
 func serveAsset(w http.ResponseWriter, r *http.Request, contentType, etag string, raw, gz []byte, cacheControl string) {

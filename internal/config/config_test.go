@@ -63,7 +63,7 @@ func TestProductionRejectsWeakAndPlaceholderPasswords(t *testing.T) {
 	}
 	// A pre-computed hash is accepted (strength is baked into it).
 	t.Setenv("VERITY_ADMIN_PASSWORD", "")
-	t.Setenv("VERITY_ADMIN_PASSWORD_HASH", "pbkdf2-sha256$600000$c2FsdHNhbHRzYWx0c2FsdA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+	t.Setenv("VERITY_ADMIN_PASSWORD_HASH", "$argon2id$v=19$m=4096,t=1,p=1$Jauy/xTnlFZFtsssLXKmDA$CeWheeOHFSXeD3XyIonxz+A6IKvS03loYLF70Q9WmWc")
 	if _, err := Load(""); err != nil {
 		t.Fatalf("password hash should be accepted: %v", err)
 	}

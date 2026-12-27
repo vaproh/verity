@@ -2,9 +2,7 @@ package api_test
 
 import (
 	"context"
-	"crypto/sha256"
 	"net/http"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +10,7 @@ import (
 	"github.com/vaproh/verity/internal/config"
 	"github.com/vaproh/verity/internal/domain"
 	"github.com/vaproh/verity/internal/engine"
+	"github.com/vaproh/verity/internal/pq"
 )
 
 func TestAdminTrafficAndIntegrityEndpoints(t *testing.T) {
@@ -145,25 +144,7 @@ func TestProductionTicketFlowHTTP(t *testing.T) {
 	ticketStr := tick["ticket"].(string)
 	clientID := m["client_id"].(string)
 	diff := int(tick["difficulty"].(float64))
-	nonce := ""
-	for n := uint64(0); n < 1<<32; n++ {
-		sum := sha256.Sum256([]byte("verity-ticket-v1:" + ticketStr + ":" + strconv.FormatUint(uint64(n), 10)))
-		bits := 0
-		for _, b := range sum {
-			if b == 0 {
-				bits += 8
-				continue
-			}
-			for mask := byte(0x80); mask != 0 && b&mask == 0; mask >>= 1 {
-				bits++
-			}
-			break
-		}
-		if bits >= diff {
-			nonce = strconv.FormatUint(uint64(n), 10)
-			break
-		}
-	}
+	nonce := pq.PowNonce(pq.PowDigest("verity-ticket-v3:"+ticketStr, "ticket:"+ticketStr, diff))
 	if nonce == "" {
 		t.Fatal("failed to solve ticket")
 	}

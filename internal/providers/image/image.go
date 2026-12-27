@@ -73,13 +73,13 @@ func (c *assetCache) get(cat string) ([]providers.AssetInfo, error) {
 		if key == "" {
 			key = a.ID
 		}
-		if seenID[a.ID] || seenURL[key] || (a.SHA256 != "" && seenSHA[a.SHA256]) {
+		if seenID[a.ID] || seenURL[key] || (a.Digest != "" && seenSHA[a.Digest]) {
 			continue
 		}
 		seenID[a.ID] = true
 		seenURL[key] = true
-		if a.SHA256 != "" {
-			seenSHA[a.SHA256] = true
+		if a.Digest != "" {
+			seenSHA[a.Digest] = true
 		}
 		clean = append(clean, a)
 	}
@@ -160,8 +160,8 @@ func (*Provider) Create(ctx context.Context, in providers.CreateInput) (*provide
 	// under different IDs or owners (e.g. an upload copying a built-in), so all
 	// within-challenge uniqueness checks use the content hash when available.
 	imageKey := func(a providers.AssetInfo) string {
-		if a.SHA256 != "" {
-			return "sha:" + a.SHA256
+		if a.Digest != "" {
+			return "sha:" + a.Digest
 		}
 		return "url:" + canonicalURL(a)
 	}

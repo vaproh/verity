@@ -3,9 +3,7 @@ package admin
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
@@ -22,6 +20,7 @@ import (
 	"github.com/vaproh/verity/internal/config"
 	"github.com/vaproh/verity/internal/domain"
 	"github.com/vaproh/verity/internal/engine"
+	"github.com/vaproh/verity/internal/pq"
 	"github.com/vaproh/verity/internal/ratelimit"
 	"github.com/vaproh/verity/internal/storage"
 	"github.com/vaproh/verity/internal/token"
@@ -121,9 +120,7 @@ func randomToken(n int) (string, error) {
 }
 
 func (h *Handler) signSessionID(sid string) string {
-	m := hmac.New(sha256.New, h.sessionKey)
-	_, _ = m.Write([]byte(sid))
-	return sid + "." + hex.EncodeToString(m.Sum(nil))
+	return sid + "." + pq.MAC(h.sessionKey, sid)
 }
 
 func (h *Handler) parseSessionCookie(r *http.Request) *adminSession {
@@ -135,9 +132,7 @@ func (h *Handler) parseSessionCookie(r *http.Request) *adminSession {
 	if !ok || sid == "" || sig == "" {
 		return nil
 	}
-	m := hmac.New(sha256.New, h.sessionKey)
-	_, _ = m.Write([]byte(sid))
-	want := hex.EncodeToString(m.Sum(nil))
+	want := pq.MAC(h.sessionKey, sid)
 	if subtle.ConstantTimeCompare([]byte(sig), []byte(want)) != 1 {
 		return nil
 	}

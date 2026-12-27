@@ -188,7 +188,7 @@ func TestImportImageFormatsAndMetadata(t *testing.T) {
 		if !strings.HasPrefix(a.ID, "ast_") || len(a.ID) < 24 {
 			t.Fatalf("%s: asset id is not random enough: %q", tc.name, a.ID)
 		}
-		if a.SHA256 == "" || a.SizeBytes != int64(len(tc.data)) {
+		if a.Digest == "" || a.SizeBytes != int64(len(tc.data)) {
 			t.Fatalf("%s: hash/size missing: %+v", tc.name, a)
 		}
 		// File exists on disk under the uploads dir and is readable.

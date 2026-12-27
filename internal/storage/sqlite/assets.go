@@ -10,7 +10,7 @@ import (
 	"github.com/vaproh/verity/internal/storage"
 )
 
-const assetCols = `id, site_id, pack, category, label, mime, width, height, size_bytes, sha256,
+const assetCols = `id, site_id, pack, category, label, mime, width, height, size_bytes, digest,
 	storage_key, license, provenance, created_at`
 
 func scanAsset(sc interface{ Scan(dest ...any) error }) (*domain.Asset, error) {
@@ -18,7 +18,7 @@ func scanAsset(sc interface{ Scan(dest ...any) error }) (*domain.Asset, error) {
 	var siteID sql.NullString
 	var created int64
 	if err := sc.Scan(&a.ID, &siteID, &a.Pack, &a.Category, &a.Label, &a.MIME, &a.Width, &a.Height,
-		&a.SizeBytes, &a.SHA256, &a.StorageKey, &a.License, &a.Provenance, &created); err != nil {
+		&a.SizeBytes, &a.Digest, &a.StorageKey, &a.License, &a.Provenance, &created); err != nil {
 		return nil, err
 	}
 	if siteID.Valid {
@@ -45,9 +45,9 @@ func (s *Store) SeedBuiltinAssets(ctx context.Context, assets []domain.Asset) (i
 		a := &assets[i]
 		res, err := tx.ExecContext(ctx,
 			`INSERT OR IGNORE INTO assets(id, site_id, pack, category, label, filename, mime, width, height,
-				size_bytes, sha256, storage_key, license, provenance, created_at)
+				size_bytes, digest, storage_key, license, provenance, created_at)
 			 VALUES(?, NULL, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			a.ID, a.Pack, a.Category, a.Label, a.MIME, a.Width, a.Height, a.SizeBytes, a.SHA256,
+			a.ID, a.Pack, a.Category, a.Label, a.MIME, a.Width, a.Height, a.SizeBytes, a.Digest,
 			a.StorageKey, a.License, a.Provenance, ms(a.CreatedAt))
 		if err != nil {
 			return 0, fmt.Errorf("sqlite: seed asset %q: %w", a.ID, err)
@@ -57,6 +57,12 @@ func (s *Store) SeedBuiltinAssets(ctx context.Context, assets []domain.Asset) (i
 			return 0, fmt.Errorf("sqlite: seed asset %q: %w", a.ID, err)
 		}
 		total += int(n)
+		if n == 0 {
+			if _, err := tx.ExecContext(ctx, `UPDATE assets SET digest = ?, size_bytes = ?, mime = ?, width = ?, height = ? WHERE id = ? AND site_id IS NULL AND digest <> ?`,
+				a.Digest, a.SizeBytes, a.MIME, a.Width, a.Height, a.ID, a.Digest); err != nil {
+				return 0, fmt.Errorf("sqlite: reconcile asset %q: %w", a.ID, err)
+			}
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("sqlite: commit seed assets: %w", err)
@@ -72,10 +78,10 @@ func (s *Store) CreateAsset(ctx context.Context, a *domain.Asset) error {
 	}
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO assets(id, site_id, pack, category, label, filename, mime, width, height,
-			size_bytes, sha256, storage_key, license, provenance, created_at)
+			size_bytes, digest, storage_key, license, provenance, created_at)
 		 VALUES(?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		a.ID, siteArg, a.Pack, a.Category, a.Label, a.MIME, a.Width, a.Height, a.SizeBytes,
-		a.SHA256, a.StorageKey, a.License, a.Provenance, ms(a.CreatedAt))
+		a.Digest, a.StorageKey, a.License, a.Provenance, ms(a.CreatedAt))
 	if err != nil {
 		return fmt.Errorf("sqlite: create asset: %w", mapErr(err))
 	}
@@ -293,4 +299,17 @@ func (s *Store) AssetPacks(ctx context.Context, siteID string) ([]string, error)
 		return nil, fmt.Errorf("sqlite: asset packs: %w", err)
 	}
 	return out, nil
+}
+
+// SetAssetDigest updates the SHA3-512 content digest of an uploaded asset.
+func (s *Store) SetAssetDigest(ctx context.Context, id, digest string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE assets SET digest = ? WHERE id = ? AND site_id IS NOT NULL`, digest, id)
+	if err != nil {
+		return fmt.Errorf("sqlite: set asset digest: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return fmt.Errorf("sqlite: set asset digest %q: %w", id, storage.ErrNotFound)
+	}
+	return nil
 }

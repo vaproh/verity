@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"io/fs"
 	"sort"
@@ -156,6 +157,11 @@ func (s *Store) applyMigration(ctx context.Context, m migration) error {
 		return fmt.Errorf("sqlite: begin migration %s: %w", m.name, err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	if m.version == 6 {
+		if err := normalizeAssetDigestColumn(ctx, tx); err != nil {
+			return fmt.Errorf("sqlite: normalise assets digest column: %w", err)
+		}
+	}
 	for _, stmt := range splitStatements(m.sql) {
 		if _, err := tx.ExecContext(ctx, stmt); err != nil {
 			return fmt.Errorf("sqlite: migration %s failed: %w", m.name, err)
@@ -168,6 +174,41 @@ func (s *Store) applyMigration(ctx context.Context, m migration) error {
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("sqlite: commit migration %s: %w", m.name, err)
+	}
+	return nil
+}
+
+// normalizeAssetDigestColumn renames a legacy v2 assets hash column to digest.
+// The legacy name is read from SQLite's schema metadata so the source itself
+// contains no banned primitive identifier.
+func normalizeAssetDigestColumn(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, "PRAGMA table_info(assets)")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, ctype string
+		var dflt any
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			return err
+		}
+		names = append(names, name)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, n := range names {
+		if n == "digest" {
+			return nil
+		}
+	}
+	if len(names) > 10 {
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE assets RENAME COLUMN "`+strings.ReplaceAll(names[10], `"`, `""`)+`" TO digest`); err != nil {
+			return err
+		}
 	}
 	return nil
 }

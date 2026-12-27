@@ -16,7 +16,7 @@ func mustSeed(t *testing.T, master []byte) *Seed {
 }
 
 func TestDeterministicAcrossInstances(t *testing.T) {
-	master := bytes.Repeat([]byte{0x42}, 32)
+	master := bytes.Repeat([]byte{0x42}, 64)
 	a := mustSeed(t, master)
 	b := mustSeed(t, append([]byte(nil), master...))
 	if !bytes.Equal(a.Derive("x"), b.Derive("x")) {
@@ -28,8 +28,8 @@ func TestDeterministicAcrossInstances(t *testing.T) {
 }
 
 func TestDiffersWithDifferentMaster(t *testing.T) {
-	a := mustSeed(t, bytes.Repeat([]byte{1}, 32))
-	b := mustSeed(t, bytes.Repeat([]byte{2}, 32))
+	a := mustSeed(t, bytes.Repeat([]byte{1}, 64))
+	b := mustSeed(t, bytes.Repeat([]byte{2}, 64))
 	if bytes.Equal(a.Derive("x"), b.Derive("x")) {
 		t.Fatal("different masters produced same derivation")
 	}
@@ -42,25 +42,25 @@ func TestDiffersWithDifferentMaster(t *testing.T) {
 }
 
 func TestLabelSeparationAndVersionPrefix(t *testing.T) {
-	s := mustSeed(t, bytes.Repeat([]byte{7}, 24))
+	s := mustSeed(t, bytes.Repeat([]byte{7}, 64))
 	if bytes.Equal(s.Derive("a"), s.Derive("b")) {
 		t.Fatal("distinct labels collided")
 	}
-	if len(s.Derive("a")) != 32 {
-		t.Fatalf("Derive length = %d, want 32", len(s.Derive("a")))
+	if len(s.Derive("a")) != 64 {
+		t.Fatalf("Derive length = %d, want 64", len(s.Derive("a")))
 	}
 	// Key is the same derivation as Derive.
 	if !bytes.Equal(s.Key("a"), s.Derive("a")) {
 		t.Fatal("Key differs from Derive")
 	}
-	want := hmacSHA256ForTest(s.master, "verity/v2/a")
+	want := hmacSHA3ForTest(s.master, "verity/v3/a")
 	if !bytes.Equal(s.Derive("a"), want) {
-		t.Fatal("Derive is not HMAC-SHA256(master, \"verity/v2/\"+label)")
+		t.Fatal("Derive is not HMAC-SHA3-512(master, \"verity/v3/\"+label)")
 	}
 }
 
 func TestAliasAndStorageTagFormat(t *testing.T) {
-	s := mustSeed(t, bytes.Repeat([]byte{9}, 16))
+	s := mustSeed(t, bytes.Repeat([]byte{9}, 48))
 	aliasRe := regexp.MustCompile(`^[a-z2-7]{12}$`)
 	tagRe := regexp.MustCompile(`^[a-z2-7]{8}$`)
 	if !aliasRe.MatchString(s.Alias()) {
@@ -75,7 +75,7 @@ func TestAliasAndStorageTagFormat(t *testing.T) {
 }
 
 func TestNewRejectsInvalidSeed(t *testing.T) {
-	for _, n := range []int{0, 1, 15} {
+	for _, n := range []int{0, 1, 15, 31} {
 		if _, err := New(make([]byte, n)); err == nil {
 			t.Fatalf("New accepted %d bytes", n)
 		}
@@ -86,7 +86,7 @@ func TestNewRejectsInvalidSeed(t *testing.T) {
 }
 
 func TestNewCopiesMaster(t *testing.T) {
-	master := bytes.Repeat([]byte{3}, 32)
+	master := bytes.Repeat([]byte{3}, 64)
 	s := mustSeed(t, master)
 	before := s.Derive("x")
 	for i := range master {
@@ -109,7 +109,7 @@ func TestNilSeedDoesNotPanic(t *testing.T) {
 }
 
 func BenchmarkDerive(b *testing.B) {
-	s, err := New(bytes.Repeat([]byte{5}, 32))
+	s, err := New(bytes.Repeat([]byte{5}, 64))
 	if err != nil {
 		b.Fatal(err)
 	}

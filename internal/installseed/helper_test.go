@@ -1,12 +1,5 @@
 package installseed
 
-import (
-	"crypto/hmac"
-	"crypto/sha256"
-)
+import "github.com/vaproh/verity/internal/pq"
 
-func hmacSHA256ForTest(key []byte, msg string) []byte {
-	m := hmac.New(sha256.New, key)
-	m.Write([]byte(msg))
-	return m.Sum(nil)
-}
+func hmacSHA3ForTest(key []byte, msg string) []byte { return pq.MACBytes(key, msg) }

@@ -8,7 +8,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -30,6 +29,7 @@ import (
 
 	"github.com/vaproh/verity/internal/config"
 	"github.com/vaproh/verity/internal/domain"
+	"github.com/vaproh/verity/internal/pq"
 	"github.com/vaproh/verity/internal/storage"
 	"github.com/vaproh/verity/internal/token"
 )
@@ -224,11 +224,11 @@ func (s *Service) SeedBuiltins(ctx context.Context) (int, error) {
 			if !ok {
 				return 0, fmt.Errorf("assets: built-in asset %s is not a supported image", a.File)
 			}
-			sum := sha256.Sum256(data)
+			sum := pq.HashBytes(data)
 			assets = append(assets, domain.Asset{
 				ID: a.ID, SiteID: nil, Pack: p.Pack, Category: a.Category, Label: a.Label,
 				MIME: mime, Width: w, Height: h, SizeBytes: int64(len(data)),
-				SHA256: hex.EncodeToString(sum[:]), StorageKey: clean,
+				Digest: hex.EncodeToString(sum), StorageKey: clean,
 				License: license, Provenance: provenance, CreatedAt: created, Builtin: true,
 			})
 		}
@@ -315,7 +315,7 @@ type imageInfo struct {
 	mime, ext string
 	width     int
 	height    int
-	sha256    string
+	digest    string
 }
 
 // validateImage checks type, size, dimensions and that the image fully decodes.
@@ -375,8 +375,8 @@ func (s *Service) validateImage(data []byte) (*imageInfo, error) {
 	if b.Dx() != cfg.Width || b.Dy() != cfg.Height {
 		return nil, ErrInvalidImage
 	}
-	sum := sha256.Sum256(data)
-	return &imageInfo{mime: mime, ext: ext, width: cfg.Width, height: cfg.Height, sha256: hex.EncodeToString(sum[:])}, nil
+	sum := pq.HashBytes(data)
+	return &imageInfo{mime: mime, ext: ext, width: cfg.Width, height: cfg.Height, digest: hex.EncodeToString(sum)}, nil
 }
 
 // ImportImage validates and stores a single uploaded image for a site.
@@ -454,7 +454,7 @@ func (s *Service) importImage(ctx context.Context, siteID, category, pack, label
 	asset := &domain.Asset{
 		ID: id, SiteID: &siteID, Pack: pack, Category: category, Label: label,
 		MIME: info.mime, Width: info.width, Height: info.height, SizeBytes: int64(len(data)),
-		SHA256: info.sha256, StorageKey: relKey, License: license,
+		Digest: info.digest, StorageKey: relKey, License: license,
 		Provenance: provenance, CreatedAt: now,
 	}
 	if err := s.store.CreateAsset(ctx, asset); err != nil {
@@ -643,7 +643,7 @@ func (s *Service) ImportZip(ctx context.Context, siteID, category, pack string, 
 			bad(verr.Error())
 			continue
 		}
-		if seenHashes[info.sha256] {
+		if seenHashes[info.digest] {
 			res.Skipped++
 			res.Errors = append(res.Errors, ImportError{File: truncateName(name), Message: "duplicate image in archive"})
 			continue
@@ -692,7 +692,7 @@ func (s *Service) ImportZip(ctx context.Context, siteID, category, pack string, 
 		if ierr != nil {
 			switch {
 			case errors.Is(ierr, ErrDuplicate):
-				seenHashes[info.sha256] = true
+				seenHashes[info.digest] = true
 				res.Skipped++
 				res.Errors = append(res.Errors, ImportError{File: truncateName(name), Message: "identical asset already exists for this site"})
 			case errors.Is(ierr, ErrQuotaExceeded):
@@ -702,7 +702,7 @@ func (s *Service) ImportZip(ctx context.Context, siteID, category, pack string, 
 			}
 			continue
 		}
-		seenHashes[info.sha256] = true
+		seenHashes[info.digest] = true
 		used++
 		res.Imported = append(res.Imported, *asset)
 	}
@@ -916,4 +916,42 @@ func (s *Service) Read(asset *domain.Asset) ([]byte, error) {
 	}
 	abs := filepath.Join(s.cfg.Dir, filepath.FromSlash(asset.StorageKey))
 	return os.ReadFile(abs)
+}
+
+// ReconcileDigests recomputes SHA3-512 digests of stored uploads after the v3
+// cryptographic migration. Built-ins are reconciled by SeedBuiltins.
+func (s *Service) ReconcileDigests(ctx context.Context) (int, error) {
+	offset := 0
+	updated := 0
+	for {
+		list, total, err := s.store.ListAssets(ctx, storage.AssetFilter{Scope: "site", Limit: 500, Offset: offset})
+		if err != nil {
+			return updated, err
+		}
+		if len(list) == 0 {
+			break
+		}
+		for i := range list {
+			a := &list[i]
+			if a.SiteID == nil {
+				continue
+			}
+			data, rerr := s.Read(a)
+			if rerr != nil {
+				continue
+			}
+			want := hex.EncodeToString(pq.HashBytes(data))
+			if a.Digest != want {
+				if uerr := s.store.SetAssetDigest(ctx, a.ID, want); uerr != nil {
+					return updated, uerr
+				}
+				updated++
+			}
+		}
+		offset += len(list)
+		if offset >= total {
+			break
+		}
+	}
+	return updated, nil
 }

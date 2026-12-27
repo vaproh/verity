@@ -180,7 +180,7 @@ export function mount(ctx: PageCtx): void {
     if (c.interactive_order.length === 0) errs.push("Choose at least one interactive challenge.");
     if (c.strong_order.length === 0) errs.push("Choose at least one strong challenge.");
     if (c.arithmetic.operations.length === 0) errs.push("Choose at least one arithmetic operation.");
-    if (!int(c.pow.difficulty) || c.pow.difficulty < 10 || c.pow.difficulty > 24) errs.push("Proof of work difficulty must be between 10 and 24.");
+    if (!int(c.pow.difficulty) || c.pow.difficulty < 4 || c.pow.difficulty > 12) errs.push("Argon2id memory difficulty must be between 4 and 12.");
     if (c.image.categories.length === 0) errs.push("Choose at least one image category.");
     if (!int(c.image.max_attempts) || c.image.max_attempts < 1 || c.image.max_attempts > 10) errs.push("Image max attempts must be between 1 and 10.");
     if (!int(c.text.length) || c.text.length < 4 || c.text.length > 8) errs.push("Text length must be between 4 and 8.");
@@ -268,13 +268,13 @@ export function mount(ctx: PageCtx): void {
 
     // ---- Provider settings ----
     const powRange = rangeNumber({
-      label: "Proof of work difficulty",
-      min: 10,
-      max: 24,
+      label: "Argon2id memory difficulty",
+      min: 4,
+      max: 12,
       value: ch.pow.difficulty,
       onChange: (v) => set((c) => (c.pow.difficulty = v)),
     });
-    const powGroup = groupBlock({ label: "Difficulty · leading zero bits (10–24)", control: powRange.el, hint: "Higher difficulty takes longer to solve in the visitor’s browser. 18 is a good default." });
+    const powGroup = groupBlock({ label: "Memory cost · exponent (4–12)", control: powRange.el, hint: "Higher exponents make the memory-bound Argon2id proof take longer in the visitor’s Web Worker/WASM runtime. 8 is a good default." });
 
     const arithChips = chips({
       options: ARITHMETIC_OPS.map((o) => ({ value: o.value as string, label: o.label })),
@@ -301,7 +301,7 @@ export function mount(ctx: PageCtx): void {
       "div",
       { class: "provider-block" },
       h("div", { class: "provider-block__head" }, h("h3", { class: "provider-block__title", text: "Proof of work" }), h("span", { class: "provider-block__tag", text: "Silent" })),
-      h("p", { class: "provider-block__desc", text: "A SHA-256 puzzle solved in a Web Worker for the monitor band. No interaction, just a short wait." }),
+      h("p", { class: "provider-block__desc", text: "An Argon2id memory-bound proof of work solved in a Web Worker/WASM runtime for the monitor band. No interaction, just a short wait." }),
       powGroup.el,
     );
     const arithmeticBlock = h(

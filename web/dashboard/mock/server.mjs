@@ -181,6 +181,12 @@ function defaultConfig() {
       theme: "auto",
       size: "normal",
       verification_mode: "checkbox",
+      trigger: "inline",
+      density: "comfortable",
+      shape: "rounded",
+      position: "bottom-right",
+      accent: "",
+      success_animation: true,
       branding: true,
       locale: "auto",
       colors: { primary: "#6366f1", background: "#ffffff", text: "#18181b", border: "#e4e4e7", muted: "#71717a", success: "#16a34a", error: "#dc2626" },
@@ -195,7 +201,7 @@ function defaultConfig() {
       interactive_order: ["arithmetic", "image", "text"],
       strong_order: ["image", "text"],
       audio_alternative: true,
-      pow: { difficulty: 18 },
+      pow: { difficulty: 8 },
       arithmetic: { operations: ["add", "sub", "mul"], difficulty: "easy" },
       image: { mode: "mixed", categories: [...IMAGE_CATEGORIES], packs: [], grid_size: 9, max_attempts: 3 },
       text: { length: 5, font: "sans", background: "light", max_attempts: 3 },
@@ -222,6 +228,18 @@ function defaultConfig() {
         { match: { category: "search_engine", verified: true }, action: "limited", limits: { per_minute: 60, per_day: 10000 } },
       ],
     },
+    policies: {
+      version: 0,
+      default_action: "allow",
+      rules: [],
+      shared_lists: {},
+      weights: {},
+    },
+    form_proxy: {
+      enabled: false,
+      destination: "",
+      forward_ip: false,
+    },
     origins: [],
     hostnames: [],
   };
@@ -235,6 +253,16 @@ const CHALLENGE_PROVIDERS = ["pow", "auto"];
 const TRAFFIC_MODES = ["normal", "guarded", "under_attack", "block_new"];
 const INTEGRITY_KINDS = ["field", "link", "marker"];
 const ACTION_POLICY_KEYS = ["min_assurance", "token_ttl_seconds", "bind_remoteip", "max_per_minute", "max_per_hour", "max_per_day"];
+const POLICY_ACTIONS = ["allow", "challenge", "block", "flag", "harder", "limited", "maze", "weigh"];
+const POLICY_DEFAULT_ACTIONS = ["allow", "challenge", "block", "flag", "maze"];
+const POLICY_PROVIDERS = ["", "pow", "auto", "image", "text", "arithmetic", "audio"];
+const WIDGET_TRIGGERS = ["inline", "floating", "default"];
+const WIDGET_DENSITIES = ["compact", "comfortable", "spacious"];
+const WIDGET_SHAPES = ["rounded", "square", "pill"];
+const WIDGET_POSITIONS = ["bottom-right", "bottom-left", "top-right", "top-left"];
+const WEBHOOK_EVENTS = ["verification.completed", "verification.failed", "risk.blocked", "policy.triggered", "site.config_updated"];
+const API_KEY_SCOPES = ["read", "site", "full"];
+const HEX_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 
 function validateActionPolicy(p, path) {
   if (!isPlainObject(p)) return `${path} must be an object`;
@@ -315,6 +343,71 @@ function isPlainObject(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
 
+function validatePoliciesConfig(p) {
+  if (!isPlainObject(p)) return "policies must be an object";
+  for (const k of Object.keys(p)) if (!["version", "default_action", "rules", "shared_lists", "weights"].includes(k)) return `invalid config: unknown field policies.${k}`;
+  if (!Number.isInteger(p.version) || (p.version !== 0 && p.version !== 1)) return "policies.version must be 0 (disabled) or 1 (enabled)";
+  if (!POLICY_DEFAULT_ACTIONS.includes(p.default_action)) return "policies.default_action must be allow, challenge, block, flag or maze";
+  if (!Array.isArray(p.rules) || p.rules.length > 50) return "policies.rules must be an array of at most 50 rules";
+  for (let i = 0; i < p.rules.length; i++) {
+    const r = p.rules[i];
+    const path = `policies.rules[${i}]`;
+    if (!isPlainObject(r)) return `${path} must be an object`;
+    for (const k of Object.keys(r)) if (!["id", "description", "priority", "enabled", "expression", "action", "weight", "challenge_provider", "harder", "limits", "reason"].includes(k)) return `invalid config: unknown field ${path}.${k}`;
+    if (typeof r.id !== "string" || !r.id || r.id.length > 64) return `${path}.id must be a non-empty string up to 64 characters`;
+    if (typeof r.description !== "string" || r.description.length > 200) return `${path}.description must be a string up to 200 characters`;
+    if (!Number.isInteger(r.priority) || r.priority < 0 || r.priority > 10000) return `${path}.priority must be a non-negative integer`;
+    if (typeof r.enabled !== "boolean") return `${path}.enabled must be a boolean`;
+    if (typeof r.expression !== "string" || !r.expression.trim() || r.expression.length > 1000) return `${path}.expression must be a non-empty string up to 1000 characters`;
+    if (!POLICY_ACTIONS.includes(r.action)) return `${path}.action is not a supported action`;
+    if (typeof r.weight !== "number" || !Number.isFinite(r.weight) || r.weight < 0 || r.weight > 10) return `${path}.weight must be between 0 and 10`;
+    if (!POLICY_PROVIDERS.includes(r.challenge_provider)) return `${path}.challenge_provider is not supported`;
+    if (!Number.isInteger(r.harder) || r.harder < 0 || r.harder > 5) return `${path}.harder must be between 0 and 5`;
+    if (r.limits !== undefined) {
+      if (!isPlainObject(r.limits)) return `${path}.limits must be an object`;
+      for (const k of Object.keys(r.limits)) if (!["per_minute", "per_hour", "per_day"].includes(k)) return `invalid config: unknown field ${path}.limits.${k}`;
+      for (const k of ["per_minute", "per_hour", "per_day"]) {
+        if (r.limits[k] === undefined) continue;
+        if (!Number.isInteger(r.limits[k]) || r.limits[k] < 0 || r.limits[k] > 1000000) return `${path}.limits.${k} must be between 0 and 1000000`;
+      }
+    }
+    if (typeof r.reason !== "string" || r.reason.length > 200) return `${path}.reason must be a string up to 200 characters`;
+  }
+  if (!isPlainObject(p.shared_lists)) return "policies.shared_lists must be an object";
+  for (const [name, list] of Object.entries(p.shared_lists)) {
+    if (!/^[A-Za-z0-9_.-]{1,40}$/.test(name)) return `policies.shared_lists.${name} has an invalid list name`;
+    if (!Array.isArray(list) || list.length > 500 || !list.every((x) => typeof x === "string" && x.length <= 200)) return `policies.shared_lists.${name} must be an array of at most 500 strings`;
+  }
+  if (!isPlainObject(p.weights)) return "policies.weights must be an object";
+  for (const [name, val] of Object.entries(p.weights)) {
+    if (!/^[A-Za-z0-9_.:-]{1,64}$/.test(name)) return `policies.weights.${name} has an invalid name`;
+    if (typeof val !== "number" || !Number.isFinite(val) || val < 0 || val > 10) return `policies.weights.${name} must be between 0 and 10`;
+  }
+  return null;
+}
+
+function validateFormProxy(fp) {
+  if (!isPlainObject(fp)) return "form_proxy must be an object";
+  for (const k of Object.keys(fp)) if (!["enabled", "destination", "forward_ip"].includes(k)) return `invalid config: unknown field form_proxy.${k}`;
+  if (typeof fp.enabled !== "boolean") return "form_proxy.enabled must be a boolean";
+  if (typeof fp.forward_ip !== "boolean") return "form_proxy.forward_ip must be a boolean";
+  if (typeof fp.destination !== "string" || fp.destination.length > 512) return "form_proxy.destination must be a string up to 512 characters";
+  if (fp.destination !== "") {
+    let ok = fp.destination.startsWith("/") && !fp.destination.startsWith("//") && !/\s/.test(fp.destination);
+    if (!ok) {
+      try {
+        const u = new URL(fp.destination);
+        ok = (u.protocol === "https:" || u.protocol === "http:") && u.host !== "" && !/\s/.test(fp.destination);
+      } catch {
+        ok = false;
+      }
+    }
+    if (!ok) return "form_proxy.destination must be an http(s) URL or an absolute path";
+  }
+  if (fp.enabled && fp.destination === "") return "form_proxy.destination is required when enabled";
+  return null;
+}
+
 /** Merge patch over the default config, rejecting unknown keys. */
 function applyConfigPatch(current, patch, defaults = defaultConfig()) {
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) return { error: "config patch must be a JSON object" };
@@ -339,7 +432,7 @@ function applyConfigPatch(current, patch, defaults = defaultConfig()) {
         // weight_overrides is a free-form map keyed by signal names (which contain dots).
         // Merge-patch semantics: null removes that override.
         // action overrides are replaced as a whole map so deleting a key sticks.
-        if (childPath === "action_policy.actions") {
+        if (childPath === "action_policy.actions" || childPath === "policies.shared_lists" || childPath === "policies.weights") {
           dst[k] = cloneJson(v);
           continue;
         }
@@ -374,6 +467,12 @@ function validateConfig(c) {
   if (!["auto", "light", "dark"].includes(w.theme)) return "widget.theme must be auto, light or dark";
   if (!["compact", "normal", "expanded"].includes(w.size)) return "widget.size must be compact, normal or expanded";
   if (!["checkbox", "inline"].includes(w.verification_mode)) return "widget.verification_mode must be checkbox or inline";
+  if (!WIDGET_TRIGGERS.includes(w.trigger)) return "widget.trigger must be inline or floating";
+  if (!WIDGET_DENSITIES.includes(w.density)) return "widget.density must be compact, comfortable or spacious";
+  if (!WIDGET_SHAPES.includes(w.shape)) return "widget.shape must be rounded, square or pill";
+  if (!WIDGET_POSITIONS.includes(w.position)) return "widget.position must be bottom-right, bottom-left, top-right or top-left";
+  if (typeof w.accent !== "string" || (w.accent !== "" && !HEX_RE.test(w.accent))) return "widget.accent must be an empty string or a hex color";
+  if (typeof w.success_animation !== "boolean") return "widget.success_animation must be a boolean";
   if (w.locale !== "auto" && !["en", "hi", "es", "fr", "de", "pt"].includes(w.locale)) return "widget.locale is not supported";
   for (const k of ["primary", "background", "text", "border", "muted", "success", "error"]) {
     if (typeof w.colors?.[k] !== "string" || !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(w.colors[k])) return `widget.colors.${k} must be a hex color`;
@@ -390,7 +489,7 @@ function validateConfig(c) {
   for (const t of ch.interactive_order) if (!PROVIDERS.includes(t)) return `challenge.interactive_order contains unsupported provider "${t}"`;
   if (!Array.isArray(ch.strong_order)) return "challenge.strong_order must be an array";
   for (const t of ch.strong_order) if (!PROVIDERS.includes(t)) return `challenge.strong_order contains unsupported provider "${t}"`;
-  if (!Number.isInteger(ch.pow?.difficulty) || ch.pow.difficulty < 10 || ch.pow.difficulty > 26) return "challenge.pow.difficulty must be between 10 and 26";
+  if (!Number.isInteger(ch.pow?.difficulty) || ch.pow.difficulty < 4 || ch.pow.difficulty > 12) return "challenge.pow.difficulty must be between 4 and 12";
   if (!Array.isArray(ch.arithmetic?.operations) || ch.arithmetic.operations.length === 0) return "challenge.arithmetic.operations must not be empty";
   for (const op of ch.arithmetic.operations) if (!["add", "sub", "mul"].includes(op)) return `challenge.arithmetic.operations contains unsupported operation "${op}"`;
   if (!["easy", "medium", "hard"].includes(ch.arithmetic.difficulty)) return "challenge.arithmetic.difficulty must be easy, medium or hard";
@@ -421,6 +520,10 @@ function validateConfig(c) {
   if (apErr) return apErr;
   const agErr = validateAgentPolicy(c.agent_policy);
   if (agErr) return agErr;
+  const polErr = validatePoliciesConfig(c.policies);
+  if (polErr) return polErr;
+  const fpErr = validateFormProxy(c.form_proxy);
+  if (fpErr) return fpErr;
   if (!Array.isArray(c.origins)) return "origins must be an array";
   if (c.origins.length > 50) return "origins must contain at most 50 entries";
   for (const o of c.origins) {
@@ -462,6 +565,16 @@ const state = {
   traffic: new Map(), // site id → { mode, auto }
   integrity: new Map(), // site id → IntegrityItem[]
   agentSummary: new Map(), // site id → { blocked, limited, challenged, allowed }
+  apiKeys: [],
+  webhooks: [],
+  shareLinks: new Map(), // site id → ShareLink[]
+  accounts: new Map(), // site id → Account[]
+  apiKeySeq: 1,
+  webhookSeq: 1,
+  shareLinkSeq: 1,
+  accountSeq: 1,
+  auditRetentionDays: 30,
+  ipAnonymization: true,
   integritySeq: 1,
   auditSeq: 1,
   auditBaseMs: Date.now(),
@@ -607,6 +720,303 @@ function simulateAgent(site, ua, ip) {
 }
 
 // ---------------------------------------------------------------------------
+// v3 policy presets + expression evaluator (mirrors internal/policy)
+// ---------------------------------------------------------------------------
+
+function policyPresetConfigs() {
+  const rule = (id, description, priority, expression, action, extra = {}) => ({
+    id,
+    description,
+    priority,
+    enabled: true,
+    expression,
+    action,
+    weight: 1,
+    challenge_provider: "",
+    harder: 0,
+    limits: { per_minute: 60, per_hour: 1000, per_day: 10000 },
+    reason: "",
+    ...extra,
+  });
+  return {
+    balanced: {
+      version: 1,
+      default_action: "challenge",
+      rules: [
+        rule("allow_low_risk", "Low-risk visitors pass without friction", 1, 'risk < 20 && agent_class == ""', "allow", { reason: "low risk human" }),
+        rule("limit_verified", "Rate-limit verified crawlers instead of blocking them", 2, 'agent_class == "search_engine" && agent_verified == true', "limited", { reason: "verified crawler" }),
+        rule("block_automation", "Block high risk and AI training crawlers", 3, 'risk >= 80 || agent_class == "ai_training"', "block", { reason: "automated client" }),
+        rule("step_up_high_risk", "Harder challenge for elevated risk", 4, "risk >= 60", "harder", { challenge_provider: "auto", harder: 2, reason: "elevated risk score" }),
+      ],
+      shared_lists: { allow_countries: ["IN", "DE", "US", "GB"], trusted_networks: ["10.0.0.0/8"] },
+      weights: {},
+    },
+    strict: {
+      version: 1,
+      default_action: "challenge",
+      rules: [
+        rule("block_high_risk", "Block high risk or proxied traffic", 1, 'risk >= 60 || network == "proxy"', "block", { reason: "high risk score" }),
+        rule("maze_automation", "Maze suspected browser automation", 2, 'agent_class == "browser_automation"', "maze", { reason: "automation suspected" }),
+        rule("harder_elevated", "Raise difficulty whenever risk is elevated", 3, "risk >= 25", "harder", { harder: 3, reason: "elevated risk score" }),
+      ],
+      shared_lists: { block_countries: [], deny_networks: [] },
+      weights: {},
+    },
+    privacy: {
+      version: 1,
+      default_action: "challenge",
+      rules: [
+        rule("allow_quiet", "Allow low-risk traffic without history", 1, "risk < 30", "allow", { reason: "low request-local risk" }),
+        rule("flag_network", "Flag anonymizing networks instead of blocking", 2, 'network == "vpn" && risk >= 40', "flag", { reason: "privacy signal" }),
+        rule("step_up_login", "Harder verification on sensitive routes", 3, 'path == "/login" && risk >= 40', "harder", { challenge_provider: "pow", harder: 2, reason: "sensitive route" }),
+      ],
+      shared_lists: { allow_countries: ["DE", "FR", "NL", "CA"], do_not_track: ["*"] },
+      weights: {},
+    },
+    permissive: {
+      version: 1,
+      default_action: "allow",
+      rules: [
+        rule("block_clear_abuse", "Block clear abuse", 1, "risk >= 90", "block", { reason: "clear abuse" }),
+        rule("limit_bursts", "Limit bursts from one network", 2, "challenges_per_min >= 30", "limited", { reason: "burst rate" }),
+      ],
+      shared_lists: { allow_countries: [], trusted_networks: [] },
+      weights: {},
+    },
+  };
+}
+
+function tokenizeExpr(input) {
+  const tokens = [];
+  let i = 0;
+  while (i < input.length) {
+    const ch = input[i];
+    if (/\s/.test(ch)) {
+      i += 1;
+      continue;
+    }
+    if ("()".includes(ch)) {
+      tokens.push({ kind: ch === "(" ? "lparen" : "rparen", value: ch });
+      i += 1;
+      continue;
+    }
+    const two = input.slice(i, i + 2);
+    if (["==", "!=", ">=", "<=", "&&", "||"].includes(two)) {
+      tokens.push({ kind: "op", value: two });
+      i += 2;
+      continue;
+    }
+    if ("!<>".includes(ch)) {
+      tokens.push({ kind: "op", value: ch });
+      i += 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      let j = i + 1;
+      let out = "";
+      while (j < input.length && input[j] !== quote) {
+        if (input[j] === "\\" && j + 1 < input.length) {
+          out += input[j + 1];
+          j += 2;
+        } else {
+          out += input[j];
+          j += 1;
+        }
+      }
+      if (j >= input.length) throw new Error("unterminated string literal");
+      tokens.push({ kind: "string", value: out });
+      i = j + 1;
+      continue;
+    }
+    if (/[0-9]/.test(ch)) {
+      let j = i;
+      while (j < input.length && /[0-9.]/.test(input[j])) j += 1;
+      tokens.push({ kind: "number", value: input.slice(i, j) });
+      i = j;
+      continue;
+    }
+    if (/[A-Za-z_]/.test(ch)) {
+      let j = i;
+      while (j < input.length && /[A-Za-z0-9_.-]/.test(input[j])) j += 1;
+      tokens.push({ kind: "ident", value: input.slice(i, j) });
+      i = j;
+      continue;
+    }
+    throw new Error(`unexpected character '${ch}'`);
+  }
+  return tokens;
+}
+
+function evalExpressionMock(expression, context) {
+  const tokens = tokenizeExpr(String(expression || ""));
+  if (tokens.length === 0) return false;
+  let pos = 0;
+  const peek = () => tokens[pos];
+  const take = () => tokens[pos++];
+  const lookupPath = (path) => {
+    if (path === "true") return true;
+    if (path === "false") return false;
+    if (path === "null") return null;
+    let cur = context;
+    for (const part of path.split(".")) {
+      if (cur === null || typeof cur !== "object" || !(part in cur)) return undefined;
+      cur = cur[part];
+    }
+    if (typeof cur === "string" || typeof cur === "number" || typeof cur === "boolean") return cur;
+    return cur === null ? null : undefined;
+  };
+  const truthy = (v) => Boolean(v);
+  const compare = (a, b, op) => {
+    if (op === "==") return a === b || (a === undefined && b === null) || (a === null && b === undefined);
+    if (op === "!=") return !(a === b || (a === undefined && b === null) || (a === null && b === undefined));
+    if ((typeof a === "number" && typeof b === "number") || (typeof a === "string" && typeof b === "string")) {
+      if (op === ">") return a > b;
+      if (op === "<") return a < b;
+      if (op === ">=") return a >= b;
+      if (op === "<=") return a <= b;
+    }
+    return false;
+  };
+  const parsePrimary = () => {
+    const t = take();
+    if (!t) throw new Error("unexpected end of expression");
+    if (t.kind === "lparen") {
+      const v = parseOr();
+      const close = take();
+      if (!close || close.kind !== "rparen") throw new Error("missing closing parenthesis");
+      return v;
+    }
+    if (t.kind === "number") return Number(t.value);
+    if (t.kind === "string") return t.value;
+    if (t.kind === "ident") return lookupPath(t.value);
+    throw new Error(`unexpected token '${t.value}'`);
+  };
+  const parseCompare = () => {
+    const left = parsePrimary();
+    const t = peek();
+    if (t && t.kind === "op" && ["==", "!=", ">", "<", ">=", "<="].includes(t.value)) {
+      pos += 1;
+      return compare(left, parsePrimary(), t.value);
+    }
+    return left;
+  };
+  const parseNot = () => {
+    const t = peek();
+    if (t && t.kind === "op" && t.value === "!") {
+      pos += 1;
+      return !truthy(parseNot());
+    }
+    return parseCompare();
+  };
+  const parseAnd = () => {
+    let left = parseNot();
+    while (peek() && peek().kind === "op" && peek().value === "&&") {
+      pos += 1;
+      const right = parseNot();
+      left = truthy(left) && truthy(right);
+    }
+    return left;
+  };
+  const parseOr = () => {
+    let left = parseAnd();
+    while (peek() && peek().kind === "op" && peek().value === "||") {
+      pos += 1;
+      const right = parseAnd();
+      left = truthy(left) || truthy(right);
+    }
+    return left;
+  };
+  const value = parseOr();
+  if (pos < tokens.length) throw new Error(`unexpected token '${tokens[pos].value}'`);
+  return value;
+}
+
+function evaluatePolicyMock(policy, request) {
+  const pol = isPlainObject(policy) ? policy : defaultConfig().policies;
+  const rules = Array.isArray(pol.rules) ? pol.rules.map((r, i) => ({ r, i })) : [];
+  rules.sort((a, b) => (Number(a.r.priority) || 0) - (Number(b.r.priority) || 0) || a.i - b.i);
+  const trace = [];
+  let matchedRule = null;
+  for (let i = 0; i < rules.length; i++) {
+    const r = rules[i].r;
+    let matched = false;
+    let error = "";
+    if (r.enabled !== false) {
+      try {
+        matched = Boolean(evalExpressionMock(r.expression, request));
+      } catch (err) {
+        error = err instanceof Error ? err.message : "invalid expression";
+      }
+    }
+    const entry = { index: i, id: r.id || "", rule_id: r.id || "", description: r.description || "", enabled: r.enabled !== false, expression: r.expression || "", matched, action: r.action || "", reason: r.reason || "", error };
+    trace.push(entry);
+    if (matched && !matchedRule) {
+      matchedRule = r;
+      break;
+    }
+  }
+  const defaultAction = POLICY_DEFAULT_ACTIONS.includes(pol.default_action) ? pol.default_action : "allow";
+  if (matchedRule) {
+    return {
+      action: POLICY_ACTIONS.includes(matchedRule.action) ? matchedRule.action : defaultAction,
+      matched: true,
+      rule_id: matchedRule.id || "",
+      challenge_provider: matchedRule.challenge_provider || "",
+      harder: Number.isInteger(matchedRule.harder) ? matchedRule.harder : 0,
+      limits: matchedRule.limits || null,
+      trace,
+      score: Number.isFinite(request.risk) ? request.risk : 0,
+      default_action: defaultAction,
+    };
+  }
+  return {
+    action: defaultAction,
+    matched: false,
+    rule_id: "",
+    challenge_provider: "",
+    harder: 0,
+    limits: null,
+    trace,
+    score: Number.isFinite(request.risk) ? request.risk : 0,
+    default_action: defaultAction,
+  };
+}
+
+function liveEventsFor(siteId, limit) {
+  const actions = ["login", "signup", "checkout", "contact", "reset_password"];
+  const countries = ["IN", "US", "DE", "GB", "BR", "FR", "JP"];
+  const challenges = ["passive", "pow", "image", "arithmetic", "text"];
+  const outcomes = ["verified", "verified", "passive", "failed", "blocked"];
+  const agents = ["human", "human", "human", "ai_search", "http_library"];
+  const now = Date.now();
+  const tick = Math.floor(now / 3000);
+  const ids = state.sites.map((s) => s.id).filter((id) => SITE_PROFILES[id]);
+  const pool = siteId && siteId !== "all" ? [siteId] : ids.length ? ids : ["site_nimbus"];
+  const out = [];
+  for (let i = 0; i < limit; i++) {
+    const seed = hashSeed(`live:${pool[i % pool.length]}:${tick}:${i}`);
+    const r = rng(seed);
+    const risk = Math.round(between(r, 4, 96));
+    const band = risk >= 85 ? "block" : risk >= 70 ? "strong" : risk >= 40 ? "challenge" : risk >= 20 ? "monitor" : "passive";
+    const outcome = band === "block" ? "blocked" : band === "passive" || band === "monitor" ? (r() > 0.2 ? "passive" : "verified") : r() > 0.18 ? "verified" : "failed";
+    out.push({
+      id: `evt_${tick.toString(36)}_${i}_${Math.floor(r() * 1e6).toString(36)}`,
+      ts: iso(now - i * 1400),
+      site_id: pool[i % pool.length],
+      action: actions[Math.floor(r() * actions.length)],
+      outcome,
+      challenge: outcome === "passive" ? "passive" : challenges[1 + Math.floor(r() * (challenges.length - 1))],
+      risk,
+      band,
+      country: countries[Math.floor(r() * countries.length)],
+      agent: agents[Math.floor(r() * agents.length)],
+    });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // Seed data
 // ---------------------------------------------------------------------------
 
@@ -707,6 +1117,66 @@ function builtinSvg(asset) {
 
 const RANGE_MS = { "24h": 24 * 3600 * 1000, "7d": 7 * 86400 * 1000, "30d": 30 * 86400 * 1000 };
 
+const EMPTY_BREAKDOWNS = () => ({ countries: [], networks: [], risk_flags: [], agents: [], failure_reasons: [], browsers: [], os: [], devices: [] });
+
+function allocateBreakdown(total, entries) {
+  const sum = entries.reduce((acc, [, w]) => acc + w, 0) || 1;
+  return entries
+    .map(([key, w]) => ({ key, count: Math.max(0, Math.round((total * w) / sum)) }))
+    .filter((row) => row.count > 0)
+    .sort((a, b) => b.count - a.count);
+}
+
+function breakdownsFor(siteId, rkey, totals, profile) {
+  const out = EMPTY_BREAKDOWNS();
+  if (!profile) return out;
+  const r = rng(hashSeed(`${siteId}:${rkey}:breakdowns`));
+  const jitter = (base) => base * between(r, 0.78, 1.22);
+  out.countries = allocateBreakdown(totals.requests, [
+    ["IN", jitter(0.34)], ["US", jitter(0.22)], ["DE", jitter(0.14)], ["GB", jitter(0.1)],
+    ["BR", jitter(0.08)], ["FR", jitter(0.06)], ["JP", jitter(0.04)], ["CA", jitter(0.02)],
+  ]);
+  out.networks = allocateBreakdown(totals.requests, [
+    ["residential", jitter(0.64)], ["mobile", jitter(0.17)], ["hosting", jitter(0.09)],
+    ["vpn", jitter(0.06)], ["proxy", jitter(0.04)],
+  ]);
+  out.agents = allocateBreakdown(totals.requests, [
+    ["human", jitter(0.72)], ["ai_search", jitter(0.09)], ["search_engine", jitter(0.08)],
+    ["http_library", jitter(0.06)], ["browser_automation", jitter(0.03)], ["ai_training", jitter(0.02)],
+  ]);
+  const issued = Math.max(1, totals.challenges_issued + totals.passive_approved);
+  out.risk_flags = allocateBreakdown(issued, [
+    ["ua.automation", jitter(0.24)], ["headers.missing", jitter(0.19)], ["behavior.challenge_rate", jitter(0.16)],
+    ["browser.report", jitter(0.13)], ["session.token", jitter(0.11)], ["behavior.token_reuse", jitter(0.07)],
+    ["ua.http_library", jitter(0.06)], ["network.proxy", jitter(0.04)],
+  ]);
+  const failures = Math.max(1, totals.failed + Math.round(totals.challenges_issued * 0.12));
+  out.failure_reasons = allocateBreakdown(failures, [
+    ["wrong_answers", jitter(0.38)], ["timeout", jitter(0.27)], ["expired", jitter(0.18)], ["abandoned", jitter(0.17)],
+  ]);
+  const identified = Math.max(1, totals.verified + totals.passive_approved);
+  out.browsers = allocateBreakdown(identified, [
+    ["chrome", jitter(0.61)], ["safari", jitter(0.17)], ["firefox", jitter(0.1)], ["edge", jitter(0.08)], ["other", jitter(0.04)],
+  ]);
+  out.os = allocateBreakdown(identified, [
+    ["windows", jitter(0.41)], ["android", jitter(0.23)], ["ios", jitter(0.16)], ["macos", jitter(0.12)], ["linux", jitter(0.08)],
+  ]);
+  out.devices = allocateBreakdown(identified, [
+    ["desktop", jitter(0.58)], ["mobile", jitter(0.36)], ["tablet", jitter(0.06)],
+  ]);
+  return out;
+}
+
+function comparisonFor(siteId, rkey, totals, profile) {
+  if (!profile) return null;
+  const r = rng(hashSeed(`${siteId}:${rkey}:comparison`));
+  const requests = Math.max(0, Math.round(totals.requests * between(r, 0.84, 1.12)));
+  const verified = Math.max(0, Math.round(totals.verified * between(r, 0.82, 1.14)));
+  const blocked = Math.max(0, Math.round(totals.blocked * between(r, 0.7, 1.3)));
+  const success_rate = Math.min(0.99, Math.max(0.5, totals.success_rate + between(r, -0.045, 0.045)));
+  return { requests, verified, success_rate, blocked };
+}
+
 function analyticsFor(siteId, range) {
   const rkey = RANGE_MS[range] ? range : "24h";
   const now = Date.now();
@@ -732,6 +1202,8 @@ function analyticsFor(siteId, range) {
       completion: { p50_ms: null, p95_ms: null },
       rate_limit_events: 0,
       top_actions: [],
+      breakdowns: EMPTY_BREAKDOWNS(),
+      comparison: null,
     };
   }
   const base = rkey === "24h" ? profile.hourly : profile.daily;
@@ -826,6 +1298,8 @@ function analyticsFor(siteId, range) {
       { action: "reset_password", count: Math.round(totals.requests * 0.07) },
       { action: "contact", count: Math.round(totals.requests * 0.05) },
     ],
+    breakdowns: breakdownsFor(siteId, rkey, totals, profile),
+    comparison: comparisonFor(siteId, rkey, totals, profile),
   };
 }
 
@@ -970,7 +1444,7 @@ const hoursAgo = (h) => h * 3600000;
 function seedAudit() {
   const now = Date.now();
   const entries = [
-    { event: "server.start", level: "info", message: "Verity 1.0.0 started in development mode", actor: "system", data: { environment: "development", version: "1.0.0", base_url: `http://localhost:${PORT}` } },
+    { event: "server.start", level: "info", message: "Verity 3.0.0 started in development mode", actor: "system", data: { environment: "development", version: "3.0.0", base_url: `http://localhost:${PORT}` } },
     { event: "auth.login", level: "info", message: "Administrator signed in", actor: "admin", site_id: "", data: { ip_hash: "9f2c1ab4e7", user_agent: "Chrome" } },
     { event: "site.created", level: "info", message: "Site “Nimbus Store” created", actor: "admin", site_id: "site_nimbus", data: { site_id: "site_nimbus", name: "Nimbus Store" } },
     { event: "site.created", level: "info", message: "Site “Harbor Docs” created", actor: "admin", site_id: "site_harbor", data: { site_id: "site_harbor", name: "Harbor Docs" } },
@@ -1022,12 +1496,52 @@ function seedAgentSummary() {
   state.agentSummary.set("site_nimbus", { blocked: 4, limited: 9, challenged: 6, allowed: 27 });
 }
 
+function seedAccounts() {
+  state.accounts.clear();
+  state.accounts.set("site_nimbus", [
+    { id: "acct_seed01", site_id: "site_nimbus", external_id: "usr_1042", email: "maya@example.com", status: "active", risk_score: 12, events_count: 48, last_seen_at: iso(Date.now() - 8 * 60000), country: "IN" },
+    { id: "acct_seed02", site_id: "site_nimbus", external_id: "usr_2088", email: "liam@example.com", status: "watch", risk_score: 54, events_count: 19, last_seen_at: iso(Date.now() - 46 * 60000), country: "US" },
+    { id: "acct_seed03", site_id: "site_nimbus", external_id: "usr_3177", email: "noah@example.com", status: "restricted", risk_score: 68, events_count: 31, last_seen_at: iso(Date.now() - 2 * 3600000), country: "DE" },
+    { id: "acct_seed04", site_id: "site_nimbus", external_id: "usr_4401", email: "botfarm@example.net", status: "blocked", risk_score: 91, events_count: 126, last_seen_at: iso(Date.now() - 5 * 3600000), country: "BR" },
+  ]);
+  state.accounts.set("site_harbor", [
+    { id: "acct_seed05", site_id: "site_harbor", external_id: "docs_reader_7", email: "reader@example.org", status: "active", risk_score: 9, events_count: 22, last_seen_at: iso(Date.now() - 31 * 60000), country: "GB" },
+    { id: "acct_seed06", site_id: "site_harbor", external_id: "docs_editor_2", email: "editor@example.org", status: "active", risk_score: 16, events_count: 14, last_seen_at: iso(Date.now() - 4 * 3600000), country: "CA" },
+  ]);
+  state.accountSeq = 20;
+}
+
+function seedIntegrations() {
+  state.apiKeys = [
+    { id: "ak_seed01", name: "CI deploy token", prefix: "vak_nb7k2m", scope: "site", created_at: "2026-12-03T09:10:00Z", last_used_at: iso(Date.now() - 22 * 60000), revoked_at: null, token_hash: "seed" },
+    { id: "ak_seed02", name: "Analytics exporter", prefix: "vak_hb4x9q", scope: "read", created_at: "2026-12-08T14:22:00Z", last_used_at: iso(Date.now() - 5 * 3600000), revoked_at: null, token_hash: "seed" },
+    { id: "ak_seed03", name: "Old staging token", prefix: "vak_old1c3", scope: "full", created_at: "2026-11-19T11:05:00Z", last_used_at: null, revoked_at: "2026-12-01T08:00:00Z", token_hash: "seed" },
+  ];
+  state.apiKeySeq = 10;
+  state.webhooks = [
+    { id: "wh_seed01", url: "https://hooks.nimbus.example/verity", description: "Ops alerts for blocked traffic", events: ["verification.completed", "risk.blocked", "policy.triggered"], enabled: true, created_at: "2026-12-04T10:00:00Z", secret_prefix: "whsec_nb7k2m", last_delivery_at: iso(Date.now() - 12 * 60000), last_status: 200 },
+    { id: "wh_seed02", url: "https://docs.harbor.example/events", description: "Docs verification audit feed", events: ["verification.completed", "verification.failed"], enabled: false, created_at: "2026-12-12T16:40:00Z", secret_prefix: "whsec_hb4x9q", last_delivery_at: iso(Date.now() - 26 * 3600000), last_status: 503 },
+  ];
+  state.webhookSeq = 10;
+  state.shareLinks.clear();
+  state.shareLinks.set("site_nimbus", [
+    { id: "sh_seed01", label: "Partner review · Q4", token: "shr_9f2a6c41d8b3e507", url: `${markerBase()}/share/shr_9f2a6c41d8b3e507`, created_at: "2026-12-15T10:12:00Z", expires_at: "2027-01-14T10:12:00Z", views: 18, active: true },
+    { id: "sh_seed02", label: "Audit snapshot", token: "shr_4b7d1e93a0c6f285", url: `${markerBase()}/share/shr_4b7d1e93a0c6f285`, created_at: "2026-12-01T09:00:00Z", expires_at: null, views: 5, active: true },
+  ]);
+  state.shareLinks.set("site_harbor", [
+    { id: "sh_seed03", label: "Support read-only", token: "shr_7a1c9e4b2d6f8031", url: `${markerBase()}/share/shr_7a1c9e4b2d6f8031`, created_at: "2026-12-18T08:45:00Z", expires_at: "2027-01-17T08:45:00Z", views: 2, active: true },
+  ]);
+  state.shareLinkSeq = 10;
+}
+
 function seed() {
   seedSites();
   seedAssets();
   seedDecisions();
   seedIntegrity();
   seedAgentSummary();
+  seedIntegrations();
+  seedAccounts();
   seedAudit();
 }
 
@@ -1047,6 +1561,16 @@ function resetState(empty = false) {
   state.traffic.clear();
   state.integrity.clear();
   state.agentSummary.clear();
+  state.apiKeys = [];
+  state.webhooks = [];
+  state.shareLinks.clear();
+  state.accounts.clear();
+  state.apiKeySeq = 1;
+  state.webhookSeq = 1;
+  state.shareLinkSeq = 1;
+  state.accountSeq = 1;
+  state.auditRetentionDays = 30;
+  state.ipAnonymization = true;
   state.integritySeq = 1;
   state.auditSeq = 1;
   seed();
@@ -1057,6 +1581,8 @@ function resetState(empty = false) {
     state.integrity.clear();
     state.traffic.clear();
     state.agentSummary.clear();
+    state.shareLinks.clear();
+    state.accounts.clear();
   }
 }
 
@@ -1163,6 +1689,44 @@ function publicSiteKeys(siteId) {
   return state.keys.filter((k) => k.site_id === siteId).sort((a, b) => (b.revoked_at === null) - (a.revoked_at === null) || new Date(b.created_at) - new Date(a.created_at));
 }
 
+const apiKeyView = (k) => ({ id: k.id, name: k.name, prefix: k.prefix, scope: k.scope, created_at: k.created_at, last_used_at: k.last_used_at ?? null, revoked_at: k.revoked_at ?? null, active: !k.revoked_at });
+const webhookView = (w) => ({ id: w.id, url: w.url, description: w.description || "", events: [...w.events], enabled: w.enabled !== false, created_at: w.created_at, secret_prefix: w.secret_prefix || "", last_delivery_at: w.last_delivery_at ?? null, last_status: w.last_status ?? null });
+const shareLinkView = (l) => ({ id: l.id, label: l.label, token: l.token, url: l.url, created_at: l.created_at, expires_at: l.expires_at ?? null, views: l.views || 0, active: l.active !== false });
+const accountView = (a) => ({ id: a.id, site_id: a.site_id, external_id: a.external_id || "", email: a.email || "", status: a.status, risk_score: a.risk_score, events_count: a.events_count, last_seen_at: a.last_seen_at, country: a.country || "" });
+
+function securityBody() {
+  return {
+    posture: {
+      environment: "development",
+      base_url: `http://localhost:${PORT}`,
+      tls_mode: "off",
+      https: false,
+      admin_username: state.admin.username,
+      admin_password_source: "config",
+      token_ttl_seconds: 120,
+      session_ttl_seconds: SESSION_TTL_MS / 1000,
+      trusted_proxies: 0,
+      cookie_secure: false,
+      cookie_samesite: "Strict",
+      rate_limits: {
+        challenge_per_minute_ip: 30,
+        challenge_per_minute_session: 12,
+        verify_per_minute_session: 30,
+        verify_per_minute_ip: 60,
+        siteverify_per_minute: 600,
+        admin_login_per_minute: 10,
+      },
+      audit_retention_days: state.auditRetentionDays,
+      version: "3.0.0",
+      network_feeds: 0,
+      login_challenge_enabled: state.loginChallengeEnabled,
+      ip_anonymization: state.ipAnonymization,
+      crypto: { suite: "v3", token_hash: "SHA3-512", password_kdf: "Argon2id", proof_of_work: "Argon2id memory-bound", pki: "ML-DSA-65" },
+    },
+    audit: state.audit.slice(0, 80),
+  };
+}
+
 async function handleAdmin(req, res, url) {
   const method = req.method || "GET";
   const parts = url.pathname.split("/").filter(Boolean); // api, v1, admin, ...
@@ -1201,7 +1765,7 @@ async function handleAdmin(req, res, url) {
   if (method === "GET" && route === "me") {
     const sess = requireAuth(req, res, { csrf: false });
     if (!sess) return;
-    return json(res, 200, { username: sess.username, csrf_token: sess.csrf, environment: "development", version: "1.0.0", base_url: `http://localhost:${PORT}` });
+    return json(res, 200, { username: sess.username, csrf_token: sess.csrf, environment: "development", version: "3.0.0", base_url: `http://localhost:${PORT}` });
   }
 
   // Every other admin route requires a session.
@@ -1456,7 +2020,23 @@ async function handleAdmin(req, res, url) {
       }
       const completed = totals.verified + totals.failed;
       totals.success_rate = completed > 0 ? totals.verified / completed : 0;
-      return json(res, 200, { ...base, totals, series, rate_limit_events: rateLimitEvents });
+      const dims = ["countries", "networks", "risk_flags", "agents", "failure_reasons", "browsers", "os", "devices"];
+      const breakdowns = {};
+      for (const dim of dims) {
+        const sums = new Map();
+        for (const part of parts) for (const row of part.breakdowns[dim] || []) sums.set(row.key, (sums.get(row.key) || 0) + row.count);
+        breakdowns[dim] = [...sums.entries()].map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count);
+      }
+      const comps = parts.map((p) => p.comparison).filter(Boolean);
+      let comparison = null;
+      if (comps.length) {
+        const prevRequests = comps.reduce((acc, c) => acc + c.requests, 0);
+        const prevVerified = comps.reduce((acc, c) => acc + c.verified, 0);
+        const prevBlocked = comps.reduce((acc, c) => acc + c.blocked, 0);
+        const prevRate = comps.reduce((acc, c) => acc + c.success_rate * Math.max(1, c.requests), 0) / Math.max(1, prevRequests);
+        comparison = { requests: prevRequests, verified: prevVerified, success_rate: prevRate, blocked: prevBlocked };
+      }
+      return json(res, 200, { ...base, totals, series, rate_limit_events: rateLimitEvents, breakdowns, comparison });
     }
     return json(res, 200, analyticsFor(siteId, range));
   }
@@ -1496,7 +2076,7 @@ async function handleAdmin(req, res, url) {
     if (q) list = list.filter((a) => (a.label + " " + a.pack + " " + a.category).toLowerCase().includes(q));
     list = [...list].sort((a, b) => (a.builtin === b.builtin ? 0 : a.builtin ? -1 : 1) || a.id.localeCompare(b.id));
     const total = list.length;
-    const page = list.slice(offset, offset + limit).map(({ id, site_id, pack, category: cat, label, mime, width, height, size_bytes, builtin, created_at }) => ({ id, site_id, pack, category: cat, label, mime, width, height, size_bytes, builtin, created_at }));
+    const page = list.slice(offset, offset + limit).map(({ id, site_id, pack, category: cat, label, mime, width, height, size_bytes, builtin, created_at, digest }) => ({ id, site_id, pack, category: cat, label, mime, width, height, size_bytes, builtin, created_at, digest: digest ?? "" }));
     let quota = null;
     if (siteId && findSite(siteId)) {
       quota = { used: state.assets.filter((a) => !a.builtin && a.site_id === siteId).length, limit: ASSET_QUOTA };
@@ -1533,8 +2113,8 @@ async function handleAdmin(req, res, url) {
     const pack = (fields.pack || "uploads").trim().slice(0, 64) || "uploads";
     const filename = (filePart.filename || "upload").replace(/\.[^.]+$/, "");
     const label = (fields.label || filename || "Uploaded image").trim().slice(0, 120);
-    const sha = crypto.createHash("sha256").update(filePart.data).digest("hex");
-    const existing = state.assets.find((a) => !a.builtin && a.site_id === siteId && a.sha256 === sha);
+    const digest = crypto.createHash("sha3-512").update(filePart.data).digest("hex");
+    const existing = state.assets.find((a) => !a.builtin && a.site_id === siteId && a.digest === digest);
     if (existing) {
       audit("asset.upload_skipped", "info", `Duplicate upload skipped for “${site.name}”`, { actor: sess.username, site_id: site.id, data: { site_id: site.id, filename: filePart.filename, reason: "duplicate" } });
       return json(res, 200, { imported: 0, skipped: 1, errors: [], assets: [] });
@@ -1554,13 +2134,12 @@ async function handleAdmin(req, res, url) {
       size_bytes: filePart.data.length,
       builtin: false,
       created_at: nowIso(),
-      sha256: sha,
+      digest,
     };
     state.assets.push(asset);
     state.uploads.set(asset.id, { buffer: Buffer.from(filePart.data), mime });
     audit("asset.uploaded", "info", `1 asset uploaded to “${site.name}”`, { actor: sess.username, site_id: site.id, data: { site_id: site.id, imported: 1, skipped: 0, filename: filePart.filename } });
-    const { sha256: _sha, ...view } = asset;
-    return json(res, 201, { imported: 1, skipped: 0, errors: [], assets: [view] });
+    return json(res, 201, { imported: 1, skipped: 0, errors: [], assets: [asset] });
   }
 
   if (seg[0] === "assets" && seg[1] && method === "DELETE") {
@@ -1591,34 +2170,290 @@ async function handleAdmin(req, res, url) {
   }
 
   if (route === "security" && method === "GET") {
+    return json(res, 200, securityBody());
+  }
+
+  if (route === "security/retention" && method === "POST") {
+    const { body } = await readJson(req);
+    if (!isPlainObject(body)) return apiError(res, 400, "invalid_request", "body must be a JSON object");
+    const days = body.audit_retention_days;
+    if (!Number.isInteger(days) || days < 7 || days > 365) return apiError(res, 422, "validation_failed", "audit_retention_days must be an integer between 7 and 365");
+    if (typeof body.ip_anonymization !== "boolean") return apiError(res, 422, "validation_failed", "ip_anonymization must be a boolean");
+    state.auditRetentionDays = days;
+    state.ipAnonymization = body.ip_anonymization;
+    audit("security.retention_updated", "warn", "Retention and IP anonymization settings updated", { actor: sess.username, data: { audit_retention_days: days, ip_anonymization: body.ip_anonymization } });
+    return json(res, 200, securityBody());
+  }
+
+  // ---- Policy presets + rule evaluation ------------------------------------
+  if (route === "policies/presets" && method === "GET") {
+    return json(res, 200, { presets: policyPresetConfigs() });
+  }
+
+  if (seg[0] === "sites" && seg[1] && seg[2] === "policies" && seg[3] === "evaluate" && seg.length === 4 && method === "POST") {
+    const site = findSite(seg[1]);
+    if (!site) return apiError(res, 404, "not_found", "site not found");
+    const { body } = await readJson(req);
+    if (!isPlainObject(body)) return apiError(res, 400, "invalid_request", "body must be a JSON object");
+    const request = isPlainObject(body.request) ? body.request : null;
+    if (!request) return apiError(res, 422, "validation_failed", "request must be a JSON object");
+    if (typeof body.expression === "string") {
+      try {
+        return json(res, 200, { matched: Boolean(evalExpressionMock(body.expression, request)) });
+      } catch (err) {
+        return json(res, 200, { matched: false, expression_error: err instanceof Error ? err.message : "invalid expression" });
+      }
+    }
+    const policy = body.policy !== undefined ? body.policy : site.config.policies;
+    const pErr = validatePoliciesConfig(policy);
+    if (pErr) return apiError(res, 422, "validation_failed", pErr);
+    const decision = evaluatePolicyMock(policy, request);
+    return json(res, 200, { decision });
+  }
+
+  // ---- Scoped API keys ----------------------------------------------------
+  if (route === "api-keys" && method === "GET") {
+    return json(res, 200, { api_keys: state.apiKeys.map(apiKeyView) });
+  }
+
+  if (route === "api-keys" && method === "POST") {
+    const { body } = await readJson(req);
+    if (!isPlainObject(body)) return apiError(res, 400, "invalid_request", "body must be a JSON object");
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    if (!name) return apiError(res, 422, "validation_failed", "name is required");
+    if (name.length > 80) return apiError(res, 422, "validation_failed", "name must be at most 80 characters");
+    const scope = body.scope === undefined ? "read" : body.scope;
+    if (!API_KEY_SCOPES.includes(scope)) return apiError(res, 422, "validation_failed", "scope must be read, site or full");
+    const token = `vak_${randB64u(24).replace(/[^A-Za-z0-9]/g, "").slice(0, 32)}`;
+    const key = {
+      id: `ak_${randHex(6)}`,
+      name,
+      prefix: token.slice(0, 11),
+      scope,
+      created_at: nowIso(),
+      last_used_at: null,
+      revoked_at: null,
+      token_hash: crypto.createHash("sha3-512").update(token).digest("hex"),
+    };
+    state.apiKeys.unshift(key);
+    audit("apikey.created", "info", `Scoped API key “${name}” created (${scope})`, { actor: sess.username, data: { api_key_id: key.id, scope } });
+    return json(res, 201, { key: apiKeyView(key), token });
+  }
+
+  if (seg[0] === "api-keys" && seg[1] && seg.length === 2 && method === "DELETE") {
+    const key = state.apiKeys.find((k) => k.id === seg[1]);
+    if (!key) return apiError(res, 404, "not_found", "API key not found");
+    if (!key.revoked_at) {
+      key.revoked_at = nowIso();
+      audit("apikey.revoked", "warn", `Scoped API key “${key.name}” revoked`, { actor: sess.username, data: { api_key_id: key.id } });
+    }
+    res.writeHead(204, { "Cache-Control": "no-store" });
+    return res.end();
+  }
+
+  // ---- Webhooks ------------------------------------------------------------
+  if (route === "webhooks" && method === "GET") {
+    return json(res, 200, { webhooks: state.webhooks.map(webhookView) });
+  }
+
+  if (route === "webhooks" && method === "POST") {
+    const { body } = await readJson(req);
+    if (!isPlainObject(body)) return apiError(res, 400, "invalid_request", "body must be a JSON object");
+    const url = typeof body.url === "string" ? body.url.trim() : "";
+    let urlOk = false;
+    try {
+      const u = new URL(url);
+      urlOk = (u.protocol === "https:" || u.protocol === "http:") && u.host !== "";
+    } catch {
+      urlOk = false;
+    }
+    if (!urlOk || url.length > 512) return apiError(res, 422, "validation_failed", "url must be a valid http(s) URL");
+    const description = typeof body.description === "string" ? body.description.trim() : "";
+    if (description.length > 120) return apiError(res, 422, "validation_failed", "description must be at most 120 characters");
+    const events = Array.isArray(body.events) ? body.events.filter((e) => typeof e === "string") : [];
+    if (events.length === 0) return apiError(res, 422, "validation_failed", "events must contain at least one event");
+    for (const e of events) if (!WEBHOOK_EVENTS.includes(e)) return apiError(res, 422, "validation_failed", `unsupported webhook event "${e}"`);
+    const secret = `whsec_${randB64u(24).replace(/[^A-Za-z0-9]/g, "").slice(0, 32)}`;
+    const webhook = {
+      id: `wh_${randHex(6)}`,
+      url,
+      description,
+      events,
+      enabled: true,
+      created_at: nowIso(),
+      secret_prefix: secret.slice(0, 14),
+      last_delivery_at: null,
+      last_status: null,
+    };
+    state.webhooks.unshift(webhook);
+    audit("webhook.created", "info", `Webhook created for ${url}`, { actor: sess.username, data: { webhook_id: webhook.id, events } });
+    return json(res, 201, { webhook: webhookView(webhook), secret });
+  }
+
+  if (seg[0] === "webhooks" && seg[1] && seg.length === 2) {
+    const webhook = state.webhooks.find((w) => w.id === seg[1]);
+    if (!webhook) return apiError(res, 404, "not_found", "webhook not found");
+    if (method === "PATCH") {
+      const { body } = await readJson(req);
+      if (!isPlainObject(body)) return apiError(res, 400, "invalid_request", "body must be a JSON object");
+      for (const k of Object.keys(body)) if (!["enabled", "events"].includes(k)) return apiError(res, 422, "invalid_request", `unknown field "${k}"`);
+      if (body.enabled !== undefined) {
+        if (typeof body.enabled !== "boolean") return apiError(res, 422, "validation_failed", "enabled must be a boolean");
+        webhook.enabled = body.enabled;
+      }
+      if (body.events !== undefined) {
+        const events = Array.isArray(body.events) ? body.events.filter((e) => typeof e === "string") : [];
+        if (events.length === 0) return apiError(res, 422, "validation_failed", "events must contain at least one event");
+        for (const e of events) if (!WEBHOOK_EVENTS.includes(e)) return apiError(res, 422, "validation_failed", `unsupported webhook event "${e}"`);
+        webhook.events = events;
+      }
+      return json(res, 200, { webhook: webhookView(webhook) });
+    }
+    if (method === "DELETE") {
+      state.webhooks = state.webhooks.filter((w) => w.id !== webhook.id);
+      audit("webhook.deleted", "info", `Webhook for ${webhook.url} deleted`, { actor: sess.username, data: { webhook_id: webhook.id } });
+      res.writeHead(204, { "Cache-Control": "no-store" });
+      return res.end();
+    }
+  }
+
+  // ---- Share links ---------------------------------------------------------
+  if (seg[0] === "sites" && seg[1] && seg[2] === "share-links" && (seg.length === 3 || seg.length === 4)) {
+    const site = findSite(seg[1]);
+    if (!site) return apiError(res, 404, "not_found", "site not found");
+    let list = state.shareLinks.get(site.id) || [];
+    if (seg.length === 3 && method === "GET") {
+      return json(res, 200, { share_links: list.map(shareLinkView) });
+    }
+    if (seg.length === 3 && method === "POST") {
+      const { body } = await readJson(req);
+      if (!isPlainObject(body)) return apiError(res, 400, "invalid_request", "body must be a JSON object");
+      const label = typeof body.label === "string" ? body.label.trim() : "";
+      if (!label) return apiError(res, 422, "validation_failed", "label is required");
+      if (label.length > 80) return apiError(res, 422, "validation_failed", "label must be at most 80 characters");
+      let days = body.expires_in_days;
+      if (days === undefined) days = null;
+      if (days !== null && (!Number.isInteger(days) || days < 1 || days > 365)) return apiError(res, 422, "validation_failed", "expires_in_days must be null or an integer from 1 to 365");
+      const token = `shr_${randHex(16)}`;
+      const now = Date.now();
+      const link = {
+        id: `sh_${randHex(6)}`,
+        label,
+        token,
+        url: `${markerBase()}/share/${token}`,
+        created_at: iso(now),
+        expires_at: days === null ? null : iso(now + days * 86400000),
+        views: 0,
+        active: true,
+      };
+      list = [link, ...list];
+      state.shareLinks.set(site.id, list);
+      audit("share_link.created", "info", `Share link “${label}” created for “${site.name}”`, { actor: sess.username, site_id: site.id, data: { share_link_id: link.id } });
+      return json(res, 201, { link: shareLinkView(link) });
+    }
+    if (seg.length === 4 && method === "DELETE") {
+      const link = list.find((l) => l.id === seg[3]);
+      if (!link) return apiError(res, 404, "not_found", "share link not found");
+      link.active = false;
+      state.shareLinks.set(site.id, list);
+      audit("share_link.revoked", "warn", `Share link “${link.label}” revoked for “${site.name}”`, { actor: sess.username, site_id: site.id, data: { share_link_id: link.id } });
+      res.writeHead(204, { "Cache-Control": "no-store" });
+      return res.end();
+    }
+    return apiError(res, 405, "method_not_allowed", "method not allowed");
+  }
+
+  // ---- Edge verification key ----------------------------------------------
+  if (seg[0] === "sites" && seg[1] && seg[2] === "edge" && seg.length === 3 && method === "GET") {
+    const site = findSite(seg[1]);
+    if (!site) return apiError(res, 404, "not_found", "site not found");
+    const seed = hashSeed(`edge:${site.id}`);
+    const r = rng(seed);
+    const hex = (n) => Array.from({ length: n }, () => Math.floor(r() * 16).toString(16)).join("");
     return json(res, 200, {
-      posture: {
-        environment: "development",
-        base_url: `http://localhost:${PORT}`,
-        tls_mode: "off",
-        https: false,
-        admin_username: state.admin.username,
-        admin_password_source: "config",
-        token_ttl_seconds: 120,
-        session_ttl_seconds: SESSION_TTL_MS / 1000,
-        trusted_proxies: 0,
-        cookie_secure: false,
-        cookie_samesite: "Strict",
-        rate_limits: {
-          challenge_per_minute_ip: 30,
-          challenge_per_minute_session: 12,
-          verify_per_minute_session: 30,
-          verify_per_minute_ip: 60,
-          siteverify_per_minute: 600,
-          admin_login_per_minute: 10,
-        },
-        audit_retention_days: 30,
-        version: "1.0.0",
-        network_feeds: 0,
-        login_challenge_enabled: state.loginChallengeEnabled,
+      edge: {
+        algorithm: "ML-DSA-65",
+        key_id: `edge_${hex(10)}`,
+        public_key: `mldsa65_${hex(64)}`,
+        verify_url: `${markerBase()}/api/v1/edge/verify`,
+        header: "X-Verity-Edge-Signature",
+        clock_skew_seconds: 60,
       },
-      audit: state.audit.slice(0, 80),
     });
+  }
+
+  // ---- Accounts ------------------------------------------------------------
+  if (route === "accounts" && method === "GET") {
+    const siteId = url.searchParams.get("site_id") || "";
+    if (siteId && !findSite(siteId)) return apiError(res, 404, "not_found", "site not found");
+    const list = siteId ? state.accounts.get(siteId) || [] : [...state.accounts.values()].flat();
+    return json(res, 200, { accounts: list.map(accountView), total: list.length });
+  }
+
+  if (route === "accounts/report" && method === "POST") {
+    const { body } = await readJson(req);
+    if (!isPlainObject(body)) return apiError(res, 400, "invalid_request", "body must be a JSON object");
+    const site = typeof body.site_id === "string" ? findSite(body.site_id) : null;
+    if (!site) return apiError(res, 422, "validation_failed", "site_id must reference an existing site");
+    const rawUa = typeof body.user_agent === "string" ? body.user_agent.trim() : "";
+    if (rawUa.length < 1 || rawUa.length > 512) return apiError(res, 422, "validation_failed", "user_agent must be 1–512 characters");
+    const ip = typeof body.ip === "string" ? body.ip.trim() : "";
+    if (!ip || isIP(ip) === 0) return apiError(res, 422, "validation_failed", "ip must be a valid IPv4 or IPv6 address");
+    const accountId = typeof body.account_id === "string" ? body.account_id : "";
+    if (!accountId) return apiError(res, 422, "validation_failed", "account_id is required");
+    const list = state.accounts.get(site.id) || [];
+    const account = list.find((a) => a.id === accountId || a.external_id === accountId);
+    if (!account) return apiError(res, 404, "not_found", "account not found");
+    const event = typeof body.event === "string" && body.event.trim() ? body.event.trim() : "login";
+    if (event.length > 40) return apiError(res, 422, "validation_failed", "event must be at most 40 characters");
+    const note = typeof body.note === "string" ? body.note.trim().slice(0, 200) : "";
+    let score = account.risk_score;
+    const reasons = [];
+    const eventBumps = { login_failed: 18, mfa_failed: 14, password_reset: 8, signup: 6, login: 1, checkout: 3, profile_update: 2 };
+    if (event in eventBumps) {
+      score += eventBumps[event];
+      reasons.push(`Event “${event}” (+${eventBumps[event]})`);
+    } else {
+      score += 4;
+      reasons.push(`Event “${event}” (+4)`);
+    }
+    const automated = /headless|curl|python|go-http|okhttp|playwright|puppeteer|selenium|wget|node-fetch/i.test(rawUa);
+    if (automated) {
+      score += 40;
+      reasons.push("Automation or HTTP-library signature in User-Agent (+40)");
+    } else {
+      reasons.push("Browser-like User-Agent (no automation markers)");
+    }
+    if (ip.includes(":")) {
+      reasons.push("IPv6 address bucketed to /64 before storage");
+    }
+    if (account.status === "blocked") {
+      score += 10;
+      reasons.push("Account is already blocked (+10)");
+    } else if (account.status === "restricted" || account.status === "watch") {
+      score += 6;
+      reasons.push(`Account is on ${account.status} status (+6)`);
+    }
+    if (note) reasons.push(`Note: ${note}`);
+    score = Math.max(0, Math.min(100, Math.round(score)));
+    const verdict = score >= 75 ? "block" : score >= 35 ? "challenge" : "allow";
+    reasons.push(`Final score ${score} → ${verdict}`);
+    account.risk_score = score;
+    account.events_count += 1;
+    account.last_seen_at = nowIso();
+    account.status = verdict === "block" ? "blocked" : verdict === "challenge" ? (score >= 55 ? "restricted" : "watch") : "active";
+    state.accounts.set(site.id, list);
+    audit("account.report_simulated", "info", `Account report simulated for “${account.external_id || account.id}” → ${verdict}`, { actor: sess.username, site_id: site.id, data: { account_id: account.id, event, verdict, score } });
+    return json(res, 200, { verdict, score, reasons, account: accountView(account), matched_rule_index: -1 });
+  }
+
+  // ---- Live event stream ----------------------------------------------------
+  if (route === "events/live" && method === "GET") {
+    const siteId = url.searchParams.get("site_id") || "";
+    if (siteId && siteId !== "all" && !findSite(siteId)) return apiError(res, 404, "not_found", "site not found");
+    const limitRaw = Number(url.searchParams.get("limit") || 20);
+    const limit = Number.isFinite(limitRaw) ? Math.min(50, Math.max(1, Math.floor(limitRaw))) : 20;
+    return json(res, 200, { events: liveEventsFor(siteId, limit) });
   }
 
   return apiError(res, 404, "not_found", "unknown admin endpoint");
@@ -1700,7 +2535,7 @@ async function handlePublic(req, res, url) {
     if (!asset) return apiError(res, 404, "not_found", "asset not found");
     const upload = state.uploads.get(asset.id);
     if (upload) {
-      res.writeHead(200, { "Content-Type": upload.mime, "Content-Length": upload.buffer.length, "Cache-Control": "public, max-age=3600", ETag: `"${crypto.createHash("sha1").update(upload.buffer).digest("hex")}"` });
+      res.writeHead(200, { "Content-Type": upload.mime, "Content-Length": upload.buffer.length, "Cache-Control": "public, max-age=3600", ETag: `"${crypto.createHash("sha3-512").update(upload.buffer).digest("hex")}"` });
       return res.end(upload.buffer);
     }
     const svg = builtinSvg(asset);

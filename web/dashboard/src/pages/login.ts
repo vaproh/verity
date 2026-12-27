@@ -88,7 +88,7 @@ function brandPanel(): HTMLElement {
     h(
       "div",
       { class: "login__brand-top" },
-      h("div", { class: "login__wordmark" }, brandMark(30), h("span", { text: "Verity" }), h("span", { class: "brand-tag", text: "CONSOLE" })),
+      h("div", { class: "login__wordmark" }, brandMark(30), h("span", { text: "Verity" }), h("span", { class: "brand-tag", text: "CONSOLE" }), h("span", { class: "brand-tag brand-tag--v3", text: "v3" })),
       h("span", { class: "login__edition", text: "Admin console" }),
     ),
     h(

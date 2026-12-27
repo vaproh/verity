@@ -158,6 +158,36 @@ export function spinner(label = "Loading"): HTMLElement {
   return h("span", { class: "spinner", attrs: { role: "status", "aria-label": label } });
 }
 
+/**
+ * Animate a numeric text element up to `target`. Respects prefers-reduced-motion
+ * and the console motion preference via <html data-animations="off">.
+ */
+export function countUp(el: HTMLElement, target: number, format: (n: number) => string, duration = 700): void {
+  const final = format(target);
+  el.dataset.countTarget = String(target);
+  if (!Number.isFinite(target) || document.documentElement.dataset.animations === "off" || typeof requestAnimationFrame !== "function") {
+    el.textContent = final;
+    return;
+  }
+  const start = performance.now();
+  const tick = (now: number): void => {
+    const progress = Math.min(1, (now - start) / duration);
+    const eased = 1 - (1 - progress) ** 3;
+    el.textContent = progress >= 1 ? final : format(target * eased);
+    if (progress < 1 && el.isConnected) requestAnimationFrame(tick);
+    else if (el.isConnected) el.textContent = final;
+  };
+  el.textContent = format(0);
+  requestAnimationFrame(tick);
+}
+
+/** Animated numeric span helper for KPI tiles. */
+export function countNumber(value: number, format: (n: number) => string, cls = ""): HTMLSpanElement {
+  const el = h("span", { class: `count-num ${cls}`.trim() });
+  countUp(el, value, format);
+  return el;
+}
+
 export function loadingBlock(label = "Loading…"): HTMLElement {
   return h("div", { class: "loading-block", attrs: { role: "status" } }, spinner(label), h("span", { text: label }));
 }

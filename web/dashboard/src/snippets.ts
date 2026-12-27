@@ -202,6 +202,12 @@ export interface WidgetRenderOptions {
   /** Renders the verified state only: the preview never fetches or creates challenges. */
   preview: boolean;
   verificationMode?: "checkbox" | "inline";
+  trigger?: WidgetConfig["trigger"];
+  density?: WidgetConfig["density"];
+  shape?: WidgetConfig["shape"];
+  position?: WidgetConfig["position"];
+  accent?: string;
+  successAnimation?: boolean;
 }
 
 /**
@@ -223,6 +229,11 @@ export function buildPreviewOptions(args: {
     theme,
     size: widget.size,
     verificationMode: widget.verification_mode === "inline" ? "inline" : "checkbox",
+    trigger: widget.trigger === "floating" ? "floating" : "inline",
+    density: widget.density === "compact" || widget.density === "spacious" ? widget.density : "comfortable",
+    shape: widget.shape === "square" || widget.shape === "pill" ? widget.shape : "rounded",
+    position: widget.position,
+    successAnimation: widget.success_animation !== false,
     colors: { ...widget.colors },
     radius: widget.radius,
     branding: widget.branding,
@@ -233,6 +244,7 @@ export function buildPreviewOptions(args: {
   if (widget.font) opts.font = widget.font;
   if (widget.logo) opts.logo = widget.logo;
   if (widget.background) opts.background = widget.background;
+  if (widget.accent) opts.accent = widget.accent;
   return opts;
 }
 

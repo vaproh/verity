@@ -18,6 +18,8 @@ import { mount as mountIntelligence } from "./pages/intelligence";
 import { mount as mountAssets } from "./pages/assets";
 import { mount as mountAccess } from "./pages/access";
 import { mount as mountSecurity } from "./pages/security";
+import { mount as mountIntegrations } from "./pages/integrations";
+import { mount as mountAccounts } from "./pages/accounts";
 
 initTheme();
 
@@ -31,7 +33,9 @@ const PAGE_MOUNTS: Record<ConsolePage, PageMount> = {
   intelligence: mountIntelligence,
   assets: mountAssets,
   access: mountAccess,
+  integrations: mountIntegrations,
   security: mountSecurity,
+  accounts: mountAccounts,
 };
 
 interface Shell {
@@ -166,7 +170,14 @@ function buildShell(): void {
     nav.append(list);
   }
 
-  const brand = h("a", { class: "sidebar__brand", attrs: { href: "#/overview" } }, brandMark(30), h("span", { class: "brand-name", text: "Verity" }), h("span", { class: "brand-tag", text: "CONSOLE" }));
+  const brand = h(
+    "a",
+    { class: "sidebar__brand", attrs: { href: "#/overview" } },
+    brandMark(30),
+    h("span", { class: "brand-name", text: "Verity" }),
+    h("span", { class: "brand-tag", text: "CONSOLE" }),
+    h("span", { class: "brand-tag brand-tag--v3", text: "v3", title: "Verity v3 crypto core" }),
+  );
   const sidebar = h(
     "aside",
     { class: "sidebar", id: "sidebar", attrs: { "aria-label": "Sidebar" } },
@@ -352,7 +363,7 @@ function renderPage(page: ConsolePage): void {
   s.topAction.replaceChildren();
   s.content.replaceChildren();
 
-  const root = h("div", { class: "page-root" });
+  const root = h("div", { class: "page-root", dataset: { page: page } });
   s.content.append(root);
 
   const ctx: PageCtx = {

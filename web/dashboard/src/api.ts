@@ -21,6 +21,18 @@ import {
   normalizeSiteList,
   normalizeTraffic,
   normalizeUploadResult,
+  normalizePolicyEvaluation,
+  normalizePolicyConfig,
+  normalizeApiKeyList,
+  normalizeApiKeyCreated,
+  normalizeWebhookList,
+  normalizeWebhookCreated,
+  normalizeShareLinkList,
+  normalizeShareLinkCreated,
+  normalizeEdgeInfo,
+  normalizeAccountList,
+  normalizeAccountVerdict,
+  normalizeLiveEvents,
   pickBool,
   pickStr,
   type AgentSimulation,
@@ -41,6 +53,18 @@ import {
   type SiteConfig,
   type TrafficMode,
   type TrafficState,
+  type PolicyEvaluation,
+  type PolicyConfig,
+  type ApiKeyItem,
+  type ApiKeyCreated,
+  type ApiKeyScope,
+  type WebhookItem,
+  type WebhookCreated,
+  type ShareLinkItem,
+  type EdgeInfo,
+  type AccountList,
+  type AccountVerdict,
+  type LiveEvent,
 } from "./data";
 
 export class ApiError extends Error {
@@ -327,5 +351,82 @@ export const api = {
 
   async deleteIntegrity(siteId: string, itemId: string): Promise<void> {
     await request<void>("DELETE", `/sites/${encodeURIComponent(siteId)}/integrity/${encodeURIComponent(itemId)}`);
+  },
+
+  async evaluatePolicy(siteId: string, context: Record<string, unknown>, policy?: PolicyConfig, signal?: AbortSignal): Promise<PolicyEvaluation> {
+    const body: Record<string, unknown> = { request: context };
+    if (policy !== undefined) body.policy = policy;
+    return normalizePolicyEvaluation(await request<unknown>("POST", `/sites/${encodeURIComponent(siteId)}/policies/evaluate`, { body, signal }));
+  },
+
+  async listPolicyPresets(signal?: AbortSignal): Promise<Record<string, PolicyConfig>> {
+    const raw = asObj(await request<unknown>("GET", "/policies/presets", { signal }));
+    const presets = asObj(raw.presets);
+    const out: Record<string, PolicyConfig> = {};
+    for (const [id, preset] of Object.entries(presets)) {
+      if (preset && typeof preset === "object") out[id] = normalizePolicyConfig(preset);
+    }
+    return out;
+  },
+
+  async liveEvents(siteId: string | null, limit = 20, signal?: AbortSignal): Promise<LiveEvent[]> {
+    return normalizeLiveEvents(await request<unknown>("GET", "/events/live", { query: { site_id: siteId ?? undefined, limit }, signal }));
+  },
+
+  async listAccounts(siteId: string | null, signal?: AbortSignal): Promise<AccountList> {
+    return normalizeAccountList(await request<unknown>("GET", "/accounts", { query: { site_id: siteId ?? undefined }, signal }));
+  },
+
+  async reportAccount(input: Record<string, unknown>): Promise<AccountVerdict> {
+    return normalizeAccountVerdict(await request<unknown>("POST", "/accounts/report", { body: input }));
+  },
+
+  async listApiKeys(signal?: AbortSignal): Promise<ApiKeyItem[]> {
+    return normalizeApiKeyList(await request<unknown>("GET", "/api-keys", { signal }));
+  },
+
+  async createApiKey(name: string, scope: ApiKeyScope): Promise<ApiKeyCreated> {
+    return normalizeApiKeyCreated(await request<unknown>("POST", "/api-keys", { body: { name, scope } }));
+  },
+
+  async revokeApiKey(id: string): Promise<void> {
+    await request<void>("DELETE", `/api-keys/${encodeURIComponent(id)}`);
+  },
+
+  async listWebhooks(signal?: AbortSignal): Promise<WebhookItem[]> {
+    return normalizeWebhookList(await request<unknown>("GET", "/webhooks", { signal }));
+  },
+
+  async createWebhook(input: { url: string; description: string; events: string[] }): Promise<WebhookCreated> {
+    return normalizeWebhookCreated(await request<unknown>("POST", "/webhooks", { body: input }));
+  },
+
+  async updateWebhook(id: string, patch: { enabled?: boolean; events?: string[] }): Promise<WebhookItem> {
+    const raw = asObj(await request<unknown>("PATCH", `/webhooks/${encodeURIComponent(id)}`, { body: patch }));
+    return normalizeWebhookList({ webhooks: [asObj(raw.webhook ?? raw)] })[0]!;
+  },
+
+  async deleteWebhook(id: string): Promise<void> {
+    await request<void>("DELETE", `/webhooks/${encodeURIComponent(id)}`);
+  },
+
+  async listShareLinks(siteId: string, signal?: AbortSignal): Promise<ShareLinkItem[]> {
+    return normalizeShareLinkList(await request<unknown>("GET", `/sites/${encodeURIComponent(siteId)}/share-links`, { signal }));
+  },
+
+  async createShareLink(siteId: string, label: string, expiresInDays: number | null): Promise<ShareLinkItem> {
+    return normalizeShareLinkCreated(await request<unknown>("POST", `/sites/${encodeURIComponent(siteId)}/share-links`, { body: { label, expires_in_days: expiresInDays } }));
+  },
+
+  async revokeShareLink(siteId: string, id: string): Promise<void> {
+    await request<void>("DELETE", `/sites/${encodeURIComponent(siteId)}/share-links/${encodeURIComponent(id)}`);
+  },
+
+  async edgeInfo(siteId: string, signal?: AbortSignal): Promise<EdgeInfo | null> {
+    return normalizeEdgeInfo(await request<unknown>("GET", `/sites/${encodeURIComponent(siteId)}/edge`, { signal }));
+  },
+
+  async setSecurityRetention(auditRetentionDays: number, ipAnonymization: boolean): Promise<SecurityInfo> {
+    return normalizeSecurity(await request<unknown>("POST", "/security/retention", { body: { audit_retention_days: auditRetentionDays, ip_anonymization: ipAnonymization } }));
   },
 };

@@ -35,7 +35,12 @@ export type IconName =
   | "sliders"
   | "arrowUpRight"
   | "lock"
-  | "image";
+  | "image"
+  | "accounts"
+  | "integrations"
+  | "download"
+  | "arrowUp"
+  | "arrowDown";
 
 const ICONS: Record<IconName, string> = {
   overview:
@@ -76,6 +81,11 @@ const ICONS: Record<IconName, string> = {
   arrowUpRight: '<path d="M7 17 17 7"/><path d="M8 7h9v9"/>',
   lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/><path d="M12 14.5v2.2"/>',
   image: '<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="8.5" cy="10" r="1.6"/><path d="M21 15.5l-4.8-4.8L8.5 19.5"/>',
+  accounts: '<circle cx="9" cy="8" r="3.2"/><path d="M3.2 19.5c.6-3.1 3-5 5.8-5s5.2 1.9 5.8 5"/><circle cx="17.2" cy="9.2" r="2.4"/><path d="M16.2 14.7c2.4.2 4 1.8 4.5 4.3"/>',
+  integrations: '<path d="M9.5 14.5 14.5 9.5"/><path d="M7.6 12.4 5.9 14a3.2 3.2 0 0 0 4.5 4.5l1.6-1.7"/><path d="M16.4 11.6 18.1 10a3.2 3.2 0 0 0-4.5-4.5l-1.6 1.7"/><path d="M4 4l3 .6"/><path d="M20 20l-3-.6"/>',
+  download: '<path d="M12 4v11"/><path d="M7.5 10.8 12 15.3l4.5-4.5"/><path d="M4.5 19.5h15"/>',
+  arrowUp: '<path d="M12 19V5"/><path d="M6.5 10.5 12 5l5.5 5.5"/>',
+  arrowDown: '<path d="M12 5v14"/><path d="M6.5 13.5 12 19l5.5-5.5"/>',
 };
 
 const SVG_NS = "http://www.w3.org/2000/svg";

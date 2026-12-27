@@ -191,7 +191,8 @@ function makeChallenge(sitekey, body) {
   else if (sitekey === "pub_expired") type = "arithmetic";
   else if (sitekey === "pub_verify_ratelimit") type = "arithmetic";
 
-  const expiresIn = sitekey === "pub_expired" ? 1 : 120;
+  // Expire only the initial challenge so "Try again" produces a usable prompt.
+  const expiresIn = sitekey === "pub_expired" ? (body.session ? 120 : 1) : 120;
   const expiresAt = nowSec() + expiresIn;
   const maxAttempts = 3;
   const record = {

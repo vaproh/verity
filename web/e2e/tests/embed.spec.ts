@@ -273,6 +273,29 @@ test.describe("embedded widget against the real Verity server", () => {
     expect((await direct.json()).error.code).toBe("origin_not_allowed");
   });
 
+  test("floating trigger and v3 widget customization options", async ({ browser, request }) => {
+    const site = await createSite(admin, "e2e-floating", {
+      origins: [CUSTOMER],
+      risk: PASSIVE_RISK,
+      widget: { trigger: "floating", shape: "pill", density: "compact", position: "bottom-left", accent: "#0f766e", success_animation: false },
+    });
+    const context = await browser.newContext({ userAgent: DESKTOP_CHROME_UA, viewport: { width: 900, height: 700 } });
+    const page = await context.newPage();
+    await page.goto(`${CUSTOMER}/embed.html?sitekey=${site.publicKey}&api=${encodeURIComponent(API)}&action=signup`);
+    const fab = page.locator(".v-fab");
+    await expect(fab).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator(".v-root")).toHaveAttribute("data-trigger", "floating");
+    await expect(page.locator(".v-root")).toHaveAttribute("data-shape", "pill");
+    await expect(page.locator(".v-root")).toHaveAttribute("data-position", "bottom-left");
+    await fab.click();
+    const start = page.locator(".v-root .v-turnstile");
+    await expect(start).toBeVisible({ timeout: 10_000 });
+    await start.click();
+    const token = await waitForToken(page);
+    expect((await siteverify(request, site.secretKey, token)).success).toBe(true);
+    await context.close();
+  });
+
   test("admin API smoke: create, rotate keys, analytics and decisions reflect real traffic", async ({ request }) => {
     const res = await admin.ctx.get("/api/v1/admin/analytics?range=24h");
     expect(res.status()).toBe(200);

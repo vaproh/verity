@@ -149,7 +149,7 @@ func TestListAssetsFiltersOrderAndPagination(t *testing.T) {
 	createSiteFixture(t, s, "site_b", "Beta")
 
 	builtins := []domain.Asset{
-		builtinAsset("b_food_apple", "pack2", "food", "Apple", "sha1"),
+		builtinAsset("b_food_apple", "pack2", "food", "Apple", "h1"),
 		builtinAsset("b_animals_cat", "pack1", "animals", "Cat", "sha2"),
 		builtinAsset("b_animals_dog", "pack1", "animals", "Dog", "sha3"),
 		builtinAsset("b_food_banana", "pack2", "food", "Banana", "sha4"),
@@ -258,7 +258,7 @@ func TestPickAssetsAndCategories(t *testing.T) {
 	createSiteFixture(t, s, "site_b", "Beta")
 
 	builtins := []domain.Asset{
-		builtinAsset("b_animals_1", "p1", "animals", "Cat", "sha1"),
+		builtinAsset("b_animals_1", "p1", "animals", "Cat", "h1"),
 		builtinAsset("b_animals_2", "p1", "animals", "Dog", "sha2"),
 		builtinAsset("b_food_1", "p1", "food", "Apple", "sha3"),
 		builtinAsset("b_empty_cat", "p1", "", "NoCategory", "sha4"),

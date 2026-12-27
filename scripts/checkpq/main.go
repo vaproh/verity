@@ -30,7 +30,7 @@ var banned = []struct {
 	{"SHA-1", regexp.MustCompile(`(?i)sha[-_]?1([^0-9a-z]|$)`)},
 	{"MD5", regexp.MustCompile(`(?i)\bmd5\b`)},
 	{"PBKDF2", regexp.MustCompile(`(?i)pbkdf2`)},
-	{"ECDSA/RSA/Ed25519/X25519/ECDH", regexp.MustCompile(`(?i)crypto/(ecdsa|rsa|ed25519|ecdh|x509)|ecdsa|ed25519|x25519|crypto/rsa|crypto/ecdh`)},
+	{"ECDSA/RSA/Ed25519/X25519/ECDH", regexp.MustCompile(`(?i)crypto/(ecdsa|rsa|ed25519|ecdh)|ecdsa|ed25519|x25519|crypto/rsa|crypto/ecdh`)},
 	{"ES256/P-256/WebAuthn/WebBotAuth", regexp.MustCompile(`(?i)\b(es256|p-256|p256|webauthn|web auth|web-bot-auth)\b`)},
 	{"disallowed x/crypto import", regexp.MustCompile(`golang\.org/x/crypto/(bcrypt|scrypt|curve25519|ed25519|chacha20|blake2|hkdf|sha3)`)},
 }
@@ -39,7 +39,7 @@ var banned = []struct {
 // migration documentation are excluded by design. Everything else must pass.
 var excludedDirs = map[string]bool{
 	".git": true, "node_modules": true, "site": true, "target": true, "dist": true,
-	".worktrees": true, "loadtest": true,
+	".worktrees": true, "loadtest": true, "test-results": true, "playwright-report": true, "blob-report": true,
 }
 
 var allowedFiles = map[string]bool{

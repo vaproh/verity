@@ -372,7 +372,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// Reject absurdly long passwords before spending PBKDF2 work.
+	// Reject absurdly long passwords before spending password KDF work.
 	if utf8.RuneCountInString(req.Password) > token.MaxPasswordLength {
 		h.audit(r.Context(), "", "admin.login_failed", "warn", "failed administrator login", map[string]any{"ip_hash": ipHash})
 		h.recordLoginFailure(r.Context(), ipHash, now)

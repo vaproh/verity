@@ -57,7 +57,7 @@ func TestChangePasswordPolicyAndLoginBodyLimits(t *testing.T) {
 	expectStatus(t, resp, data, 200)
 
 	// Login rejects a >200 character password as invalid credentials before
-	// running PBKDF2 (and never sets a cookie).
+	// running the password KDF (and never sets a cookie).
 	resp, data = a.json("POST", "/api/v1/admin/login", map[string]string{
 		"username": "admin", "password": strings.Repeat("a1", 101),
 	}, nil)

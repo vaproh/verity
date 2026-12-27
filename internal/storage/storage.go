@@ -252,6 +252,34 @@ type Store interface {
 	// rate limit events older than 7 days, and open challenges that expired more
 	// than 24h ago.
 	Cleanup(ctx context.Context, now time.Time, retentionDays int) error
+
+	// --- Platform: API keys, webhooks, share links, accounts, form proxy ---
+
+	CreateAPIKey(ctx context.Context, k *domain.AdminAPIKey) error
+	ListAPIKeys(ctx context.Context) ([]domain.AdminAPIKey, error)
+	GetAPIKeyByHash(ctx context.Context, tokenHash string) (*domain.AdminAPIKey, error)
+	TouchAPIKey(ctx context.Context, id string, now time.Time) error
+	RevokeAPIKey(ctx context.Context, id string, now time.Time) (bool, error)
+
+	CreateWebhook(ctx context.Context, w *domain.Webhook) error
+	// ListWebhooks returns all webhooks when siteID is empty.
+	ListWebhooks(ctx context.Context, siteID string) ([]domain.Webhook, error)
+	DeleteWebhook(ctx context.Context, id string) (bool, error)
+
+	CreateShareLink(ctx context.Context, l *domain.ShareLink) error
+	// ListShareLinks returns all links when siteID is empty.
+	ListShareLinks(ctx context.Context, siteID string) ([]domain.ShareLink, error)
+	GetShareLinkByHash(ctx context.Context, tokenHash string) (*domain.ShareLink, error)
+	DeleteShareLink(ctx context.Context, id string) (bool, error)
+
+	// UpsertAccount inserts or refreshes the account record keyed by
+	// (site_id, account_hash) and returns the stored row.
+	UpsertAccount(ctx context.Context, a *domain.Account) (*domain.Account, error)
+	ListAccounts(ctx context.Context, siteID string) ([]domain.Account, error)
+
+	GetFormDestination(ctx context.Context, siteID string) (*domain.FormDestination, error)
+	SetFormDestination(ctx context.Context, d *domain.FormDestination) error
+	DeleteFormDestination(ctx context.Context, siteID string) (bool, error)
 }
 
 // CryptoMigrator is implemented by stores that can perform the v2 -> v3

@@ -45,6 +45,9 @@ type adminSession struct {
 	CSRF       string
 	ExpiresAt  time.Time
 	LastSeenAt time.Time
+	Scope      string // read | site | full for API-key auth; empty for cookie sessions
+	SiteID     string // site restriction for site-scoped API keys
+	Bearer     bool
 }
 
 // Handler serves /api/v1/admin/*.
@@ -58,6 +61,7 @@ type Handler struct {
 	Version string
 
 	limiter       *ratelimit.Limiter
+	webhooks      *webhookDispatcher
 	configHash    string // hash of the password from configuration (hashed at startup if plaintext)
 	passwordSrc   string // informational: "config" or "database"
 	sessionKey    []byte
@@ -91,6 +95,10 @@ func NewHandler(ctx context.Context, cfg *config.Config, store storage.Store, as
 	h.sessionKey = make([]byte, 32)
 	if _, err := rand.Read(h.sessionKey); err != nil {
 		return nil, err
+	}
+	h.webhooks = newWebhookDispatcher(store, logger)
+	if eng != nil {
+		eng.SetWebhookSink(h.webhooks.Emit)
 	}
 	// Determine the effective password source (a password changed via the
 	// dashboard is stored in the meta table).
@@ -178,6 +186,9 @@ func (h *Handler) audit(ctx context.Context, siteID, event, level, message strin
 	if err := h.Store.InsertAudit(ctx, entry); err != nil {
 		h.Log.Warn("audit insert failed", "event", event, "error", err)
 	}
+	if h.webhooks != nil && isWebhookEvent(event) {
+		h.webhooks.Emit(siteID, event, data)
+	}
 }
 
 type authedFunc func(w http.ResponseWriter, r *http.Request, s *adminSession)
@@ -187,6 +198,29 @@ type authedFunc func(w http.ResponseWriter, r *http.Request, s *adminSession)
 func (h *Handler) authed(fn authedFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		if authz := r.Header.Get("Authorization"); authz != "" {
+			k := h.authenticateBearer(r.Context(), authz)
+			if k == nil {
+				middleware.WriteError(w, http.StatusUnauthorized, "unauthorized", "invalid or revoked API key")
+				return
+			}
+			if ok, retry := h.limiter.Allow("admin:key:"+k.ID, h.Cfg.Limits.AdminRequestsPerMinute, h.now()); !ok {
+				setRetryAfter(w, retry)
+				middleware.WriteError(w, http.StatusTooManyRequests, "rate_limited", "too many requests")
+				return
+			}
+			if !bearerAllowed(k, r) {
+				middleware.WriteError(w, http.StatusForbidden, "scope_forbidden", "API key scope does not allow this request")
+				return
+			}
+			_ = h.Store.TouchAPIKey(r.Context(), k.ID, h.now().UTC())
+			siteID := ""
+			if k.SiteID != nil {
+				siteID = *k.SiteID
+			}
+			fn(w, r, &adminSession{ID: "key:" + k.ID, Username: "api-key:" + k.Name, Scope: k.Scope, SiteID: siteID, Bearer: true})
+			return
+		}
 		s := h.parseSessionCookie(r)
 		if s == nil {
 			middleware.WriteError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
@@ -210,6 +244,46 @@ func (h *Handler) authed(fn authedFunc) http.HandlerFunc {
 			}
 		}
 		fn(w, r, s)
+	}
+}
+
+func (h *Handler) authenticateBearer(ctx context.Context, header string) *domain.AdminAPIKey {
+	parts := strings.SplitN(strings.TrimSpace(header), " ", 2)
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+		return nil
+	}
+	raw := strings.TrimSpace(parts[1])
+	if !strings.HasPrefix(raw, "vak_") || len(raw) > 256 {
+		return nil
+	}
+	k, err := h.Store.GetAPIKeyByHash(ctx, token.Hash(raw))
+	if err != nil || k.RevokedAt != nil {
+		return nil
+	}
+	return k
+}
+
+func bearerAllowed(k *domain.AdminAPIKey, r *http.Request) bool {
+	switch k.Scope {
+	case "full":
+		return true
+	case "read":
+		return r.Method == http.MethodGet
+	case "site":
+		if k.SiteID == nil || *k.SiteID == "" {
+			return false
+		}
+		if r.URL.Path == "/api/v1/admin/sites" && r.Method == http.MethodGet {
+			return true
+		}
+		rest, ok := strings.CutPrefix(r.URL.Path, "/api/v1/admin/sites/")
+		if !ok {
+			return false
+		}
+		id, _, _ := strings.Cut(rest, "/")
+		return id != "" && id == *k.SiteID
+	default:
+		return false
 	}
 }
 

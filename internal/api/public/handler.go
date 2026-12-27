@@ -24,6 +24,7 @@ import (
 	"github.com/vaproh/verity/internal/domain"
 	"github.com/vaproh/verity/internal/engine"
 	"github.com/vaproh/verity/internal/pq"
+	"github.com/vaproh/verity/internal/ratelimit"
 	"github.com/vaproh/verity/internal/storage"
 )
 
@@ -59,6 +60,13 @@ type Handler struct {
 	arenaMu    sync.Mutex
 	arenaCache *storage.ArenaStats
 	arenaAt    time.Time
+
+	shareMu sync.Mutex
+	shareRL *ratelimit.Limiter
+
+	formMu   sync.Mutex
+	formRL   *tokenBucket
+	formHTTP *http.Client
 }
 
 // --- health ---
@@ -78,6 +86,17 @@ func (h *Handler) Health(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	middleware.WriteJSON(w, http.StatusOK, healthResponse{Status: "ok"})
+}
+
+// HealthLive is the dependency-free liveness probe.
+func (h *Handler) HealthLive(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	middleware.WriteJSON(w, http.StatusOK, healthResponse{Status: "ok"})
+}
+
+// HealthReady checks datastore connectivity for readiness probes.
+func (h *Handler) HealthReady(w http.ResponseWriter, r *http.Request) {
+	h.Health(w, r)
 }
 
 // SecurityTxt serves RFC 9116 security contact information.

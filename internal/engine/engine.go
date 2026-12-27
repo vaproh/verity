@@ -26,6 +26,7 @@ import (
 	"github.com/vaproh/verity/internal/domain"
 	"github.com/vaproh/verity/internal/installseed"
 	"github.com/vaproh/verity/internal/netrep"
+	"github.com/vaproh/verity/internal/pq"
 	"github.com/vaproh/verity/internal/providers"
 	"github.com/vaproh/verity/internal/ratelimit"
 	"github.com/vaproh/verity/internal/risk/collectors/network"
@@ -76,6 +77,11 @@ type Engine struct {
 	auditMu     sync.RWMutex
 	auditClosed bool
 	closeOnce   sync.Once
+
+	webhookMu   sync.RWMutex
+	webhookSink WebhookSink
+	edgeMu      sync.Mutex
+	edgeSigner  *pq.EdgeSigner
 }
 
 // New builds an engine and loads or creates the per-installation secret used
@@ -170,6 +176,112 @@ func (e *Engine) InstallAlias() string { return e.seed.Alias() }
 
 // StorageTag is the per-installation widget storage namespace (storage_tag).
 func (e *Engine) StorageTag() string { return e.seed.StorageTag() }
+
+// AccountHash returns the keyed, site-scoped pseudonym of an operator-supplied
+// account identifier. Account ids (often PII) are never stored in plaintext.
+func (e *Engine) AccountHash(siteID, accountID string) string {
+	return token.HMAC(e.seed.Key("account/v1"), "account:"+siteID+":"+accountID)
+}
+
+// EdgeSigner returns the installation's ML-DSA-65 edge token signer, creating
+// and persisting its seed on first use.
+func (e *Engine) EdgeSigner(ctx context.Context) (*pq.EdgeSigner, error) {
+	e.edgeMu.Lock()
+	defer e.edgeMu.Unlock()
+	if e.edgeSigner != nil {
+		return e.edgeSigner, nil
+	}
+	seed, err := e.store.GetMeta(ctx, "edge_signing_seed")
+	if err != nil && !errors.Is(err, storage.ErrNotFound) {
+		return nil, err
+	}
+	if seed != "" {
+		signer, serr := pq.NewEdgeSigner(seed)
+		if serr != nil {
+			return nil, serr
+		}
+		e.edgeSigner = signer
+		return signer, nil
+	}
+	signer, enc, rerr := pq.NewRandomEdgeSigner()
+	if rerr != nil {
+		return nil, rerr
+	}
+	if err := e.store.SetMeta(ctx, "edge_signing_seed", enc); err != nil {
+		return nil, err
+	}
+	e.edgeSigner = signer
+	return signer, nil
+}
+
+// VerifyTokenIP checks the per-action remote IP binding of a verification token.
+func (e *Engine) VerifyTokenIP(tok *domain.VerificationToken, remoteIP string) bool {
+	if tok == nil {
+		return false
+	}
+	switch tok.BindRemoteIP {
+	case "exact":
+		if strings.TrimSpace(remoteIP) == "" {
+			return false
+		}
+		got := token.HMAC(e.seed.Key("remoteip-bind/v1"), "ipbind:exact:"+strings.TrimSpace(remoteIP))
+		return subtle.ConstantTimeCompare([]byte(got), []byte(tok.RemoteIPHash)) == 1
+	case "subnet":
+		if strings.TrimSpace(remoteIP) == "" {
+			return false
+		}
+		got := token.HMAC(e.seed.Key("remoteip-bind/v1"), "ipbind:subnet:"+prefixBucket(strings.TrimSpace(remoteIP)))
+		return subtle.ConstantTimeCompare([]byte(got), []byte(tok.RemoteIPHash)) == 1
+	default:
+		return true
+	}
+}
+
+// WebhookSink receives engine audit events that map to webhook event types.
+type WebhookSink func(siteID, event string, data any)
+
+// SetWebhookSink registers (or clears, with nil) the webhook event sink.
+func (e *Engine) SetWebhookSink(sink WebhookSink) {
+	e.webhookMu.Lock()
+	e.webhookSink = sink
+	e.webhookMu.Unlock()
+}
+
+func mapWebhookEvent(auditEvent string) string {
+	switch auditEvent {
+	case "risk.blocked":
+		return "challenge.blocked"
+	case "agent.blocked":
+		return "agent.blocked"
+	case "agent.policy_decision":
+		return "agent.policy_decision"
+	case "traffic.mode_changed":
+		return "traffic.mode_changed"
+	case "integrity.canary_hit":
+		return "integrity.canary_hit"
+	case "integrity.public_marker_hit":
+		return "integrity.public_marker_hit"
+	case "poison.hit":
+		return "poison.hit"
+	case "policy.match":
+		return "policy.match"
+	default:
+		return ""
+	}
+}
+
+func (e *Engine) emitWebhook(siteID, auditEvent string, data any) {
+	ev := mapWebhookEvent(auditEvent)
+	if ev == "" {
+		return
+	}
+	e.webhookMu.RLock()
+	sink := e.webhookSink
+	e.webhookMu.RUnlock()
+	if sink != nil {
+		sink(siteID, ev, data)
+	}
+}
 
 // bucketIP normalizes an address for hashing and rate limiting. IPv6 clients
 // usually control a whole /64, so every address in that prefix shares one
@@ -293,6 +405,7 @@ func (e *Engine) buildAudit(siteID, actor, event, level, message string, data an
 // written synchronously instead of being dropped.
 func (e *Engine) audit(ctx context.Context, siteID, actor, event, level, message string, data any) {
 	entry := e.buildAudit(siteID, actor, event, level, message, data)
+	e.emitWebhook(siteID, event, data)
 	e.auditMu.RLock()
 	if !e.auditClosed {
 		select {

@@ -108,8 +108,8 @@ Result: 524 → 804–817 flows/s (+53–56 %), challenge p95 133 → 72–74 ms
 | `web/widget/dist/widget.js` | 94.79 KiB (97,069 bytes) | **26.42 KiB |
 | `web/widget/dist/widget.css` | 648 B | 0.35 KiB |
 | `web/widget/dist/widget-pq.wasm` | 12.32 KB (12,612 bytes) | **4.61 KiB** (4,723 bytes) |
-| `web/dashboard/dist/app.js` | 215.0 KiB (220,196 bytes) | 67.24 KiB (68,851 bytes) |
-| `web/dashboard/dist/app.css` | 91.96 KiB (94,167 bytes) | 17.33 KiB (17,741 bytes) |
+| `web/dashboard/dist/app.js` | 295.0 KiB (302,125 bytes) | 91.43 KiB (93,620 bytes) |
+| `web/dashboard/dist/app.css` | 109.5 KiB (112,134 bytes) | 20.44 KiB (20,933 bytes) |
 | Dashboard fonts (Inter variable, JetBrains Mono regular/semibold, woff2) | 525 KB | — |
 | 154 built-in PNG illustrations + manifest + README | 748 KB | — |
 | Embedded audio digit samples (6 languages × 10 digits) | 748 KB | — |

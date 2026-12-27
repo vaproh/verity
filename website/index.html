@@ -848,7 +848,7 @@ app = VerityWSGIMiddleware(
             <tr><th scope="row">Token verification <code>POST /api/v1/siteverify</code></th><td class="mono" data-label="Target">p95 &lt; 10 ms</td><td data-label="Measured"><strong>0.90 ms/op</strong> sequential; 17 ms p50 / 61 ms p95 at 50 workers (earlier load run)</td></tr>
             <tr><th scope="row">Challenge creation <code>POST /api/v1/challenges</code></th><td class="mono" data-label="Target">p95 &lt; 30 ms</td><td data-label="Measured"><strong>1.88–2.10 ms/op</strong> sequential; 30 ms p50 / 74 ms p95 at 50 workers (earlier load run)</td></tr>
             <tr><th scope="row">Passive flow under load (create → redeem)</th><td class="mono" data-label="Target">—</td><td data-label="Measured"><strong>817 flows/s</strong> at 50 concurrent workers, 0 errors in 15 s (earlier v1/v2 host run)</td></tr>
-            <tr><th scope="row">Dashboard JS + CSS, gzipped</th><td class="mono" data-label="Target">—</td><td data-label="Measured">67.24 KiB JS + 17.33 KiB CSS gzip; fonts 525 KB on disk</td></tr>
+            <tr><th scope="row">Dashboard JS + CSS, gzipped</th><td class="mono" data-label="Target">—</td><td data-label="Measured">91.43 KiB JS + 20.44 KiB CSS gzip; fonts 525 KiB on disk</td></tr>
           </tbody>
         </table>
       </div>

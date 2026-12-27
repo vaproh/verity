@@ -251,7 +251,7 @@ async function main() {
     for (const src of srcs) {
       const rs = await fetch(src);
       if (!rs.ok) throw new Error(`tile fetch failed: ${rs.status}`);
-      digests.push(createHash("sha256").update(Buffer.from(await rs.arrayBuffer())).digest("hex"));
+      digests.push(createHash("sha3-512").update(Buffer.from(await rs.arrayBuffer())).digest("hex"));
     }
     const counts = new Map();
     digests.forEach((d, i) => counts.set(d, [...(counts.get(d) || []), i]));

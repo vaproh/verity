@@ -227,7 +227,7 @@ test.describe("embedded widget against the real Verity server", () => {
     for (const src of srcs) {
       const img = await request.get(src);
       expect(img.status()).toBe(200);
-      digests.push(createHash("sha256").update(await img.body()).digest("hex"));
+      digests.push(createHash("sha3-512").update(await img.body()).digest("hex"));
     }
     const counts = new Map<string, number[]>();
     digests.forEach((d, i) => counts.set(d, [...(counts.get(d) || []), i]));

@@ -281,7 +281,7 @@ func mapWebhookEvent(auditEvent string) string {
 		return "integrity.public_marker_hit"
 	case "poison.hit":
 		return "poison.hit"
-	case "policy.match":
+	case "policy.match", "policy.decision":
 		return "policy.match"
 	default:
 		return ""

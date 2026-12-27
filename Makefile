@@ -2,11 +2,11 @@ SHELL := /bin/bash
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.Version=$(VERSION)
 BIN := bin/verity
-GOFILES := cmd internal sdk examples/go scripts
+GOFILES := cmd internal sdk examples/go examples/step-up scripts
 MKDOCS ?= mkdocs
 
 .DEFAULT_GOAL := help
-.PHONY: help setup build build-gate web build-web build-widget build-dashboard run test test-go test-web test-e2e test-e2e-widget test-e2e-dashboard test-e2e-stack lint fmt vet bench load docker docker-run assets audio crawlers clean check packs docs docs-serve
+.PHONY: help setup build build-gate pq-check wasm web build-web build-widget build-dashboard run test test-go test-web test-e2e test-e2e-widget test-e2e-dashboard test-e2e-stack lint fmt vet bench load docker docker-run assets audio crawlers clean check packs docs docs-serve
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_:.-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
@@ -70,8 +70,15 @@ fmt: ## Format Go sources
 vet: ## Run go vet
 	go vet ./...
 	cd examples/go && go vet ./...
+	go vet ./examples/step-up
 
 check: lint test ## Lint + unit tests (what CI runs before e2e)
+
+pq-check: ## Scan first-party files for banned legacy/classical crypto terms
+go run ./scripts/checkpq
+
+wasm: ## Rebuild web/widget/dist/widget-pq.wasm from vendored Argon2 C (needs clang)
+./scripts/build-pq-wasm.sh
 
 packs-check: ## Validate add-on packs (manifest, categories, 256px tiles, upload limits)
 	go run ./scripts/checkpacks

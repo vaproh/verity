@@ -181,7 +181,7 @@ type Store interface {
 	// SeedBuiltinAssets inserts built-in assets whose ID does not exist yet and
 	// returns how many were inserted.
 	SeedBuiltinAssets(ctx context.Context, assets []domain.Asset) (int, error)
-	// CreateAsset inserts an asset; returns ErrConflict if the same sha256
+	// CreateAsset inserts an asset; returns ErrConflict if the same digest
 	// already exists for the same owner (site or built-in).
 	CreateAsset(ctx context.Context, a *domain.Asset) error
 	GetAsset(ctx context.Context, id string) (*domain.Asset, error)

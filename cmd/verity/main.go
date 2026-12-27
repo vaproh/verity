@@ -53,6 +53,8 @@ Usage:
   verity hash-password [--username admin]
                                    validate a password from stdin against the admin
                                    policy and print its Argon2id PHC hash
+  verity config show [--config path]
+                                   print the resolved config (secrets redacted)
   verity pki init --dir DIR [--host h1,h2] [--days 365]
                                    create an ML-DSA-87 CA and ML-DSA-65 TLS leaf
   verity pki sign --key FILE --in FILE --out FILE.sig
@@ -85,6 +87,11 @@ func run(args []string) error {
 		return backupCmd(args)
 	case "pki":
 		return pkiCmd(args)
+	case "config":
+		if len(args) > 0 && args[0] == "show" {
+			return configShowCmd(args[1:])
+		}
+		return fmt.Errorf("usage: verity config show [--config path]")
 	case "serve":
 		return serveCmd(args)
 	default:

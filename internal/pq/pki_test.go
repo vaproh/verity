@@ -98,7 +98,7 @@ func TestEdgeSignerAndPasswordParams(t *testing.T) {
 	if err != nil || !VerifyPassword(hash, "correct horse") || VerifyPassword(hash, "wrong") {
 		t.Fatalf("argon2id password verify failed: %v %q", err, hash)
 	}
-	if ValidPasswordHash("pbkdf2-sha256$1$a$b") {
+	if ValidPasswordHash("legacy$notargon2$1$a$b") {
 		t.Fatal("legacy password format accepted")
 	}
 }

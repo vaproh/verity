@@ -33,7 +33,7 @@ Image sources:
 
 | File(s) | Source |
 |---|---|
-| `dashboard-*.webp`, `dashboard-access*.webp`, `assets-packs.webp`, `widget-states.webp` | resized WebP copies (1200px wide) of `docs/assets/*.png`; `dashboard-access.webp` / `dashboard-access-simulator.webp` are generated from the matching `docs/assets/*.png` with `magick` |
+| `dashboard-*.webp`, `dashboard-access*.webp`, `dashboard-policy.webp`, `dashboard-integrations.webp`, `dashboard-accounts.webp`, `assets-packs.webp`, `widget-states.webp` (the policy/integrations/accounts copies exist in `docs/assets/` for the docs site and gallery references) | resized WebP copies (1200px wide) of `docs/assets/*.png`; `dashboard-access.webp` / `dashboard-access-simulator.webp` are generated from the matching `docs/assets/*.png` with `magick` |
 | `pack-photos.webp`, `pack-kenney.webp` | resized WebP copies of `packs/*/preview.png` |
 | `tiles/*.png` | copies of built-in tiles from `web/assets/packs/` (MIT) |
 | `provider-text.png` | a real text challenge rendered by `internal/providers/text` (length 6, bold, light) |

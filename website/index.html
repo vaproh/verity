@@ -649,14 +649,17 @@
             <li><strong>Challenges</strong><span>Passive approval, an optional always-require-a-challenge override (any interactive, or a fixed image/text/arithmetic/audio/PoW challenge), per-site image asset-pack selection, interactive and strong orders, provider options, origins and hostnames.</span></li>
             <li><strong>Access</strong><span>Action policies (assurance floor, TTL, optional IP binding, mint quotas), agent/crawler policy with a balanced preset, traffic mode (automatic or manual <code>block_new</code>), integrity checks with simulator and 24-hour summary.</span></li>
             <li><strong>Appearance</strong><span>Live preview, theme and size, plus a verification-flow choice: checkbox + popup or inline.</span></li>
-            <li><strong>Security</strong><span>Sign-in challenge, password policy, lockout, posture summary, password change and a filterable audit log.</span></li>
+            <li><strong>Security</strong><span>Sign-in challenge, password policy, lockout, posture summary, privacy/retention controls, password change and a filterable audit log.</span></li>
+            <li><strong>Integrations</strong><span>Scoped admin API keys (<code>vak_</code>), signed webhooks, read-only share links, SSRF-hardened form proxy destinations and ML-DSA edge verification.</span></li>
+            <li><strong>Accounts</strong><span>Beta account-risk reporting, heuristic verdicts (allow/challenge/deny) and the read-only report simulator.</span></li>
+            <li><strong>Access — policy rules</strong><span>Ordered first-match CEL-like rules with actions allow/challenge/block/flag/harder/limited/maze/weigh, shared lists, weights, presets and a live server-side rule preview.</span></li>
           </ul>
         </div>
         <figure class="shot shot-wide">
           <button type="button" class="shot-btn" data-full="assets/img/widget-states.webp" data-caption="Widget states — a verified success card, a matching-pairs image challenge popup and an arithmetic challenge popup in dark mode." aria-label="Enlarge screenshot: Widget states">
             <img src="assets/img/widget-states.webp" alt="Three Verity widget views: a verified success card, a matching-pairs image challenge opened in a popup, and an arithmetic challenge popup in dark mode." width="1200" height="358" loading="lazy" decoding="async">
           </button>
-          <figcaption><span class="fig-no mono">Fig. 7</span><h3>Widget states</h3><p>Verified success, a matching-pairs image challenge popup and an arithmetic challenge popup in dark mode. The widget is 25 KiB gzipped, Shadow DOM isolated and keyboard-first.</p></figcaption>
+          <figcaption><span class="fig-no mono">Fig. 7</span><h3>Widget states</h3><p>Verified success, a matching-pairs image challenge popup and an arithmetic challenge popup in dark mode. The widget is 26.42 KiB gzipped JS plus a lazy 4.61 KiB WASM module, Shadow DOM isolated and keyboard-first.</p></figcaption>
         </figure>
       </div>
     </div>

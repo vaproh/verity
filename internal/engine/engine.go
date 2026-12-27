@@ -1028,7 +1028,14 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 		case "allow", "limited":
 			ap := EffectiveActionPolicy(cfg, action)
 			minAss := assuranceFromPolicy(ap.MinAssurance)
-			if minAss <= 1 && !fingerprintSuspicious(req.Fingerprint) {
+			// A policy allow/limited rule never overrides a risk challenge/strong
+			// band or the hardened first-visit strong-challenge tier. It may only
+			// short-circuit to a policy token when risk is passive/monitor, the
+			// assurance floor permits it, the fingerprint is not suspicious, and
+			// (in hardened mode) the client identity is already verified/trusted.
+			riskOK := bandAction == domain.BandPassive || bandAction == domain.BandMonitor
+			trustOK := !e.Hardened() || clientState == "verified" || clientState == "trusted"
+			if riskOK && trustOK && minAss <= 1 && !fingerprintSuspicious(req.Fingerprint) {
 				if berr := e.enforceMintBudgets(ctx, site.ID, action, req.HTTP.IP, cfg.Traffic.AutoEscalate, ap, now); berr != nil {
 					return nil, berr
 				}
@@ -1036,9 +1043,8 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 				agP.Limits = domain.AgentLimits{PerMinute: pd.Limits.PerMinute, PerDay: pd.Limits.PerDay}
 				return e.issuePolicyToken(ctx, site, cfg, agP, action, hostname, session, newSession, newToken, report, now, fpHash, clientHash, req.HTTP.IP)
 			}
-			// An assurance floor or suspicious fingerprint still requires a challenge.
 			usePassive = false
-			if bandRank(domain.BandChallenge) > bandRank(bandAction) {
+			if minAss > 1 && bandRank(domain.BandChallenge) > bandRank(bandAction) {
 				bandAction = domain.BandChallenge
 			}
 		case "challenge":

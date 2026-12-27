@@ -630,3 +630,23 @@ func TestOpaqueAssetURLsPerTile(t *testing.T) {
 		t.Fatalf("AssetURL calls = %d, wants %d", calls, len(pub.Tiles))
 	}
 }
+
+func TestOddOneOutPositionDistribution(t *testing.T) {
+	src := newFakeAssets(8, "animals", "food", "nature")
+	counts := map[string]int{}
+	const rounds = 180
+	for i := 0; i < rounds; i++ {
+		res, pub, _ := create(t, makeInput("odd_one_out", 9, providers.StrengthInteractive, 3, src, "https://host/api/v1/assets"))
+		checkOdd(t, res, pub)
+		ans := answerFromSecret(t, res)
+		counts[ans[0]]++
+	}
+	if len(counts) < 6 {
+		t.Fatalf("odd-one-out position bias: only %d distinct positions in %d rounds: %v", len(counts), rounds, counts)
+	}
+	for id, n := range counts {
+		if n == 0 || n > rounds*2/5 {
+			t.Fatalf("position %s hit %d/%d times, distribution=%v", id, n, rounds, counts)
+		}
+	}
+}

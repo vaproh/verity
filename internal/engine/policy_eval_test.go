@@ -54,32 +54,69 @@ func TestPolicyFlagAndLimited(t *testing.T) {
 	env := newTestEnv(t)
 	cfg := domain.DefaultSiteConfig()
 	cfg.Policies = domain.PolicyConfig{Version: 1, DefaultAction: "allow", Rules: []domain.PolicyRule{
-		{ID: "flag-low", Enabled: true, Expression: `req.risk < 20`, Action: "flag"},
-		{ID: "limit-scripts", Enabled: true, Expression: `req.user_agent.contains("python-requests")`, Action: "limited",
+		{ID: "flag-only", Enabled: true, Expression: `req.action == "flag-only"`, Action: "flag"},
+		{ID: "limit-chrome", Enabled: true, Expression: `req.action == "signup" && req.user_agent.contains("Chrome")`, Action: "limited",
 			Limits: domain.PolicyLimits{PerMinute: 5, PerDay: 100}},
 	}}
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	f := env.newSite(cfg)
-	// flag observes but keeps passive approval for a clean browser.
-	resp, err := env.create(env.chromeRequest(f))
+	// flag observes but keeps the normal passive flow.
+	flagReq := env.chromeRequest(f)
+	flagReq.Action = "flag-only"
+	resp, err := env.create(flagReq)
 	if err != nil || resp.Status != "verified" || resp.Token == "" {
 		t.Fatalf("flag should preserve passive approval: %+v %v", resp, err)
 	}
-	// limited issues a limited policy token without challenge.
-	req := env.botRequest(f)
-	req.HTTP.UserAgent = "python-requests/2.32.3"
-	req.Browser = domain.BrowserReport{Present: true, JS: true, WebCrypto: true, Worker: true}
-	resp, err = env.create(req)
+	// limited issues a limited policy token without challenge for a clean browser.
+	resp, err = env.create(env.chromeRequest(f))
 	if err != nil {
 		t.Fatalf("limited create: %v", err)
 	}
 	if resp.Status != "verified" || resp.Token == "" {
 		t.Fatalf("expected limited token, got %+v", resp)
 	}
-	sv, err := env.siteverify(f.secretKey, resp.Token, "198.51.100.7")
+	sv, err := env.siteverify(f.secretKey, resp.Token, "203.0.113.10")
 	if err != nil || !sv.Success || sv.Access != "limited" {
 		t.Fatalf("limited siteverify: %+v %v", sv, err)
+	}
+}
+
+func TestPolicyAllowCannotBypassFirstVisitOrSpoofedTelemetry(t *testing.T) {
+	env := hardenedEnv(t)
+	cfg := domain.DefaultSiteConfig()
+	cfg.Widget.Trigger = "inline"
+	cfg.ActionPolicy.Default.MinAssurance = "any"
+	cfg.AgentPolicy.Enabled = false
+	cfg.Policies = domain.PolicyConfig{Version: 1, DefaultAction: "allow", Rules: []domain.PolicyRule{
+		{ID: "allow-signup", Enabled: true, Expression: `req.action == "signup"`, Action: "allow"},
+	}}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	f := env.newSite(cfg)
+	req := env.chromeRequest(f)
+	// Attacker supplies spoofed "healthy" telemetry, exactly the isolated-trial bypass.
+	req.Browser = domain.BrowserReport{Present: true, JS: true, WebCrypto: true, Worker: true, InitMS: 180}
+	req.Fingerprint = map[string]any{"v": 1, "platform": "Linux x86_64", "screen": "1920x1080@1", "webdriver": false, "trusted": 80, "ptr": 25, "key": 12, "focus": 1, "vis": 1, "elapsed": 4200}
+	_, err := env.create(req)
+	tr, ok := AsTicketRequired(err)
+	if !ok {
+		t.Fatalf("first request = %v, want ticket_required", err)
+	}
+	nonce := solveTicket(t, tr.Ticket)
+	req.ClientID = tr.ClientID
+	req.Ticket = tr.Ticket.Ticket
+	req.TicketNonce = nonce
+	resp, err := env.create(req)
+	if err != nil {
+		t.Fatalf("post-ticket create: %v", err)
+	}
+	if resp.Status == "verified" || resp.Token != "" {
+		t.Fatalf("policy allow bypassed the first-visit strong challenge: %+v", resp)
+	}
+	if resp.Challenge == nil || resp.Challenge.Type != domain.ProviderImage {
+		t.Fatalf("expected strong image challenge, got %+v", resp)
 	}
 }

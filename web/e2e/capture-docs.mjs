@@ -354,6 +354,25 @@ async function main() {
     await tp.waitForTimeout(500);
     await tp.screenshot({ path: path.join(OUT, "dashboard-access-simulator.png"), fullPage: false });
 
+    // v3 policy rules + trace preview section.
+    const policyCard = tp.locator(".card", { hasText: "Policy rules" }).first();
+    await policyCard.waitFor({ timeout: 15000 });
+    await policyCard.evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await tp.waitForTimeout(700);
+    await tp.screenshot({ path: path.join(OUT, "dashboard-policy.png"), fullPage: false });
+
+    // v3 Integrations: scoped API keys, webhooks, share links, form proxy.
+    await tp.goto(`${API}/admin/#/integrations`);
+    await tp.locator(".card", { hasText: "Scoped API keys" }).first().waitFor({ timeout: 15000 });
+    await tp.waitForTimeout(1000);
+    await tp.screenshot({ path: path.join(OUT, "dashboard-integrations.png"), fullPage: false });
+
+    // v3 Accounts risk reporting page.
+    await tp.goto(`${API}/admin/#/accounts`);
+    await tp.locator("h1", { hasText: "Accounts" }).first().waitFor({ timeout: 15000 });
+    await tp.waitForTimeout(1000);
+    await tp.screenshot({ path: path.join(OUT, "dashboard-accounts.png"), fullPage: false });
+
     await tall.close();
     await ctx.close();
   }

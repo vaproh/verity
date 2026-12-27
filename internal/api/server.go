@@ -131,10 +131,15 @@ func New(ctx context.Context, opts Options) (*Server, error) {
 
 func registerPublic(mux *http.ServeMux, pub *public.Handler, prefix string) {
 	mux.HandleFunc("GET "+prefix+"/health", pub.Health)
+	mux.HandleFunc("GET "+prefix+"/health/live", pub.HealthLive)
+	mux.HandleFunc("GET "+prefix+"/health/ready", pub.HealthReady)
 	mux.HandleFunc("GET "+prefix+"/api/v1/health", pub.Health)
 	mux.HandleFunc("GET "+prefix+"/.well-known/security.txt", pub.SecurityTxt)
 	mux.HandleFunc("GET "+prefix+"/api/v1/arena/stats", pub.ArenaStats)
+	mux.HandleFunc("GET "+prefix+"/api/v1/edge/keys", pub.EdgeKeys)
 	mux.HandleFunc("GET "+prefix+"/api/v1/sites/{key}/config", pub.SiteConfig)
+	mux.HandleFunc("GET "+prefix+"/share/{token}", pub.Share)
+	mux.HandleFunc("POST "+prefix+"/api/v1/form/{key}", pub.FormSubmit)
 	mux.HandleFunc("POST "+prefix+"/api/v1/challenges", pub.CreateChallenge)
 	mux.HandleFunc("POST "+prefix+"/api/v1/challenges/{id}/verify", pub.VerifyChallenge)
 	mux.HandleFunc("POST "+prefix+"/api/v1/siteverify", pub.SiteVerify)

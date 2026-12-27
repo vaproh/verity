@@ -44,17 +44,21 @@ func (e *Engine) RecordPublicIntegrityHit(ctx context.Context, tokenStr, ip stri
 			break
 		}
 	}
-	entry := e.buildAudit(siteID, "system", "integrity.public_marker_hit", "warn", "public integrity marker accessed", map[string]any{
-		"marker": tokenStr, "ip_hash": ipHash,
-	})
+	data := map[string]any{"marker": tokenStr, "ip_hash": ipHash}
+	entry := e.buildAudit(siteID, "system", "integrity.public_marker_hit", "warn", "public integrity marker accessed", data)
 	// Public markers are common knowledge; they record an audit event but do
 	// not escalate traffic modes (otherwise anyone could force under_attack).
 	if siteID == "" {
-		return e.store.InsertAudit(ctx, entry)
+		if err := e.store.InsertAudit(ctx, entry); err != nil {
+			return err
+		}
+		e.emitWebhook(siteID, "integrity.public_marker_hit", data)
+		return nil
 	}
 	if err := e.store.InsertAudit(ctx, entry); err != nil {
 		return err
 	}
+	e.emitWebhook(siteID, "integrity.public_marker_hit", data)
 	e.event(ctx, "integrity_hit", ipHash, siteID, "marker="+tokenStr)
 	return nil
 }

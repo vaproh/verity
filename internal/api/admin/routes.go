@@ -42,6 +42,35 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/admin/assets", h.authed(h.UploadAsset))
 	mux.HandleFunc("DELETE /api/v1/admin/assets/{id}", h.authed(h.DeleteAsset))
 
+	mux.HandleFunc("GET /api/v1/admin/api-keys", h.authed(h.ListAPIKeys))
+	mux.HandleFunc("POST /api/v1/admin/api-keys", h.authed(h.CreateAPIKey))
+	mux.HandleFunc("DELETE /api/v1/admin/api-keys/{id}", h.authed(h.RevokeAPIKey))
+
+	mux.HandleFunc("GET /api/v1/admin/webhooks", h.authed(h.ListWebhooks))
+	mux.HandleFunc("POST /api/v1/admin/webhooks", h.authed(h.CreateWebhook))
+	mux.HandleFunc("DELETE /api/v1/admin/webhooks/{id}", h.authed(h.DeleteWebhook))
+
+	mux.HandleFunc("POST /api/v1/admin/share-links", h.authed(h.CreateShareLink))
+	mux.HandleFunc("GET /api/v1/admin/share-links", h.authed(h.ListShareLinks))
+	mux.HandleFunc("DELETE /api/v1/admin/share-links/{id}", h.authed(h.DeleteShareLink))
+
+	mux.HandleFunc("GET /api/v1/admin/analytics/export", h.authed(h.ExportAnalytics))
+	mux.HandleFunc("GET /api/v1/admin/audit/export", h.authed(h.ExportAudit))
+	mux.HandleFunc("GET /api/v1/admin/audit/events", h.authed(h.AuditEvents))
+
+	mux.HandleFunc("GET /api/v1/admin/config/export", h.authed(h.ExportConfig))
+	mux.HandleFunc("GET /api/v1/admin/sites/{id}/config/export", h.authed(h.ExportSiteConfig))
+	mux.HandleFunc("POST /api/v1/admin/sites/{id}/config/import", h.authed(h.ImportSiteConfig))
+
+	mux.HandleFunc("GET /api/v1/admin/accounts", h.authed(h.ListAccounts))
+	mux.HandleFunc("POST /api/v1/admin/accounts/report", h.authed(h.ReportAccount))
+
+	mux.HandleFunc("GET /api/v1/admin/sites/{id}/form-proxy", h.authed(h.GetFormProxy))
+	mux.HandleFunc("PUT /api/v1/admin/sites/{id}/form-proxy", h.authed(h.SetFormProxy))
+	mux.HandleFunc("DELETE /api/v1/admin/sites/{id}/form-proxy", h.authed(h.DeleteFormProxy))
+
+	mux.HandleFunc("POST /api/v1/admin/sites/{id}/edge-token", h.authed(h.MintEdgeToken))
+
 	mux.HandleFunc("/api/v1/admin/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		middleware.WriteError(w, http.StatusNotFound, "not_found", "endpoint not found")

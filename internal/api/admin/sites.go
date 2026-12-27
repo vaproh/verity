@@ -50,13 +50,22 @@ func activeKey(keys []domain.SiteKey) *domain.SiteKey {
 }
 
 // ListSites handles GET /api/v1/admin/sites.
-func (h *Handler) ListSites(w http.ResponseWriter, r *http.Request, _ *adminSession) {
+func (h *Handler) ListSites(w http.ResponseWriter, r *http.Request, auth *adminSession) {
 	ctx := r.Context()
 	sites, err := h.Store.ListSites(ctx)
 	if err != nil {
 		h.Log.Error("list sites failed", "error", err)
 		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
 		return
+	}
+	if auth != nil && auth.Scope == "site" && auth.SiteID != "" {
+		filtered := make([]domain.Site, 0, 1)
+		for _, site := range sites {
+			if site.ID == auth.SiteID {
+				filtered = append(filtered, site)
+			}
+		}
+		sites = filtered
 	}
 	out := make([]siteListItem, 0, len(sites))
 	now := h.now()

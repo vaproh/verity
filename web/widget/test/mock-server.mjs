@@ -192,7 +192,9 @@ function makeChallenge(sitekey, body) {
   else if (sitekey === "pub_verify_ratelimit") type = "arithmetic";
 
   // Expire only the initial challenge so "Try again" produces a usable prompt.
-  const expiresIn = sitekey === "pub_expired" ? (body.session ? 120 : 1) : 120;
+  // Give the initial challenge long enough for CI assertions to observe the
+  // prompt before it expires; retries ("Try again") get a normal lifetime.
+  const expiresIn = sitekey === "pub_expired" ? (body.session ? 120 : 3) : 120;
   const expiresAt = nowSec() + expiresIn;
   const maxAttempts = 3;
   const record = {

@@ -42,8 +42,8 @@ func TestMergeConfigPartialPatches(t *testing.T) {
 	if len(merged.Origins) != 1 || merged.Origins[0] != "https://app.example.com" {
 		t.Fatalf("origins lost: %v", merged.Origins)
 	}
-	if merged.Challenge.PoW.Difficulty != 18 {
-		t.Fatalf("untouched defaults changed: %d", merged.Challenge.PoW.Difficulty)
+	if merged.Challenge.PoW.Difficulty != 8 {
+		t.Fatalf("untouched defaults want 8: %d", merged.Challenge.PoW.Difficulty)
 	}
 
 	// null resets a key to its default value.
@@ -133,7 +133,7 @@ func TestMergeConfigValidatedChanges(t *testing.T) {
 	// Valid changes to every section.
 	patch := `{
 		"widget":{"theme":"dark","size":"expanded","branding":false,"locale":"hi","colors":{"primary":"#112233","background":"#ffffff","text":"#111111","border":"#dddddd","muted":"#666666","success":"#00aa00","error":"#aa0000"},"font":"'Inter', sans-serif","radius":18,"logo":"https://cdn.example.com/logo.png","background":"linear-gradient(#fff,#eee)"},
-		"challenge":{"passive_approval":false,"interactive_order":["image","audio"],"strong_order":["text"],"audio_alternative":true,"pow":{"difficulty":20},"arithmetic":{"operations":["add"],"difficulty":"hard"},"image":{"mode":"pairs","categories":["animals","food"],"grid_size":6,"max_attempts":5},"text":{"length":6,"font":"mono-bold","background":"dark","max_attempts":2},"audio":{"language":"hi","length":6,"max_attempts":2}},
+		"challenge":{"passive_approval":false,"interactive_order":["image","audio"],"strong_order":["text"],"audio_alternative":true,"pow":{"difficulty":10},"arithmetic":{"operations":["add"],"difficulty":"hard"},"image":{"mode":"pairs","categories":["animals","food"],"grid_size":6,"max_attempts":5},"text":{"length":6,"font":"mono-bold","background":"dark","max_attempts":2},"audio":{"language":"hi","length":6,"max_attempts":2}},
 		"risk":{"thresholds":{"passive_approve":10,"monitor":30,"challenge":60,"strong":80},"collectors":{"useragent":true,"headers":true,"browser":true,"session":true,"behavior":true,"network":true},"weight_overrides":{"ua.crawler":1.5,"browser.report":0}},
 		"origins":["https://app.example.com","http://localhost:3000"],
 		"hostnames":["app.example.com","localhost"]
@@ -142,7 +142,7 @@ func TestMergeConfigValidatedChanges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("valid patch rejected: %v", err)
 	}
-	if cfg.Widget.Theme != "dark" || cfg.Challenge.PoW.Difficulty != 20 || cfg.Risk.Thresholds.Strong != 80 ||
+	if cfg.Widget.Theme != "dark" || cfg.Challenge.PoW.Difficulty != 10 || cfg.Risk.Thresholds.Strong != 80 ||
 		len(cfg.Origins) != 2 || cfg.Risk.WeightOverrides["browser.report"] != 0 || cfg.Risk.WeightOverrides["ua.crawler"] != 1.5 {
 		t.Fatalf("patch values not applied: %+v", cfg)
 	}

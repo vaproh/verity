@@ -26,6 +26,7 @@ import (
 	"github.com/vaproh/verity/internal/domain"
 	"github.com/vaproh/verity/internal/installseed"
 	"github.com/vaproh/verity/internal/netrep"
+	"github.com/vaproh/verity/internal/pq"
 	"github.com/vaproh/verity/internal/providers"
 	"github.com/vaproh/verity/internal/ratelimit"
 	"github.com/vaproh/verity/internal/risk/collectors/network"
@@ -665,22 +666,22 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 						clientHash = token.Hash(clientID)
 					}
 					diff := cfg.Traffic.TicketDifficulty
-					if diff < 8 {
-						diff = 14
+					if diff < pq.PoWMinDifficulty {
+						diff = pq.PoWMinDifficulty
 					}
 					if ag.Matched && ag.Action == "challenge" {
-						diff += 4
+						diff += 2
 					}
 					if trafficMode == "guarded" {
-						diff += 2
+						diff += 1
 					} else if trafficMode == "under_attack" {
-						diff += 4
+						diff += 2
 					}
 					if suspicious {
-						diff += 2
+						diff += 1
 					}
-					if diff > 24 {
-						diff = 24
+					if diff > pq.PoWMaxDifficulty {
+						diff = pq.PoWMaxDifficulty
 					}
 					return nil, &TicketRequired{Ticket: e.issueTicket(site.ID, clientID, now, diff, !validClient), ClientID: clientID}
 				}
@@ -1054,6 +1055,30 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 		assetBase = "/api/v1/assets"
 	}
 	chCfg := cfg.Challenge
+	if provider.Type() == domain.ProviderPoW {
+		// Adaptive Argon2id cost: higher risk / mobile-less-desktop / guarded
+		// traffic steps memory cost by one exponent per tier.
+		diff := chCfg.PoW.Difficulty
+		if report.Score >= cfg.Risk.Thresholds.Monitor {
+			diff++
+		}
+		if newClientTier {
+			diff++
+		}
+		if platform, _ := req.Fingerprint["platform"].(string); platform == "" {
+			diff++ // missing platform report: slightly more expensive
+		}
+		if traffic, _ := e.TrafficMode(ctx, site.ID); traffic == "guarded" || traffic == "under_attack" {
+			diff++
+		}
+		if diff < pq.PoWMinDifficulty {
+			diff = pq.PoWMinDifficulty
+		}
+		if diff > pq.PoWMaxDifficulty {
+			diff = pq.PoWMaxDifficulty
+		}
+		chCfg.PoW.Difficulty = diff
+	}
 	if newClientTier && chCfg.Image.Mode == "mixed" {
 		// First-visit identity proof uses the harder unlabeled odd-one-out mode
 		// rather than a labelled category selection grid.

@@ -27,6 +27,9 @@ type WidgetConfig struct {
 	Theme            string      `json:"theme"`
 	Size             string      `json:"size"`
 	VerificationMode string      `json:"verification_mode"` // checkbox (click "I'm not a bot" -> popup) or inline (auto-start, inline panel)
+	Trigger          string      `json:"trigger"`           // default (embedded card) or floating (corner button)
+	Density          string      `json:"density"`           // comfortable or compact
+	SuccessAnimation bool        `json:"success_animation"`
 	Branding         bool        `json:"branding"`
 	Locale           string      `json:"locale"`
 	Colors           ColorConfig `json:"colors"`
@@ -224,6 +227,9 @@ func DefaultSiteConfig() SiteConfig {
 			Theme:            "auto",
 			Size:             "normal",
 			VerificationMode: "checkbox",
+			Trigger:          "default",
+			Density:          "comfortable",
+			SuccessAnimation: true,
 			Branding:         true,
 			Locale:           "auto",
 			Colors: ColorConfig{
@@ -343,6 +349,18 @@ func (c *SiteConfig) Validate() error {
 	case "checkbox", "inline":
 	default:
 		return fmt.Errorf("widget.verification_mode must be checkbox or inline")
+	}
+	if w.Trigger == "" {
+		c.Widget.Trigger = "default"
+	}
+	if !contains([]string{"default", "floating"}, c.Widget.Trigger) {
+		return fmt.Errorf("widget.trigger must be default or floating")
+	}
+	if w.Density == "" {
+		c.Widget.Density = "comfortable"
+	}
+	if !contains([]string{"comfortable", "compact"}, c.Widget.Density) {
+		return fmt.Errorf("widget.density must be comfortable or compact")
 	}
 	if w.Locale != "auto" {
 		if !contains([]string{"en", "hi", "es", "fr", "de", "pt"}, w.Locale) {

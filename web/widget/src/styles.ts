@@ -108,7 +108,7 @@ export const BASE_CSS = `
 .v-bar i{display:block;height:100%;width:40%;background:linear-gradient(90deg,var(--p),var(--p) 60%,transparent);border-radius:inherit;animation:v-shimmer 1.15s ease-in-out infinite}
 @keyframes v-shimmer{0%{transform:translateX(-130%)}100%{transform:translateX(300%)}}
 .v-success{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:4px 0 6px;text-align:center;min-height:96px;animation:v-success-in .28s ease both}
-@keyframes v-success-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+@keyframes v-success-in{from{transform:translateY(5px)}to{transform:none}}
 .v-checkmark{display:block;width:52px;height:52px;animation:v-pop .38s cubic-bezier(.2,1.4,.4,1) both}
 @keyframes v-pop{from{opacity:.3;transform:scale(.72)}to{opacity:1;transform:scale(1)}}
 .v-checkmark .v-c{stroke-dasharray:145;stroke-dashoffset:0;animation:v-draw .5s ease both}

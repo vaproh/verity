@@ -99,6 +99,10 @@ test("a boot-time 401 shows the login screen without an error page", async ({ pa
   await context.clearCookies();
   await page.goto("/admin/#/challenges");
   await expect(page.getByRole("heading", { name: "Sign in to the console" })).toBeVisible();
+  // Let the optional sign-in configuration settle before filling so a late
+  // config render cannot replace the form mid-fill.
+  await expect(page.getByLabel("Password", { exact: true })).toBeEnabled();
+  await page.waitForTimeout(300);
   await page.getByLabel("Username").fill(ADMIN_USER);
   await page.getByLabel("Password", { exact: true }).fill(ADMIN_PASS);
   await page.getByRole("button", { name: "Sign in" }).click();

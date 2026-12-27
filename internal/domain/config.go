@@ -29,8 +29,11 @@ type WidgetConfig struct {
 	Theme            string      `json:"theme"`
 	Size             string      `json:"size"`
 	VerificationMode string      `json:"verification_mode"` // checkbox (click "I'm not a bot" -> popup) or inline (auto-start, inline panel)
-	Trigger          string      `json:"trigger"`           // default (embedded card) or floating (corner button)
-	Density          string      `json:"density"`           // comfortable or compact
+	Trigger          string      `json:"trigger"`           // default/inline (embedded card) or floating (corner button)
+	Density          string      `json:"density"`           // compact, comfortable or spacious
+	Shape            string      `json:"shape"`             // rounded, square or pill
+	Position         string      `json:"position"`          // bottom-right, bottom-left, top-right, top-left
+	Accent           string      `json:"accent"`            // optional hex color alias for colors.primary
 	SuccessAnimation bool        `json:"success_animation"`
 	Branding         bool        `json:"branding"`
 	Locale           string      `json:"locale"`
@@ -277,8 +280,11 @@ func DefaultSiteConfig() SiteConfig {
 			Theme:            "auto",
 			Size:             "normal",
 			VerificationMode: "checkbox",
-			Trigger:          "default",
+			Trigger:          "inline",
 			Density:          "comfortable",
+			Shape:            "rounded",
+			Position:         "bottom-right",
+			Accent:           "",
 			SuccessAnimation: true,
 			Branding:         true,
 			Locale:           "auto",
@@ -408,16 +414,34 @@ func (c *SiteConfig) Validate() error {
 		return fmt.Errorf("widget.verification_mode must be checkbox or inline")
 	}
 	if w.Trigger == "" {
-		c.Widget.Trigger = "default"
+		c.Widget.Trigger = "inline"
 	}
-	if !contains([]string{"default", "floating"}, c.Widget.Trigger) {
-		return fmt.Errorf("widget.trigger must be default or floating")
+	if c.Widget.Trigger == "default" {
+		c.Widget.Trigger = "inline"
+	}
+	if !contains([]string{"inline", "floating"}, c.Widget.Trigger) {
+		return fmt.Errorf("widget.trigger must be inline/default or floating")
 	}
 	if w.Density == "" {
 		c.Widget.Density = "comfortable"
 	}
-	if !contains([]string{"comfortable", "compact"}, c.Widget.Density) {
-		return fmt.Errorf("widget.density must be comfortable or compact")
+	if !contains([]string{"comfortable", "compact", "spacious"}, c.Widget.Density) {
+		return fmt.Errorf("widget.density must be compact, comfortable or spacious")
+	}
+	if w.Shape == "" {
+		c.Widget.Shape = "rounded"
+	}
+	if !contains([]string{"rounded", "square", "pill"}, c.Widget.Shape) {
+		return fmt.Errorf("widget.shape must be rounded, square or pill")
+	}
+	if w.Position == "" {
+		c.Widget.Position = "bottom-right"
+	}
+	if !contains([]string{"bottom-right", "bottom-left", "top-right", "top-left"}, c.Widget.Position) {
+		return fmt.Errorf("widget.position must be bottom-right, bottom-left, top-right or top-left")
+	}
+	if w.Accent != "" && !hexColorRe.MatchString(c.Widget.Accent) {
+		return fmt.Errorf("widget.accent must be a hex color")
 	}
 	if w.Locale != "auto" {
 		if !contains([]string{"en", "hi", "es", "fr", "de", "pt"}, w.Locale) {

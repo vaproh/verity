@@ -48,11 +48,17 @@ func (h *Handler) Register(mux *http.ServeMux) {
 
 	mux.HandleFunc("GET /api/v1/admin/webhooks", h.authed(h.ListWebhooks))
 	mux.HandleFunc("POST /api/v1/admin/webhooks", h.authed(h.CreateWebhook))
+	mux.HandleFunc("PATCH /api/v1/admin/webhooks/{id}", h.authed(h.UpdateWebhook))
 	mux.HandleFunc("DELETE /api/v1/admin/webhooks/{id}", h.authed(h.DeleteWebhook))
 
 	mux.HandleFunc("POST /api/v1/admin/share-links", h.authed(h.CreateShareLink))
 	mux.HandleFunc("GET /api/v1/admin/share-links", h.authed(h.ListShareLinks))
 	mux.HandleFunc("DELETE /api/v1/admin/share-links/{id}", h.authed(h.DeleteShareLink))
+	mux.HandleFunc("GET /api/v1/admin/sites/{id}/share-links", h.authed(h.ListSiteShareLinks))
+	mux.HandleFunc("POST /api/v1/admin/sites/{id}/share-links", h.authed(h.CreateSiteShareLink))
+	mux.HandleFunc("DELETE /api/v1/admin/sites/{id}/share-links/{linkId}", h.authed(h.DeleteSiteShareLink))
+	mux.HandleFunc("GET /api/v1/admin/sites/{id}/edge", h.authed(h.GetEdgeInfo))
+	mux.HandleFunc("POST /api/v1/admin/security/retention", h.authed(h.SetSecurityRetention))
 
 	mux.HandleFunc("GET /api/v1/admin/analytics/export", h.authed(h.ExportAnalytics))
 	mux.HandleFunc("GET /api/v1/admin/audit/export", h.authed(h.ExportAudit))

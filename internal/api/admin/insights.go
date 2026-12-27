@@ -143,6 +143,7 @@ type securityPosture struct {
 	CookieSameSite        string            `json:"cookie_samesite"`
 	RateLimits            postureRateLimits `json:"rate_limits"`
 	AuditRetentionDays    int               `json:"audit_retention_days"`
+	IPAnonymization       bool              `json:"ip_anonymization"`
 	Version               string            `json:"version"`
 	NetworkFeeds          int               `json:"network_feeds"`
 	LoginChallengeEnabled bool              `json:"login_challenge_enabled"`
@@ -171,6 +172,16 @@ func (h *Handler) Security(w http.ResponseWriter, r *http.Request, _ *adminSessi
 		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
 		return
 	}
+	retentionDays := h.Cfg.Retention.AuditDays
+	if v, verr := h.Store.GetMeta(ctx, metaRetentionDays); verr == nil {
+		if n, perr := strconv.Atoi(v); perr == nil && n >= 1 && n <= 3650 {
+			retentionDays = n
+		}
+	}
+	ipAnon := true
+	if v, verr := h.Store.GetMeta(ctx, metaIPAnonymization); verr == nil {
+		ipAnon = v != "0"
+	}
 	posture := securityPosture{
 		Environment: h.Cfg.Env, BaseURL: h.Cfg.BaseURL, TLSMode: h.Cfg.TLS.Mode, HTTPS: h.Cfg.IsHTTPS(),
 		AdminUsername: h.Cfg.Admin.Username, AdminPasswordSource: src,
@@ -184,7 +195,7 @@ func (h *Handler) Security(w http.ResponseWriter, r *http.Request, _ *adminSessi
 			SiteVerifyPerMinute:       h.Cfg.Limits.SiteVerifyPerMinute,
 			AdminLoginPerMinute:       h.Cfg.Limits.AdminLoginPerMinute,
 		},
-		AuditRetentionDays: h.Cfg.Retention.AuditDays, Version: h.Version, NetworkFeeds: len(h.Cfg.Risk.Network.Feeds),
+		AuditRetentionDays: retentionDays, IPAnonymization: ipAnon, Version: h.Version, NetworkFeeds: len(h.Cfg.Risk.Network.Feeds),
 		LoginChallengeEnabled: loginChallenge,
 	}
 	middleware.WriteJSON(w, http.StatusOK, map[string]any{"posture": posture, "audit": audit})

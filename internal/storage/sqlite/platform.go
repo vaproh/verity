@@ -108,14 +108,15 @@ func (s *Store) RevokeAPIKey(ctx context.Context, id string, now time.Time) (boo
 
 // --- webhooks ---
 
-const webhookCols = `id, site_id, url, secret, events, created_at`
+const webhookCols = `id, site_id, url, secret, events, enabled, created_at`
 
 func scanWebhook(sc interface{ Scan(dest ...any) error }) (*domain.Webhook, error) {
 	var w domain.Webhook
 	var siteID sql.NullString
 	var events string
+	var enabled int
 	var created int64
-	if err := sc.Scan(&w.ID, &siteID, &w.URL, &w.Secret, &events, &created); err != nil {
+	if err := sc.Scan(&w.ID, &siteID, &w.URL, &w.Secret, &events, &enabled, &created); err != nil {
 		return nil, err
 	}
 	if siteID.Valid {
@@ -128,6 +129,7 @@ func scanWebhook(sc interface{ Scan(dest ...any) error }) (*domain.Webhook, erro
 			w.Events = []string{}
 		}
 	}
+	w.Enabled = enabled != 0
 	w.CreatedAt = fromMs(created)
 	return &w, nil
 }
@@ -150,8 +152,8 @@ func (s *Store) CreateWebhook(ctx context.Context, w *domain.Webhook) error {
 		siteID = *w.SiteID
 	}
 	_, err = s.db.ExecContext(ctx,
-		`INSERT INTO webhooks(id, site_id, url, secret, events, created_at) VALUES(?, ?, ?, ?, ?, ?)`,
-		w.ID, siteID, w.URL, w.Secret, string(raw), ms(w.CreatedAt))
+		`INSERT INTO webhooks(id, site_id, url, secret, events, enabled, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)`,
+		w.ID, siteID, w.URL, w.Secret, string(raw), 1, ms(w.CreatedAt))
 	if err != nil {
 		return fmt.Errorf("sqlite: create webhook: %w", mapErr(err))
 	}
@@ -186,6 +188,29 @@ func (s *Store) ListWebhooks(ctx context.Context, siteID string) ([]domain.Webho
 	return out, nil
 }
 
+// UpdateWebhook pauses/resumes a webhook or replaces its event list.
+func (s *Store) UpdateWebhook(ctx context.Context, id string, enabled *bool, events []string) (*domain.Webhook, error) {
+	if enabled != nil {
+		if _, err := s.db.ExecContext(ctx, "UPDATE webhooks SET enabled = ? WHERE id = ?", boolInt(*enabled), id); err != nil {
+			return nil, fmt.Errorf("sqlite: update webhook enabled: %w", err)
+		}
+	}
+	if events != nil {
+		raw, err := json.Marshal(events)
+		if err != nil {
+			return nil, fmt.Errorf("sqlite: marshal webhook events: %w", err)
+		}
+		if _, err := s.db.ExecContext(ctx, "UPDATE webhooks SET events = ? WHERE id = ?", string(raw), id); err != nil {
+			return nil, fmt.Errorf("sqlite: update webhook events: %w", err)
+		}
+	}
+	w, err := scanWebhook(s.db.QueryRowContext(ctx, "SELECT "+webhookCols+" FROM webhooks WHERE id = ?", id))
+	if err != nil {
+		return nil, fmt.Errorf("sqlite: get updated webhook: %w", mapErr(err))
+	}
+	return w, nil
+}
+
 // DeleteWebhook removes a webhook by id.
 func (s *Store) DeleteWebhook(ctx context.Context, id string) (bool, error) {
 	res, err := s.db.ExecContext(ctx, "DELETE FROM webhooks WHERE id = ?", id)
@@ -201,12 +226,12 @@ func (s *Store) DeleteWebhook(ctx context.Context, id string) (bool, error) {
 
 // --- share links ---
 
-const shareLinkCols = `id, site_id, token_hash, scope, expires_at, created_at`
+const shareLinkCols = `id, site_id, token_hash, scope, label, expires_at, created_at`
 
 func scanShareLink(sc interface{ Scan(dest ...any) error }) (*domain.ShareLink, error) {
 	var l domain.ShareLink
 	var expires, created int64
-	if err := sc.Scan(&l.ID, &l.SiteID, &l.TokenHash, &l.Scope, &expires, &created); err != nil {
+	if err := sc.Scan(&l.ID, &l.SiteID, &l.TokenHash, &l.Scope, &l.Label, &expires, &created); err != nil {
 		return nil, err
 	}
 	l.ExpiresAt = fromMs(expires)
@@ -220,9 +245,9 @@ func (s *Store) CreateShareLink(ctx context.Context, l *domain.ShareLink) error 
 		return errors.New("sqlite: share link fields required")
 	}
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO share_links(id, site_id, token_hash, scope, expires_at, created_at)
-		 VALUES(?, ?, ?, ?, ?, ?)`,
-		l.ID, l.SiteID, l.TokenHash, l.Scope, ms(l.ExpiresAt), ms(l.CreatedAt))
+		`INSERT INTO share_links(id, site_id, token_hash, scope, label, expires_at, created_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?)`,
+		l.ID, l.SiteID, l.TokenHash, l.Scope, l.Label, ms(l.ExpiresAt), ms(l.CreatedAt))
 	if err != nil {
 		return fmt.Errorf("sqlite: create share link: %w", mapErr(err))
 	}

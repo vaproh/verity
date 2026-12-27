@@ -264,6 +264,7 @@ type Store interface {
 	CreateWebhook(ctx context.Context, w *domain.Webhook) error
 	// ListWebhooks returns all webhooks when siteID is empty.
 	ListWebhooks(ctx context.Context, siteID string) ([]domain.Webhook, error)
+	UpdateWebhook(ctx context.Context, id string, enabled *bool, events []string) (*domain.Webhook, error)
 	DeleteWebhook(ctx context.Context, id string) (bool, error)
 
 	CreateShareLink(ctx context.Context, l *domain.ShareLink) error

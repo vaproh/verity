@@ -23,6 +23,7 @@ type Webhook struct {
 	URL       string    `json:"url"`
 	Secret    string    `json:"-"`
 	Events    []string  `json:"events"`
+	Enabled   bool      `json:"enabled"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -32,6 +33,7 @@ type ShareLink struct {
 	SiteID    string    `json:"site_id"`
 	TokenHash string    `json:"-"`
 	Scope     string    `json:"scope"` // analytics | audit
+	Label     string    `json:"label,omitempty"`
 	ExpiresAt time.Time `json:"expires_at"`
 	CreatedAt time.Time `json:"created_at"`
 }

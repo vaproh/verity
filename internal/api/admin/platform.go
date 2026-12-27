@@ -780,3 +780,196 @@ func (h *Handler) MintEdgeToken(w http.ResponseWriter, r *http.Request, _ *admin
 		"public_key": signer.PublicKey(),
 	})
 }
+
+// --- dashboard-aligned site-scoped aliases ---
+
+const metaRetentionDays = "security_audit_retention_days"
+const metaIPAnonymization = "security_ip_anonymization"
+
+func shareLinkView(l *domain.ShareLink, url string, now time.Time) map[string]any {
+	active := l.ExpiresAt.After(now)
+	return map[string]any{
+		"id": l.ID, "site_id": l.SiteID, "label": l.Label, "scope": l.Scope,
+		"url": url, "expires_at": l.ExpiresAt, "created_at": l.CreatedAt,
+		"views": 0, "active": active,
+	}
+}
+
+// ListSiteShareLinks handles GET /api/v1/admin/sites/{id}/share-links.
+func (h *Handler) ListSiteShareLinks(w http.ResponseWriter, r *http.Request, _ *adminSession) {
+	site, ok := h.siteOr404(w, r)
+	if !ok {
+		return
+	}
+	links, err := h.Store.ListShareLinks(r.Context(), site.ID)
+	if err != nil {
+		h.Log.Error("list share links failed", "error", err)
+		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	now := h.now().UTC()
+	out := make([]map[string]any, 0, len(links))
+	for i := range links {
+		out = append(out, shareLinkView(&links[i], "", now))
+	}
+	middleware.WriteJSON(w, http.StatusOK, map[string]any{"share_links": out})
+}
+
+// CreateSiteShareLink handles POST /api/v1/admin/sites/{id}/share-links.
+func (h *Handler) CreateSiteShareLink(w http.ResponseWriter, r *http.Request, _ *adminSession) {
+	site, ok := h.siteOr404(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Label            string `json:"label"`
+		Scope            string `json:"scope"`
+		ExpiresInDays    int    `json:"expires_in_days"`
+		ExpiresInSeconds int    `json:"expires_in_seconds"`
+	}
+	if err := middleware.DecodeJSON(r, 8<<10, &req); err != nil {
+		middleware.WriteError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	scope := strings.TrimSpace(req.Scope)
+	if scope == "" {
+		scope = "analytics"
+	}
+	if scope != "analytics" && scope != "audit" {
+		middleware.WriteError(w, http.StatusUnprocessableEntity, "validation_failed", "scope must be analytics or audit")
+		return
+	}
+	label := strings.TrimSpace(req.Label)
+	if len(label) > 64 || strings.ContainsAny(label, "\r\n<>") {
+		middleware.WriteError(w, http.StatusUnprocessableEntity, "validation_failed", "label must be at most 64 characters")
+		return
+	}
+	ttl := req.ExpiresInSeconds
+	if ttl == 0 {
+		days := req.ExpiresInDays
+		if days == 0 {
+			days = 7
+		}
+		if days < 1 || days > 365 {
+			middleware.WriteError(w, http.StatusUnprocessableEntity, "validation_failed", "expires_in_days must be between 1 and 365")
+			return
+		}
+		ttl = days * 86400
+	}
+	if ttl < 60 || ttl > 2592000 {
+		middleware.WriteError(w, http.StatusUnprocessableEntity, "validation_failed", "expires_in_seconds must be between 60 and 2592000")
+		return
+	}
+	raw, err := token.Random(32)
+	if err != nil {
+		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	now := h.now().UTC()
+	l := &domain.ShareLink{
+		ID: token.NewID("shr", 12), SiteID: site.ID, TokenHash: token.Hash(raw),
+		Scope: scope, Label: label, ExpiresAt: now.Add(time.Duration(ttl) * time.Second), CreatedAt: now,
+	}
+	if err := h.Store.CreateShareLink(r.Context(), l); err != nil {
+		h.Log.Error("create share link failed", "error", err)
+		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	h.audit(r.Context(), site.ID, "share_link.created", "info", "share link created", map[string]any{
+		"share_link_id": l.ID, "scope": scope, "label": label, "expires_at": l.ExpiresAt,
+	})
+	url := strings.TrimSuffix(h.Cfg.BaseURL, "/") + "/share/" + raw
+	view := shareLinkView(l, url, now)
+	middleware.WriteJSON(w, http.StatusCreated, map[string]any{
+		"share_link": l, "link": view, "token": raw, "url": url,
+	})
+}
+
+// DeleteSiteShareLink handles DELETE /api/v1/admin/sites/{id}/share-links/{linkId}.
+func (h *Handler) DeleteSiteShareLink(w http.ResponseWriter, r *http.Request, _ *adminSession) {
+	site, ok := h.siteOr404(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("linkId")
+	links, err := h.Store.ListShareLinks(r.Context(), site.ID)
+	if err != nil {
+		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	found := false
+	for _, l := range links {
+		if l.ID == id {
+			found = true
+			break
+		}
+	}
+	if !found {
+		middleware.WriteError(w, http.StatusNotFound, "not_found", "share link not found")
+		return
+	}
+	if _, err := h.Store.DeleteShareLink(r.Context(), id); err != nil {
+		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	h.audit(r.Context(), site.ID, "share_link.revoked", "warn", "share link revoked", map[string]any{"share_link_id": id})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// GetEdgeInfo handles GET /api/v1/admin/sites/{id}/edge.
+func (h *Handler) GetEdgeInfo(w http.ResponseWriter, r *http.Request, _ *adminSession) {
+	site, ok := h.siteOr404(w, r)
+	if !ok {
+		return
+	}
+	signer, err := h.Engine.EdgeSigner(r.Context())
+	if err != nil {
+		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	middleware.WriteJSON(w, http.StatusOK, map[string]any{"edge": map[string]any{
+		"algorithm": "ML-DSA-65", "key_id": "edge-mldsa65-v1", "public_key": signer.PublicKey(),
+		"verify_url": strings.TrimSuffix(h.Cfg.BaseURL, "/") + "/api/v1/edge/keys",
+		"header":     "X-Verity-Edge", "clock_skew_seconds": 60, "site_id": site.ID,
+	}})
+}
+
+// SetSecurityRetention handles POST /api/v1/admin/security/retention.
+// shortcut: stores dashboard-managed retention/anonymization preferences in
+// meta; startup config remains the source for the background cleanup interval
+// and IPs are always stored as keyed hashes regardless of the toggle.
+func (h *Handler) SetSecurityRetention(w http.ResponseWriter, r *http.Request, _ *adminSession) {
+	var req struct {
+		AuditRetentionDays int   `json:"audit_retention_days"`
+		IPAnonymization    *bool `json:"ip_anonymization"`
+	}
+	if err := middleware.DecodeJSON(r, 8<<10, &req); err != nil {
+		middleware.WriteError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	if req.AuditRetentionDays < 7 || req.AuditRetentionDays > 365 {
+		middleware.WriteError(w, http.StatusUnprocessableEntity, "validation_failed", "audit_retention_days must be between 7 and 365")
+		return
+	}
+	if req.IPAnonymization == nil {
+		middleware.WriteError(w, http.StatusUnprocessableEntity, "validation_failed", "ip_anonymization must be a boolean")
+		return
+	}
+	ctx := r.Context()
+	if err := h.Store.SetMeta(ctx, metaRetentionDays, strconv.Itoa(req.AuditRetentionDays)); err != nil {
+		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	val := "0"
+	if *req.IPAnonymization {
+		val = "1"
+	}
+	if err := h.Store.SetMeta(ctx, metaIPAnonymization, val); err != nil {
+		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	h.audit(ctx, "", "security.retention_updated", "warn", "retention and IP anonymization settings updated", map[string]any{
+		"audit_retention_days": req.AuditRetentionDays, "ip_anonymization": *req.IPAnonymization,
+	})
+	h.Security(w, r, nil)
+}

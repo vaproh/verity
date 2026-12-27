@@ -124,6 +124,9 @@ func (d *webhookDispatcher) dispatch(job webhookJob) {
 		return
 	}
 	for _, wh := range hooks {
+		if !wh.Enabled {
+			continue
+		}
 		if wh.SiteID != nil && *wh.SiteID != "" && *wh.SiteID != job.siteID {
 			continue
 		}
@@ -254,7 +257,7 @@ func (h *Handler) CreateWebhook(w http.ResponseWriter, r *http.Request, _ *admin
 	secret := "whsec_" + sec
 	wh := &domain.Webhook{
 		ID: token.NewID("wh", 12), SiteID: siteIDPtr, URL: target, Secret: secret,
-		Events: events, CreatedAt: h.now().UTC(),
+		Events: events, Enabled: true, CreatedAt: h.now().UTC(),
 	}
 	if err := h.Store.CreateWebhook(r.Context(), wh); err != nil {
 		h.Log.Error("create webhook failed", "error", err)
@@ -265,6 +268,48 @@ func (h *Handler) CreateWebhook(w http.ResponseWriter, r *http.Request, _ *admin
 		"webhook_id": wh.ID, "url": wh.URL, "events": events,
 	})
 	middleware.WriteJSON(w, http.StatusCreated, map[string]any{"webhook": wh, "secret": secret})
+}
+
+// UpdateWebhook handles PATCH /api/v1/admin/webhooks/{id} (enable/disable or events).
+func (h *Handler) UpdateWebhook(w http.ResponseWriter, r *http.Request, _ *adminSession) {
+	id := r.PathValue("id")
+	var req struct {
+		Enabled *bool    `json:"enabled"`
+		Events  []string `json:"events"`
+	}
+	if err := middleware.DecodeJSON(r, 16<<10, &req); err != nil {
+		middleware.WriteError(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
+		return
+	}
+	var events []string
+	if req.Events != nil {
+		seen := map[string]bool{}
+		for _, ev := range req.Events {
+			ev = strings.TrimSpace(ev)
+			if !isWebhookEvent(ev) {
+				middleware.WriteError(w, http.StatusUnprocessableEntity, "validation_failed", "unsupported webhook event type")
+				return
+			}
+			if !seen[ev] {
+				seen[ev] = true
+				events = append(events, ev)
+			}
+		}
+	}
+	wh, err := h.Store.UpdateWebhook(r.Context(), id, req.Enabled, events)
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			middleware.WriteError(w, http.StatusNotFound, "not_found", "webhook not found")
+			return
+		}
+		h.Log.Error("update webhook failed", "error", err)
+		middleware.WriteError(w, http.StatusInternalServerError, "internal_error", "internal error")
+		return
+	}
+	h.audit(r.Context(), h.siteIDOf(wh.SiteID), "webhook.updated", "info", "webhook updated", map[string]any{
+		"webhook_id": wh.ID, "enabled": wh.Enabled, "events": wh.Events,
+	})
+	middleware.WriteJSON(w, http.StatusOK, map[string]any{"webhook": wh})
 }
 
 // DeleteWebhook handles DELETE /api/v1/admin/webhooks/{id}.

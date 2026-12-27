@@ -475,7 +475,13 @@ Version `0`/absent disables the rules engine. Wiring validates on save via
 `domain.Validate`/`policy.Validate`, builds `Request` from server-observed
 values, and the **risk block band still wins before policy evaluation**: a
 request in the block band is blocked with `429 risk_blocked` regardless of a
-policy `allow`. Preview must never drive enforcement: preview results and
+policy `allow`. A policy `allow`/`limited` rule also cannot downgrade a risk
+challenge/strong band or the hardened first-visit tier: the engine only issues
+a policy token when risk is in the passive/monitor band, the action assurance
+floor permits ≤1, the fingerprint is not suspicious, and (in production) the
+client identity is already verified/trusted. New or unknown clients still pay
+the ticket PoW plus the strong first-visit visual challenge, regardless of
+client-reported browser/fingerprint telemetry. Preview must never drive enforcement: preview results and
 client-supplied request fields are for editors only; do not let an unvalidated
 draft policy or client-reported risk bypass live gating.
 

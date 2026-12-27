@@ -6,8 +6,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -24,6 +22,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/vaproh/verity/internal/pq"
@@ -34,6 +33,8 @@ const (
 	verifyPath         = "/__gate/verify"
 	healthPath         = "/__gate/health"
 	logoutPath         = "/__gate/logout"
+	decisionPath       = "/__gate/decision"
+	wallPath           = "/__gate/wall"
 	gatePrefix         = "/__gate/"
 	siteVerifyPath     = "/api/v1/siteverify"
 	maxVerifyBody      = 4 << 10
@@ -42,6 +43,11 @@ const (
 	minCookieSecretLen = 32
 	defaultListen      = ":8080"
 	defaultAction      = "page"
+	defaultMode        = "wall"
+	poisonPathPrefix   = "/.__vx/"
+	poisonParam        = "vx"
+	poisonLogLimit     = 30
+	poisonLogWindow    = time.Minute
 	siteVerifyTimeout  = 5 * time.Second
 	readHeaderTimeout  = 10 * time.Second
 	idleTimeout        = 120 * time.Second
@@ -66,23 +72,44 @@ Environment (flags override):
   VERITY_GATE_ALLOW_LIMITED    accept siteverify access="limited" (default false)
   VERITY_GATE_TRUSTED_PROXY    trust the right-most X-Forwarded-For value for client IP (default false;
                                TRUSTED_PROXY is read as a fallback)
+  VERITY_GATE_MODE             wall|decision|forward_auth (default wall; forward_auth aliases decision)
+  VERITY_GATE_MAZE             serve generated maze pages instead of walls/403 for matching non-HTML clients (default false)
+  VERITY_GATE_MAZE_ON_BLOCK    serve maze for a block action even for HTML page requests (default false)
+  VERITY_GATE_POLICY_FILE      optional YAML/JSON policy file (ordered rules; first match wins)
+  VERITY_GATE_TRUSTED_PATHS    comma-separated path prefixes that bypass the gate
+  VERITY_GATE_TRUSTED_AGENTS   comma-separated UA substrings that bypass the wall when policy allows
+  VERITY_GATE_TRUSTED_IPS      comma-separated client CIDRs that bypass the gate
+  VERITY_GATE_AI_ROBOTS_FILE   optional live-reloaded User-agent Allow/Disallow list (ai.robots.txt style)
+  VERITY_GATE_ALLOWED_HOSTS    comma-separated Host values accepted; empty allows all (421 otherwise)
+  VERITY_GATE_FIREWALL_LOG     optional file path for append-only JSON lines on blocked/poison/policy hits
 
 Flags:
 `
 
 type config struct {
-	Upstream     *url.URL
-	Listen       string
-	VerityURL    string // normalized, no trailing slash
-	SiteKey      string
-	SecretKey    string
-	CookieSecret []byte
-	TTL          time.Duration
-	Action       string
-	WidgetURL    string
-	APIBase      string
-	AllowLimited bool
-	TrustedProxy bool
+	Upstream      *url.URL
+	Listen        string
+	VerityURL     string // normalized, no trailing slash
+	SiteKey       string
+	SecretKey     string
+	CookieSecret  []byte
+	TTL           time.Duration
+	Action        string
+	WidgetURL     string
+	APIBase       string
+	AllowLimited  bool
+	TrustedProxy  bool
+	Mode          string
+	Maze          bool
+	MazeOnBlock   bool
+	PolicyFile    string
+	Policy        *policy
+	TrustedPaths  []string
+	TrustedAgents []string
+	TrustedIPs    []string
+	AIRobotsFile  string
+	AllowedHosts  []string
+	FirewallLog   string
 }
 
 func main() {
@@ -142,6 +169,14 @@ func loadConfig(args []string, getenv func(string) string, stderr io.Writer) (co
 	if err != nil {
 		return cfg, fmt.Errorf("VERITY_GATE_TRUSTED_PROXY: %w", err)
 	}
+	mazeDefault, err := parseBoolEnv(getenv, "VERITY_GATE_MAZE")
+	if err != nil {
+		return cfg, err
+	}
+	mazeOnBlockDefault, err := parseBoolEnv(getenv, "VERITY_GATE_MAZE_ON_BLOCK")
+	if err != nil {
+		return cfg, err
+	}
 
 	fs := flag.NewFlagSet("verity-gate", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -162,6 +197,16 @@ func loadConfig(args []string, getenv func(string) string, stderr io.Writer) (co
 	apiBase := fs.String("api-base", getenv("VERITY_GATE_VERITY_API_BASE"), "optional widget apiBase override")
 	allowLimited := fs.Bool("allow-limited", allowLimitedDefault, "accept siteverify access=\"limited\"")
 	trustedProxy := fs.Bool("trusted-proxy", trustedProxyDefault, "trust the right-most X-Forwarded-For value as the client IP")
+	mode := fs.String("mode", envOr(getenv, "VERITY_GATE_MODE", defaultMode), "gate mode: wall, decision or forward_auth")
+	maze := fs.Bool("maze", mazeDefault, "serve maze pages for maze/block/challenge decisions")
+	mazeOnBlock := fs.Bool("maze-on-block", mazeOnBlockDefault, "serve maze on block even for HTML page requests")
+	policyFile := fs.String("policy-file", getenv("VERITY_GATE_POLICY_FILE"), "optional YAML/JSON policy file")
+	trustedPaths := fs.String("trusted-paths", getenv("VERITY_GATE_TRUSTED_PATHS"), "comma-separated trusted path prefixes")
+	trustedAgents := fs.String("trusted-agents", getenv("VERITY_GATE_TRUSTED_AGENTS"), "comma-separated trusted user-agent substrings")
+	trustedIPs := fs.String("trusted-ips", getenv("VERITY_GATE_TRUSTED_IPS"), "comma-separated trusted client CIDRs")
+	aiRobotsFile := fs.String("ai-robots-file", getenv("VERITY_GATE_AI_ROBOTS_FILE"), "optional live-reloaded AI robots allow/disallow file")
+	allowedHosts := fs.String("allowed-hosts", getenv("VERITY_GATE_ALLOWED_HOSTS"), "comma-separated allowed Host headers")
+	firewallLog := fs.String("firewall-log", getenv("VERITY_GATE_FIREWALL_LOG"), "optional JSON-lines firewall log file")
 
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
@@ -203,10 +248,11 @@ func loadConfig(args []string, getenv func(string) string, stderr io.Writer) (co
 
 	cfg.CookieSecret = []byte(*cookieSecret)
 	if len(cfg.CookieSecret) == 0 {
-		cfg.CookieSecret = make([]byte, minCookieSecretLen)
-		if _, err := rand.Read(cfg.CookieSecret); err != nil {
+		secret, err := pq.RandomBytes(minCookieSecretLen)
+		if err != nil {
 			return cfg, fmt.Errorf("generate cookie secret: %w", err)
 		}
+		cfg.CookieSecret = secret
 	} else if len(cfg.CookieSecret) < minCookieSecretLen {
 		return cfg, fmt.Errorf("cookie-secret must be at least %d bytes", minCookieSecretLen)
 	}
@@ -227,7 +273,44 @@ func loadConfig(args []string, getenv func(string) string, stderr io.Writer) (co
 	}
 	cfg.AllowLimited = *allowLimited
 	cfg.TrustedProxy = *trustedProxy
+	cfg.Mode = strings.ToLower(strings.TrimSpace(*mode))
+	if cfg.Mode == "" {
+		cfg.Mode = defaultMode
+	}
+	if cfg.Mode != "wall" && cfg.Mode != "decision" && cfg.Mode != "forward_auth" {
+		return cfg, errors.New("VERITY_GATE_MODE must be wall, decision or forward_auth")
+	}
+	cfg.Maze = *maze
+	cfg.MazeOnBlock = *mazeOnBlock
+	cfg.PolicyFile = strings.TrimSpace(*policyFile)
+	cfg.TrustedPaths = splitCommaList(*trustedPaths)
+	cfg.TrustedAgents = splitCommaList(*trustedAgents)
+	cfg.TrustedIPs = splitCommaList(*trustedIPs)
+	if _, err := compileCIDRs(cfg.TrustedIPs); err != nil {
+		return cfg, fmt.Errorf("VERITY_GATE_TRUSTED_IPS: %w", err)
+	}
+	cfg.AIRobotsFile = strings.TrimSpace(*aiRobotsFile)
+	cfg.AllowedHosts = splitCommaList(*allowedHosts)
+	cfg.FirewallLog = strings.TrimSpace(*firewallLog)
+	if cfg.PolicyFile != "" {
+		p, err := loadPolicyFile(cfg.PolicyFile)
+		if err != nil {
+			return cfg, fmt.Errorf("VERITY_GATE_POLICY_FILE: %w", err)
+		}
+		cfg.Policy = p
+	}
 	return cfg, nil
+}
+
+func splitCommaList(raw string) []string {
+	var out []string
+	for _, part := range strings.Split(raw, ",") {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
 }
 
 func envOr(getenv func(string) string, key, def string) string {
@@ -293,15 +376,23 @@ func parseBaseURL(name, raw string) (*url.URL, error) {
 }
 
 type gate struct {
-	cfg    config
-	logger *log.Logger
-	proxy  *httputil.ReverseProxy
-	client *http.Client
+	cfg           config
+	logger        *log.Logger
+	proxy         *httputil.ReverseProxy
+	client        *http.Client
+	policy        *policy
+	trustedCIDRs  []*net.IPNet
+	robots        *robotsList
+	poisonLimiter *poisonLimiter
+	fwMu          sync.Mutex
 }
 
 type contextKey string
 
-const gateHTMLCheckKey contextKey = "verity-gate-html-check"
+const (
+	gateHTMLCheckKey contextKey = "verity-gate-html-check"
+	gateDecisionKey  contextKey = "verity-gate-decision"
+)
 
 var errHTMLGate = errors.New("html response requires verification")
 
@@ -309,10 +400,34 @@ func newGate(cfg config, logger *log.Logger) (*gate, error) {
 	if logger == nil {
 		logger = log.New(io.Discard, "", 0)
 	}
+	cfg.Mode = strings.ToLower(strings.TrimSpace(cfg.Mode))
+	if cfg.Mode == "" {
+		cfg.Mode = defaultMode
+	}
+	if cfg.Mode != "wall" && cfg.Mode != "decision" && cfg.Mode != "forward_auth" {
+		return nil, fmt.Errorf("mode must be wall, decision or forward_auth (got %q)", cfg.Mode)
+	}
+	trustedCIDRs, err := compileCIDRs(cfg.TrustedIPs)
+	if err != nil {
+		return nil, fmt.Errorf("trusted IPs: %w", err)
+	}
+	pol := cfg.Policy
+	if pol == nil && strings.TrimSpace(cfg.PolicyFile) != "" {
+		pol, err = loadPolicyFile(cfg.PolicyFile)
+		if err != nil {
+			return nil, fmt.Errorf("policy file: %w", err)
+		}
+	}
 	g := &gate{
-		cfg:    cfg,
-		logger: logger,
-		client: &http.Client{Timeout: siteVerifyTimeout},
+		cfg:           cfg,
+		logger:        logger,
+		client:        &http.Client{Timeout: siteVerifyTimeout},
+		policy:        pol,
+		trustedCIDRs:  trustedCIDRs,
+		poisonLimiter: newPoisonLimiter(poisonLogLimit, poisonLogWindow),
+	}
+	if strings.TrimSpace(cfg.AIRobotsFile) != "" {
+		g.robots = newRobotsList(cfg.AIRobotsFile)
 	}
 	target := cfg.Upstream
 	proxy := &httputil.ReverseProxy{
@@ -328,8 +443,26 @@ func newGate(cfg config, logger *log.Logger) (*gate, error) {
 			out.Header.Set("X-Forwarded-For", clientIP)
 			out.Header.Set("X-Forwarded-Proto", forwardedProto(in))
 			out.Header.Set("X-Forwarded-Host", in.Host)
+			var spoofed []string
+			for k := range out.Header {
+				if strings.HasPrefix(strings.ToLower(k), "x-verity-gate") {
+					spoofed = append(spoofed, k)
+				}
+			}
+			for _, k := range spoofed {
+				out.Header.Del(k)
+			}
+			decision, _ := in.Context().Value(gateDecisionKey).(string)
+			if decision == "" {
+				decision = decisionAllowed
+			}
+			out.Header.Set("X-Verity-Gate", decision)
+			out.Header.Set("X-Verity-Gate-Sig", pq.MAC(cfg.CookieSecret, in.Method+"\n"+in.URL.Path+"\n"+decision))
 		},
 		ModifyResponse: func(resp *http.Response) error {
+			if resp.StatusCode == http.StatusMisdirectedRequest {
+				return nil
+			}
 			ct := resp.Header.Get("Content-Type")
 			if resp.StatusCode == http.StatusSwitchingProtocols {
 				return nil
@@ -361,6 +494,16 @@ func newGate(cfg config, logger *log.Logger) (*gate, error) {
 }
 
 func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !g.hostAllowed(r.Host) {
+		g.logFirewall(r, "host_mismatch")
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, "misdirected request", http.StatusMisdirectedRequest)
+		return
+	}
+	if id, ok := poisonHit(r); ok {
+		g.handlePoison(w, r, id)
+		return
+	}
 	switch r.URL.Path {
 	case healthPath:
 		g.health(w, r)
@@ -371,24 +514,18 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case logoutPath:
 		g.logout(w, r)
 		return
+	case decisionPath:
+		g.decision(w, r)
+		return
+	case wallPath:
+		g.wallPage(w, r)
+		return
 	}
 	if strings.HasPrefix(r.URL.Path, gatePrefix) {
 		http.NotFound(w, r)
 		return
 	}
-	validSession := hasValidSession(r, g.cfg.CookieSecret, time.Now())
-	if isHTMLRequest(r) && !validSession {
-		g.serveWall(w, r)
-		return
-	}
-	if !validSession && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
-		// Response gating applies to every unauthenticated GET/HEAD, including
-		// requests carrying Upgrade headers. Real protocol upgrades answer 101
-		// with a non-HTML content type; an upstream that ignores the bogus
-		// upgrade and returns text/html gets the verification wall instead.
-		r = r.WithContext(context.WithValue(r.Context(), gateHTMLCheckKey, true))
-	}
-	g.proxy.ServeHTTP(w, r)
+	g.handleRequest(w, r)
 }
 
 func isHTMLContentType(raw string) bool {
@@ -454,7 +591,7 @@ func validSessionValue(secret []byte, value string, now time.Time) bool {
 	if err != nil {
 		return false
 	}
-	return subtle.ConstantTimeCompare(sig, want) == 1
+	return len(sig) == len(want) && pq.Equal(sig, want)
 }
 
 func stripCookie(h http.Header, name string) {
@@ -745,12 +882,14 @@ func (g *gate) siteVerify(ctx context.Context, token, remoteIP string) bool {
 }
 
 type wallData struct {
-	Nonce      string
-	WidgetURL  string
-	SiteKey    string
-	Action     string
-	APIBase    string
-	VerifyPath string
+	Nonce       string
+	WidgetURL   string
+	SiteKey     string
+	Action      string
+	APIBase     string
+	VerifyPath  string
+	Next        string
+	PoisonLinks []string
 }
 
 var wallTemplate = template.Must(template.New("wall").Parse(`<!doctype html>
@@ -778,7 +917,8 @@ noscript p { color: var(--fg); }
 <main>
 <h1>Verify you are human</h1>
 <p>Complete the verification below to continue to this page.</p>
-<div id="verity-gate" data-sitekey="{{.SiteKey}}" data-action="{{.Action}}" data-api-base="{{.APIBase}}" data-verify-url="{{.VerifyPath}}"></div>
+<div id="verity-gate" data-sitekey="{{.SiteKey}}" data-action="{{.Action}}" data-api-base="{{.APIBase}}" data-verify-url="{{.VerifyPath}}" data-next="{{.Next}}"></div>
+<div hidden aria-hidden="true" class="vg-poison">{{range .PoisonLinks}}<a href="{{.}}" tabindex="-1">.</a>{{end}}</div>
 <p id="verity-gate-status" role="status" aria-live="polite"></p>
 <noscript><p>JavaScript is required to complete verification. Enable JavaScript and reload this page.</p></noscript>
 </main>
@@ -811,7 +951,12 @@ noscript p { color: var(--fg); }
               throw new Error("verification rejected");
             }
             setStatus("Verified. Loading page...");
-            window.location.reload();
+            var next = root.getAttribute("data-next");
+            if (next) {
+              window.location.href = next;
+            } else {
+              window.location.reload();
+            }
           });
         }).catch(function () {
           setStatus("Verification was not accepted. Reload the page and try again.");
@@ -837,22 +982,29 @@ noscript p { color: var(--fg); }
 `))
 
 func (g *gate) serveWall(w http.ResponseWriter, r *http.Request) {
-	nonceBytes := make([]byte, 16)
-	if _, err := rand.Read(nonceBytes); err != nil {
+	nonceBytes, err := pq.RandomBytes(16)
+	if err != nil {
 		g.logger.Printf("wall nonce generation failed: %v", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
 	nonce := hex.EncodeToString(nonceBytes)
 	csp := buildWallCSP(nonce, g.cfg.WidgetURL, g.cfg.APIBase)
+	next := ""
+	if r.URL.Path == wallPath {
+		next = safeNext(r.URL.Query().Get("next"))
+	}
+	poisonIDs := g.newPoisonIDs()
 	var buf bytes.Buffer
 	data := wallData{
-		Nonce:      nonce,
-		WidgetURL:  g.cfg.WidgetURL,
-		SiteKey:    g.cfg.SiteKey,
-		Action:     g.cfg.Action,
-		APIBase:    g.cfg.APIBase,
-		VerifyPath: verifyPath,
+		Nonce:       nonce,
+		WidgetURL:   g.cfg.WidgetURL,
+		SiteKey:     g.cfg.SiteKey,
+		Action:      g.cfg.Action,
+		APIBase:     g.cfg.APIBase,
+		VerifyPath:  verifyPath,
+		Next:        next,
+		PoisonLinks: g.poisonLinks(r, poisonIDs),
 	}
 	if err := wallTemplate.Execute(&buf, data); err != nil {
 		g.logger.Printf("wall render failed: %v", err)

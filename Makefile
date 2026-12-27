@@ -79,10 +79,10 @@ vet: ## Run go vet
 check: lint test ## Lint + unit tests (what CI runs before e2e)
 
 pq-check: ## Scan first-party files for banned legacy/classical crypto terms
-go run ./scripts/checkpq
+	go run ./scripts/checkpq
 
 wasm: ## Rebuild web/widget/dist/widget-pq.wasm from vendored Argon2 C (needs clang)
-./scripts/build-pq-wasm.sh
+	./scripts/build-pq-wasm.sh
 
 packs-check: ## Validate add-on packs (manifest, categories, 256px tiles, upload limits)
 	go run ./scripts/checkpacks

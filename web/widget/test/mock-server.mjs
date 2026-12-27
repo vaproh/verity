@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { pqAnswer, ticketNonce } from "./pq-node.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.VERITY_MOCK_PORT || 4173);
@@ -12,6 +13,7 @@ const WIDGET_DIR = path.resolve(here, "../dist");
 const BASE = `http://127.0.0.1:${PORT}`;
 
 const challenges = new Map();
+const tickets = new Map();
 let seq = 0;
 let limitedOnce = 0;
 
@@ -223,8 +225,19 @@ function makeChallenge(sitekey, body) {
   } else if (type === "pow") {
     const powSession = "pow_" + id;
     const challenge = crypto.randomBytes(16).toString("base64url");
+    const salt = crypto.randomBytes(16).toString("base64url");
     record.expected = "pow";
-    record.payload = { algorithm: "sha256-leading-zero-bits", challenge, difficulty: 10, expires_at: expiresAt, session: powSession };
+    record.payload = {
+      algorithm: "argon2id-memory-bound-v1",
+      challenge,
+      difficulty: 10,
+      expires_at: expiresAt,
+      session: powSession,
+      salt,
+      m_kib: 64,
+      time: 1,
+      threads: 1,
+    };
   }
   record.expires_at = expiresAt;
   challenges.set(id, record);
@@ -242,27 +255,18 @@ function makeChallenge(sitekey, body) {
   };
 }
 
-function leadingZeroBits(buf) {
-  let bits = 0;
-  for (const b of buf) {
-    if (b === 0) {
-      bits += 8;
-      continue;
-    }
-    bits += Math.clz32(b) - 24;
-    break;
-  }
-  return bits;
-}
-
 function checkPow(record, answer) {
-  const s = String(answer).trim();
+  const s = String(answer ?? "").trim();
   if (!/^\d+$/.test(s)) return false;
-  const n = Number(s);
-  if (!Number.isSafeInteger(n) || n < 0 || n > 0xffffffff) return false;
-  const input = `verity-pow-v1:${record.payload.challenge}:${record.payload.session}:${record.payload.expires_at}:${n}`;
-  const digest = crypto.createHash("sha256").update(input).digest();
-  return leadingZeroBits(digest) >= record.payload.difficulty;
+  const p = record.payload;
+  const expected = pqAnswer({
+    password: `verity-pow-v3:${p.challenge}:${p.session}:${p.expires_at}`,
+    salt: p.salt,
+    m_kib: p.m_kib,
+    time: p.time,
+    threads: p.threads,
+  });
+  return s === expected;
 }
 
 async function handleVerify(req, res, id) {
@@ -346,6 +350,9 @@ const server = http.createServer(async (req, res) => {
     if (p === "/harness") return send(res, 200, "text/html; charset=utf-8", HARNESS);
     if (p === "/widget.js") return send(res, 200, "application/javascript; charset=utf-8", readFileSync(path.join(WIDGET_DIR, "widget.js")));
     if (p === "/widget.css") return send(res, 200, "text/css; charset=utf-8", readFileSync(path.join(WIDGET_DIR, "widget.css")));
+    if (p === "/widget-pq.wasm" || /^\/v\/[a-z0-9]+\/widget-pq\.wasm$/.test(p)) {
+      return send(res, 200, "application/wasm", readFileSync(path.join(WIDGET_DIR, "widget-pq.wasm")));
+    }
     if (p === "/logo.svg") return send(res, 200, "image/svg+xml", LOGO_SVG);
 
     const assetMatch = p.match(/^\/api\/v1\/assets\/([^/]+)\/image$/);
@@ -379,6 +386,40 @@ const server = http.createServer(async (req, res) => {
       if (sitekey === "pub_passive") {
         seq++;
         return json(res, 200, { status: "verified", session: "ses_passive_" + seq, token: "vfy_passive_" + seq, expires_at: nowSec() + 120, expires_in: 120 });
+      }
+      if (sitekey === "pub_ticket") {
+        const ticketStr = typeof body.ticket === "string" ? body.ticket : "";
+        if (!ticketStr) {
+          seq++;
+          const record = {
+            algorithm: "argon2id-memory-bound-v1",
+            difficulty: 8,
+            expires_at: nowSec() + 120,
+            salt: crypto.randomBytes(16).toString("base64url"),
+            m_kib: 64,
+            time: 1,
+            threads: 1,
+          };
+          const ticket = "tkt_" + crypto.randomBytes(8).toString("hex");
+          const clientId = body.client_id || "vcid_" + crypto.randomBytes(4).toString("hex");
+          tickets.set(ticket, { meta: record, clientId });
+          return json(res, 403, {
+            error: { code: "ticket_required", message: "Verification ticket required" },
+            ticket: { ticket, ...record },
+            client_id: clientId,
+          });
+        }
+        const stored = tickets.get(ticketStr);
+        if (!stored) {
+          return json(res, 403, { error: { code: "ticket_invalid", message: "Ticket unknown" }, client_id: body.client_id });
+        }
+        const expected = ticketNonce(stored.meta, ticketStr);
+        if (String(body.ticket_nonce || "") !== expected) {
+          tickets.delete(ticketStr);
+          return json(res, 403, { error: { code: "ticket_invalid", message: "Invalid ticket nonce" }, client_id: stored.clientId });
+        }
+        tickets.delete(ticketStr);
+        body.client_id = body.client_id || stored.clientId;
       }
       return json(res, 200, makeChallenge(sitekey, body));
     }

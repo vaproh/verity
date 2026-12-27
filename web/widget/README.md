@@ -1,6 +1,6 @@
 # Verity Widget
 
-Framework-independent embeddable verification widget. TypeScript source compiles to a single minified IIFE (`dist/widget.js`) with no runtime dependencies. All markup and CSS live in a Shadow DOM; the only global created is `window.Verity`.
+Framework-independent embeddable verification widget. TypeScript source compiles to a single minified IIFE (`dist/widget.js`) plus a sibling WebAssembly module (`dist/widget-pq.wasm`, Argon2id PoW) with no runtime dependencies. All markup and CSS live in a Shadow DOM; the only global created is `window.Verity`. Serve `widget-pq.wasm` from the same directory as `widget.js` (root `/widget-pq.wasm` for `/widget.js`, or `/v/<alias>/widget-pq.wasm` for `/v/<alias>/widget.js`); it is loaded lazily on the first ticket/PoW solve.
 
 ## Embed
 
@@ -58,6 +58,11 @@ Options override values from `GET /api/v1/sites/{sitekey}/config` (cached in mod
 | `size` | `"compact" \| "normal" \| "expanded"` | `"normal"` | compact = slim ~48–60px bar; normal = 360px card; expanded = 420px card + helper line. |
 | `verificationMode` | `"checkbox" \| "inline"` | site config, then `"checkbox"` | `checkbox`: idle card shows an **I'm not a bot** checkbox; no challenge request is sent until it is clicked, then every challenge (image, text, arithmetic, audio, proof of work) opens in a modal popup. `inline`: auto-start and render the challenge inside the widget (legacy flow). Overrides `widget.verification_mode` from site config. |
 | `colors` | `{ primary?, background?, text?, border?, muted?, success?, error? }` | — | Hex colors only (`#rgb` / `#rrggbb`). Applied inline on the host element. |
+| `accent` | `string` | — | Hex color convenience alias for `colors.primary` when `primary` is not set. On server config it replaces the default primary (`#6366f1`); explicit `colors.primary` still wins. |
+| `shape` | `"rounded" \| "square" \| "pill"` | `"rounded"` | Corner preset (`12px`, `0px`, `999px`). A non-rounded shape overrides the server radius unless an explicit `radius`/`--v-radius` is set. Site config field: `widget.shape`. |
+| `density` | `"compact" \| "comfortable" \| "spacious"` | `"comfortable"` | Vertical spacing/padding of header, body, footer and controls. Site config field: `widget.density`. |
+| `position` | `"bottom-right" \| "bottom-left" \| "top-right" \| "top-left"` | `"bottom-right"` | Corner used by the floating trigger button and panel. Site config field: `widget.position`. |
+| `trigger` | `"inline" \| "floating"` | `"inline"` | `inline`: card renders in place. `floating`: a fixed corner button (`.v-fab`) opens the widget card/popup in a panel anchored to the chosen corner; the panel's close control collapses it back to the button. Works with both `checkbox` and `inline` verification modes. Site config field: `widget.trigger`. |
 | `radius` | `number \| string` | `12` | Number → px; or CSS length (`px`, `rem`, `em`, `%`, `0`). |
 | `font` | `string` | system UI stack | CSS `font-family` value. |
 | `logo` | `string` | — | `http(s)://…` or single-leading-slash absolute path (`/logo.svg`). `javascript:`, `data:`, `//host/...` are rejected and the default brand mark is shown. On image load error the logo is hidden. Replaces mark + wordmark. |
@@ -70,7 +75,7 @@ Options override values from `GET /api/v1/sites/{sitekey}/config` (cached in mod
 | `preview` | `boolean` | `false` | Renders the verified card without any network request (used by the dashboard's live appearance preview). `callback`, `expired` and `getResponse()` stay empty. |
 | `callback` | `(token: string) => void` | — | Fired once per token when verification succeeds (passive, interactive or PoW). |
 | `expired` | `() => void` | — | Fired once when a challenge expires (`challenge_expired` or local countdown) and when a verification token's `expires_at` passes. |
-| `error` | `(err: { code, message }) => void` | — | Fired on 429/rate-limit, network failures, invalid responses and internal errors. `message` is localized; `code` is the server code or `network_error` / `worker_unavailable` / `internal_error`. |
+| `error` | `(err: { code, message }) => void` | — | Fired on 429/rate-limit, network failures, invalid responses, missing WebAssembly and internal errors. `message` is localized; `code` is the server code or `network_error` / `wasm_unavailable` / `pow_failed` / `ticket_failed` / `invalid_challenge` / `internal_error`. |
 
 Callback exceptions are caught and logged with `console.debug`; they never break the widget.
 
@@ -79,7 +84,7 @@ Callback exceptions are caught and logged with `console.debug`; they never break
 Lowest to highest:
 
 1. **Built-in theme defaults** (light and dark palettes) in the shadow stylesheet.
-2. **Server site config** (`widget.colors`, `widget.font`, `widget.radius`, `widget.logo`, `widget.background`, `widget.branding`, `widget.theme`, `widget.size`, `widget.verification_mode`, `widget.locale`), emitted as a `:host { --v-… }` rule inside the shadow `<style>` (palette/shape values).
+2. **Server site config** (`widget.colors`, `widget.accent`, `widget.font`, `widget.radius`, `widget.logo`, `widget.background`, `widget.branding`, `widget.theme`, `widget.size`, `widget.shape`, `widget.density`, `widget.position`, `widget.trigger`, `widget.verification_mode`, `widget.locale`), emitted as a `:host { --v-… }` rule inside the shadow `<style>` (palette/radius values) plus root `data-*` attributes for shape/density/position/trigger.
 3. **Page CSS custom properties** on the host/target container, e.g. `.verity-widget { --v-primary: #0ea5e9; }` or `#captcha { --v-radius: 8px; }`. Because the server colors are a `:host` rule, normal page CSS on the host wins over them.
 4. **Explicit `render()` options** (`colors`, `radius`, `font`, `background`), applied as inline styles on the host element.
 
@@ -125,6 +130,7 @@ Button label color is computed from the effective primary color for at least 4.5
 States: `loading` → `idle` → `loading` → passive `success` or a `challenge` (popup in checkbox mode) → `verifying` → `success` | `failed` (inline error, retry) | `expired` | `exhausted` | `error`.
 
 - **Create**: `POST {apiBase}/api/v1/challenges` with JSON `{sitekey, action, hostname, preferred_type?, session?, browser: {js, webcrypto, worker, init_ms}}`, `credentials: "omit"`, `Accept: application/json`. The returned `session` is persisted and reused on subsequent challenges in the same instance.
+- **Verification ticket (v3)**: if create responds `403 {error:{code:"ticket_required"}, ticket:{ticket, algorithm:"argon2id-memory-bound-v1", difficulty, expires_at, salt, m_kib, time, threads}, client_id}`, the widget stores `client_id`, lazily loads `widget-pq.wasm`, and computes Argon2id v19 with password bytes `"verity-ticket-v3:" + ticket.ticket`, salt = base64url-decoded `ticket.salt`, `t = ticket.time`, `m = ticket.m_kib`, parallelism = `ticket.threads`, output 32 bytes. `ticket_nonce` is the decimal unsigned big-endian uint64 of the first 8 output bytes, sent with the opaque `ticket` on the retried create request. It retries at most once per load.
 - **Passive approval** (`{status:"verified", token, expires_at}`): success UI immediately, token stored, `callback(token)` called once.
 - **Verify**: `POST {apiBase}/api/v1/challenges/{id}/verify` with `Content-Type: application/json`, `X-Verity-Session: session`, body `{answer, session}`, `credentials: "omit"`.
   - `200 verified` → success, token stored, `callback(token)`.
@@ -144,13 +150,20 @@ States: `loading` → `idle` → `loading` → passive `success` or a `challenge
 
 | Type | UI / answer |
 |---|---|
-| `pow` | Silent solve in a Blob Web Worker using pure-JS SHA-256 over `verity-pow-v1:{challenge}:{session}:{expires_at}:{nonce}` until `difficulty` leading zero bits; progress bar updates as chunks finish; auto-submits `{answer: "<nonce>"}`. In checkbox mode it runs in the modal popup ("Checking your browser"); in inline mode it runs inside the widget body. If `Worker`/Blob URLs are unavailable or the worker errors, requests a new challenge with `preferred_type: "arithmetic"` once; if the server still returns `pow`, shows "Verification requires a modern browser" (`worker_unavailable`). |
+| `pow` | Memory-bound Argon2id v19 via `widget-pq.wasm`; payload `{algorithm:"argon2id-memory-bound-v1", challenge, difficulty, expires_at, session, salt, m_kib, time, threads}`. Password bytes are UTF-8 of `"verity-pow-v3:" + challenge + ":" + session + ":" + expires_at`; salt is base64url-decoded; output 32 bytes; answer = decimal unsigned big-endian uint64 of first 8 output bytes (string). Runs silently in a Blob Web Worker that fetches and instantiates the wasm module; if `Worker`/Blob URLs are unavailable or the worker fails, it solves on the main thread with a cached compiled module (instantiating per solve; growing memory to at least `m_kib*1024 + 2 MiB`). The progress bar is an indeterminate shimmer. Auto-submits `{answer: "<decimal>"}`; in checkbox mode it runs in the modal popup ("Checking your browser"), inline inside the widget body. If `WebAssembly` is unavailable/unloadable, shows a localized error (`wasm_unavailable`, `errWasm`) with no SHA-256 or arithmetic fallback. |
 | `arithmetic` | Localized "What is {expression}?" with `*` → `×`, ` - ` → `−`; numeric input, Enter or Verify submits trimmed string. |
 | `image` | Modes `select_category` (multi-select, ≥1), `odd_one_out` (single-select, exactly 1), `pairs` (max 2, exactly 2). Tiles are buttons with `aria-pressed`, visible check badge, border and scale; images use `alt=""` and `aria-label="Option N"`. Root-relative image URLs are prefixed with `apiBase`. |
 | `text` | Shows payload image (`data:image/...`, alt "Text challenge image"), text input `maxlength=12`, case-insensitive server check. |
 | `audio` | Hidden `<audio>` using `data:audio/...`; custom Play audio button (user gesture calls `play()`), "Playing…" state, "Replay" after first play/ended, and an error hint plus secondary Play audio button if `play()` rejects. Numeric digit input. |
 
 Every interactive challenge also has Refresh and, when `challenges.audio_available && challenges.audio_alternative` and the type is not `audio`, an Audio challenge button that requests a new challenge with `preferred_type: "audio"`. A countdown (`mm:ss`) appears in the footer when expiry is within 10 minutes; the footer shows attempts left once any attempt has been used.
+
+## Customization and motion
+
+- **Visual options**: `colors`, `accent`, `radius`, `shape` (`rounded`/`square`/`pill`), `density` (`compact`/`comfortable`/`spacious`), `theme` (`auto`/`light`/`dark`), `size`, `font`, `background`, `logo`, `branding` and CSS custom properties still apply in the existing precedence order. Shape/density are emitted as `data-shape`/`data-density` on `.v-root`; radius remains overridable through `--v-radius`.
+- **Floating trigger**: `trigger: "floating"` (render option or `widget.trigger`) renders a fixed corner `.v-fab` button (`data-position` picks the corner; `aria-expanded` reflects state). Clicking it opens `.v-float-panel` with the standard checkbox/card (and modal popup for checkbox challenges); the panel's close button collapses back to the button. Inline verification mode opens automatically in the panel.
+- **Micro-interactions**: hover lift/press scale on buttons, tiles (image zoom), checkbox, close/FAB controls and inputs; modal overlay/dialog and floating panel open animations; verifying button shimmer, indeterminate progress bar shimmer and spinner; success checkmark pop/draw animation; inline/state error shake. All motion honours `prefers-reduced-motion` and `reducedMotion: true`.
+- **Backward compatibility**: defaults are `verificationMode: "checkbox"` (server config may say `inline`), `trigger: "inline"`, `shape: "rounded"`, `density: "comfortable"`, `position: "bottom-right"`, matching previous behavior and DOM.
 
 ## Accessibility
 
@@ -159,13 +172,13 @@ Every interactive challenge also has Refresh and, when `challenges.audio_availab
 - Checkbox mode: the idle toggle is a `role="checkbox"` button with `aria-checked`; the challenge dialog is `role="dialog"` with `aria-modal="true"`, `aria-labelledby` and `aria-describedby="v-prompt"`; its Close button is labelled "Close verification" (localized), disabled while verifying, and Escape closes when idle.
 - Visible `:focus-visible` outline (`2px solid var(--v-primary)`, 2px offset) on all interactive elements, including the footer branding link (which underlines on hover/focus); buttons/tiles meet 40–44px minimum targets; all providers are keyboard solvable (Tab/Shift+Tab, Enter on inputs, Space/Enter on buttons).
 - Axe (wcag2a/2aa/21a/21aa) reports zero violations across light/dark, all challenge types, errors, compact/expanded and Hindi in the Playwright suite.
-- `prefers-reduced-motion: reduce` and `reducedMotion: true` disable animations, transforms and spinner motion (checkmark is shown in its final state).
+- `prefers-reduced-motion: reduce` and `reducedMotion: true` disable animations, transforms, shimmer/shake/pop motion and spinner motion (checkmark is shown in its final state); floating panel close animations are skipped too.
 
 ## Framework notes
 
 - **Plain HTML**: see embed snippet above.
 - **React / Vue / Svelte / etc.**: load `widget.js` once (script tag or dynamic import of the file URL), render a container element, call `Verity.render(ref.current, options)` after mount, and call `widget.destroy()` on unmount. Do not pass callback closures through serialization; keep options in a ref or create the widget inside the mount lifecycle. The widget owns its DOM inside the container's shadow root; avoid re-rendering the container's children.
-- **CSP**: no inline event handlers or `eval` in the widget; PoW creates a `blob:` worker URL, so `worker-src blob:` (or `child-src blob:`) must be allowed for silent PoW. If blocked, the widget falls back to `preferred_type: "arithmetic"`.
+- **CSP**: no inline event handlers or `eval` in the widget; PoW creates a `blob:` worker URL and compiles `widget-pq.wasm`, so allow `worker-src blob:` (or `child-src blob:`) and WebAssembly (`script-src 'wasm-unsafe-eval'` where required by the browser). If workers are blocked the widget falls back to main-thread wasm; if WebAssembly itself is unavailable it shows a localized error.
 - **Cross-origin API**: the widget sends `credentials: "omit"` on every request (public API uses no cookies); configure CORS on the Verity server for your site origin.
 
 ## Build and tests
@@ -173,23 +186,26 @@ Every interactive challenge also has Refresh and, when `challenges.audio_availab
 From the repository root:
 
 ```bash
-npm run build:widget   # node web/widget/build.mjs -> dist/widget.js + dist/widget.css (fails if gzip > 35 KB)
+npm run build:widget   # node web/widget/build.mjs -> dist/widget.js + dist/widget.css + dist/widget-pq.wasm (fails if widget.js gzip > 35 KB)
 npm run typecheck      # tsc -p web/widget/tsconfig.json --noEmit (plus dashboard when present)
-npm run test:widget    # node --test web/widget/test/ (jsdom unit/flow tests, 42 tests)
-npm run test:e2e:widget # playwright test -c web/widget/playwright.config.ts (real Chromium + mock API, 35 tests)
+npm run test:widget    # node --test web/widget/test/ (jsdom unit/flow tests, real WASM; 63 tests)
+npm run test:e2e:widget # playwright test -c web/widget/playwright.config.ts (real Chromium + mock API, 37 tests)
 ```
 
-Playwright uses `VERITY_CHROMIUM_PATH` or the local `~/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome` when present, with `--no-sandbox`. The mock server (`test/mock-server.mjs`) serves the harness, widget assets and a docs-conformant subset of the API (including server-side PoW verification with Node crypto).
+Playwright uses `VERITY_CHROMIUM_PATH` or the local `~/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome` when present, with `--no-sandbox`. The mock server (`test/mock-server.mjs`) serves the harness, widget assets (`widget.js`, `widget.css`, `widget-pq.wasm`) and a docs-conformant subset of the API (server-side Argon2id verification with Node crypto for both `pow` and `ticket_required` via `test/pq-node.mjs`). Unit tests use the real `dist/widget-pq.wasm` (fetched through the jsdom fetch mock) and Node `crypto.argon2Sync` for expected answers.
 
 ## Size
 
-- `dist/widget.js`: ~85.1 KB raw, ~25.3 KiB gzip / 25,634 bytes (budget: 35 KB; includes embedded CSS, PoW worker source, modal popup and six locales).
+- `dist/widget.js`: ~94.4 KB raw, ~26.3 KiB gzip (budget: 35 KiB; includes embedded CSS, Argon2id wasm loader/worker source, modal popup, floating trigger and six locales).
 - `dist/widget.css`: ~0.63 KB raw, ~0.35 KB gzip.
+- `dist/widget-pq.wasm`: 12,612 bytes raw, ~4.6 KiB gzip (Argon2id v19, output 32 bytes; served separately, not embedded in widget.js).
 
 ## Known limitations
 
 - No framework wrapper is shipped here; integrations mount/destroy the widget imperatively.
 - Inline `data:` audio/visual playback depends on browser codec support; audio needs a user gesture.
 - Color options accept hex only; `radius` accepts plain lengths; custom `background` rejects `url()`.
+- Proof of work and ticket solving require WebAssembly (served as sibling `widget-pq.wasm`); browsers/builds without WebAssembly show a localized error instead of solving.
+- The floating panel has no outside-click dismiss; use its close control or Escape inside the challenge popup. Focus trapping remains scoped to the modal challenge popup.
 - Explicit per-color overrides are applied literally in both themes; pair a custom background with a readable text color for dark mode.
 - The token is not auto-cleared after its `expires_at`; call `reset()` from the `expired` callback if needed.

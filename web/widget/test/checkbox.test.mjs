@@ -11,6 +11,7 @@ import {
   sleep,
   waitFor,
 } from "./helpers.mjs";
+import { TEST_SALT } from "./pq-node.mjs";
 
 const API = "https://api.test";
 
@@ -157,7 +158,22 @@ test("checkbox mode: arithmetic, text, audio and pow challenges all open in the 
     },
     {
       type: "pow",
-      challenge: { id: "chl_pow", type: "pow", max_attempts: 1, payload: { challenge: "YWJj", session: "row", expires_at: nowSec() + 120, difficulty: 4 } },
+      challenge: {
+        id: "chl_pow",
+        type: "pow",
+        max_attempts: 1,
+        payload: {
+          algorithm: "argon2id-memory-bound-v1",
+          challenge: "YWJj",
+          session: "row",
+          expires_at: nowSec() + 120,
+          difficulty: 4,
+          salt: TEST_SALT,
+          m_kib: 64,
+          time: 1,
+          threads: 1,
+        },
+      },
       answer: "42",
     },
   ];

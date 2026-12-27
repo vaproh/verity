@@ -13,6 +13,7 @@ import {
   sleep,
   waitFor,
 } from "./helpers.mjs";
+import { TEST_SALT, pqAnswer, powPassword } from "./pq-node.mjs";
 
 const API = "https://api.test";
 
@@ -867,27 +868,51 @@ function makeFakeWorker() {
   return FakeWorker;
 }
 
-test("pow: solves in worker, reports progress, auto-verifies with nonce string, cleans up worker and blob URL", async () => {
+function powPayload(overrides = {}) {
+  const payload = {
+    algorithm: "argon2id-memory-bound-v1",
+    challenge: "YWJj",
+    difficulty: 12,
+    expires_at: 1767225600,
+    session: "row_session_1",
+    salt: TEST_SALT,
+    m_kib: 64,
+    time: 1,
+    threads: 1,
+    ...overrides,
+  };
+  const answer = pqAnswer({
+    password: powPassword(payload),
+    salt: payload.salt,
+    m_kib: payload.m_kib,
+    time: payload.time,
+    threads: payload.threads,
+  });
+  return { payload, answer };
+}
+
+function powChallenge(payload) {
+  return {
+    id: "chl_pow",
+    type: "pow",
+    expires_at: nowSec() + 120,
+    expires_in: 120,
+    max_attempts: 1,
+    payload,
+  };
+}
+
+test("pow: solves in worker with wasm URL params, auto-verifies answer string, cleans up worker and blob URL", async () => {
   const FakeWorker = makeFakeWorker();
+  const { payload, answer } = powPayload();
   const env = setup({
     worker: FakeWorker,
     handler: apiRouter({
       onChallenge: () =>
-        jsonResponse(200, {
-          status: "challenge",
-          session: "ses_token",
-          challenge: {
-            id: "chl_pow",
-            type: "pow",
-            expires_at: nowSec() + 120,
-            expires_in: 120,
-            max_attempts: 1,
-            payload: { algorithm: "sha256-leading-zero-bits", challenge: "YWJj", difficulty: 12, expires_at: 1767225600, session: "row_session_1" },
-          },
-        }),
+        jsonResponse(200, { status: "challenge", session: "ses_token", challenge: powChallenge(payload) }),
       onVerify: (call) => {
         assert.equal(call.headers["X-Verity-Session"], "ses_token");
-        if (call.body.answer === "3970") return jsonResponse(200, { status: "verified", token: "vfy_pow", expires_at: nowSec() + 120 });
+        if (call.body.answer === answer) return jsonResponse(200, { status: "verified", token: "vfy_pow", expires_at: nowSec() + 120 });
         return jsonResponse(200, { status: "failed", attempts_left: 0 });
       },
     }),
@@ -901,26 +926,30 @@ test("pow: solves in worker, reports progress, auto-verifies with nonce string, 
     assert.equal(root.dataset.state, "challenge");
     assert.equal(root.querySelector(".v-title").textContent.trim(), "Checking your browser");
     assert.match(root.querySelector(".v-body").textContent, /Verifying your browser…/);
+    assert.ok(root.querySelector(".v-pow .v-bar"));
     const worker = FakeWorker.instances[0];
     assert.equal(worker.terminated, false);
     assert.equal(env.createdUrls.length, 1);
     assert.equal(worker.url, env.createdUrls[0].url);
-    assert.deepEqual(JSON.parse(JSON.stringify(worker.posted)), [{ challenge: "YWJj", session: "row_session_1", expires_at: 1767225600, difficulty: 12 }]);
-    assert.equal(worker.terminate, FakeWorker.prototype.terminate);
-
-    worker.emit({ progress: 0.423, attempts: 2000 });
-    assert.equal(root.querySelector(".v-bar i").style.width, "42%");
-    worker.emit({ progress: 0.99 });
-    assert.equal(root.querySelector(".v-bar i").style.width, "99%");
+    assert.deepEqual(JSON.parse(JSON.stringify(worker.posted)), [
+      {
+        wasmUrl: `${API}/widget-pq.wasm`,
+        password: powPassword(payload),
+        salt: payload.salt,
+        m_kib: payload.m_kib,
+        time: payload.time,
+        threads: payload.threads,
+      },
+    ]);
     // silent: no verify yet
     assert.equal(env.calls.filter((c) => c.url.endsWith("/verify")).length, 0);
 
-    worker.emit({ nonce: 3970 });
+    worker.emit({ answer });
     await waitFor(() => env.window.Verity.getResponse("#captcha") === "vfy_pow", { message: "pow token" });
     assert.equal(worker.terminated, true);
     assert.deepEqual(env.revokedUrls, [env.createdUrls[0].url]);
     const verifyCall = env.calls.find((c) => c.url.endsWith("/verify"));
-    assert.equal(verifyCall.body.answer, "3970");
+    assert.equal(verifyCall.body.answer, answer);
     assert.equal(typeof verifyCall.body.answer, "string");
     assert.deepEqual(tokens, ["vfy_pow"]);
     assert.deepEqual(errors, []);
@@ -930,115 +959,109 @@ test("pow: solves in worker, reports progress, auto-verifies with nonce string, 
   }
 });
 
-test("pow: worker unavailable falls back to preferred_type arithmetic", async () => {
-  const bodies = [];
+test("pow: solves with real WebAssembly on the main thread when Worker is unavailable", async () => {
+  const { payload, answer } = powPayload();
   const env = setup({
     worker: undefined,
     handler: apiRouter({
-      onChallenge: (call) => {
-        bodies.push(call.body);
-        if (bodies.length === 1) {
-          return jsonResponse(200, {
-            status: "challenge",
-            session: "ses_p",
-            challenge: {
-              id: "chl_pow",
-              type: "pow",
-              expires_at: nowSec() + 120,
-              max_attempts: 1,
-              payload: { algorithm: "sha256-leading-zero-bits", challenge: "YWJj", difficulty: 12, expires_at: nowSec() + 120, session: "row" },
-            },
-          });
-        }
-        return jsonResponse(200, { status: "challenge", session: "ses_p", challenge: arithmeticChallenge({ id: "chl_fallback" }) });
+      onChallenge: () => jsonResponse(200, { status: "challenge", session: "ses_main", challenge: powChallenge(payload) }),
+      onVerify: (call) => {
+        if (call.body.answer === answer) return jsonResponse(200, { status: "verified", token: "vfy_main", expires_at: nowSec() + 120 });
+        return jsonResponse(200, { status: "failed", attempts_left: 0 });
       },
-      onVerify: () => jsonResponse(500, {}),
     }),
   });
   try {
     const errors = [];
-    env.window.Verity.render("#captcha", { sitekey: "pub_test", apiBase: API, preferredType: "audio", error: (e) => errors.push(e) });
+    env.window.Verity.render("#captcha", { sitekey: "pub_test", apiBase: API, error: (e) => errors.push(e) });
     const root = env.root();
-    await waitFor(() => bodies.length === 2 && root.dataset.state === "challenge" && root.querySelector(".v-prompt"), { message: "fallback" });
-    assert.equal(bodies[0].preferred_type, "audio");
-    assert.equal(bodies[1].preferred_type, "arithmetic");
-    assert.equal(bodies[1].session, "ses_p", "previous session reused");
-    assert.equal(root.querySelector(".v-prompt").textContent, "What is 47 + 28?");
+    await waitFor(() => env.window.Verity.getResponse("#captcha") === "vfy_main", { message: "main-thread wasm pow token", timeout: 5000 });
     assert.deepEqual(errors, []);
-
-    // if the server keeps returning pow, show the modern browser error
-    bodies.length = 0;
-    const env2 = setup({
-      worker: undefined,
-      handler: apiRouter({
-        onChallenge: (call) => {
-          bodies.push(call.body);
-          return jsonResponse(200, {
-            status: "challenge",
-            session: "ses_p",
-            challenge: {
-              id: "chl_pow",
-              type: "pow",
-              expires_at: nowSec() + 120,
-              max_attempts: 1,
-              payload: { challenge: "YWJj", difficulty: 12, expires_at: nowSec() + 120, session: "row" },
-            },
-          });
-        },
-        onVerify: () => jsonResponse(500, {}),
-      }),
-    });
-    try {
-      const errs = [];
-      env2.window.Verity.render("#captcha", { sitekey: "pub_test", apiBase: API, error: (e) => errs.push(e) });
-      const root2 = env2.root();
-      await waitFor(() => root2.dataset.state === "error");
-      assert.equal(errs.length, 1);
-      assert.equal(errs[0].code, "worker_unavailable");
-      assert.equal(errs[0].message, "Verification requires a modern browser");
-      assert.equal(bodies.length, 2);
-    } finally {
-      env2.cleanup();
-    }
+    assert.equal(env.calls.filter((c) => c.url.endsWith("/verify"))[0].body.answer, answer);
+    assert.ok(env.calls.some((c) => c.url === `${API}/widget-pq.wasm`));
+    assert.equal(root.querySelector(".v-title").textContent.trim(), "Verified");
   } finally {
     env.cleanup();
   }
 });
 
-test("pow: worker error falls back to arithmetic when possible", async () => {
+test("pow: worker error falls back to main-thread real WebAssembly", async () => {
   const FakeWorker = makeFakeWorker();
+  const { payload, answer } = powPayload();
   let creates = 0;
   const env = setup({
     worker: FakeWorker,
     handler: apiRouter({
       onChallenge: () => {
         creates++;
-        if (creates === 1) {
-          return jsonResponse(200, {
-            status: "challenge",
-            session: "ses_w",
-            challenge: {
-              id: "chl_pow",
-              type: "pow",
-              expires_at: nowSec() + 120,
-              max_attempts: 1,
-              payload: { challenge: "YWJj", difficulty: 12, expires_at: nowSec() + 120, session: "row" },
-            },
-          });
-        }
-        return jsonResponse(200, { status: "challenge", session: "ses_w", challenge: arithmeticChallenge({ id: "chl_fb" }) });
+        return jsonResponse(200, { status: "challenge", session: "ses_w", challenge: powChallenge(payload) });
+      },
+      onVerify: (call) => {
+        if (call.body.answer === answer) return jsonResponse(200, { status: "verified", token: "vfy_fb", expires_at: nowSec() + 120 });
+        return jsonResponse(200, { status: "failed", attempts_left: 0 });
+      },
+    }),
+  });
+  try {
+    env.window.Verity.render("#captcha", { sitekey: "pub_test", apiBase: API });
+    await waitFor(() => FakeWorker.instances.length === 1);
+    FakeWorker.instances[0].onerror(new Error("boom"));
+    await waitFor(() => env.window.Verity.getResponse("#captcha") === "vfy_fb", { message: "worker error main-thread fallback", timeout: 5000 });
+    assert.equal(FakeWorker.instances[0].terminated, true);
+    assert.equal(creates, 1, "no new challenge request on worker failure");
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("pow: WebAssembly unavailable shows localized error, no retry and no fallback", async () => {
+  const { payload } = powPayload();
+  const bodies = [];
+  const env = setup({
+    worker: undefined,
+    evalExtra(win) {
+      win.WebAssembly = undefined;
+    },
+    handler: apiRouter({
+      onChallenge: (call) => {
+        bodies.push(call.body);
+        return jsonResponse(200, { status: "challenge", session: "ses_p", challenge: powChallenge(payload) });
       },
       onVerify: () => jsonResponse(500, {}),
     }),
   });
   try {
-    env.window.Verity.render("#captcha", { sitekey: "pub_test", apiBase: API });
+    const errs = [];
+    env.window.Verity.render("#captcha", { sitekey: "pub_test", apiBase: API, error: (e) => errs.push(e) });
     const root = env.root();
-    await waitFor(() => FakeWorker.instances.length === 1);
-    FakeWorker.instances[0].onerror(new Error("boom"));
-    await waitFor(() => creates === 2 && root.querySelector(".v-prompt"), { message: "worker error fallback" });
-    assert.equal(FakeWorker.instances[0].terminated, true);
-    assert.equal(env.window.Verity.getResponse("#captcha"), null);
+    await waitFor(() => root.dataset.state === "error", { message: "wasm unavailable error" });
+    assert.equal(errs.length, 1);
+    assert.equal(errs[0].code, "wasm_unavailable");
+    assert.match(errs[0].message, /WebAssembly/);
+    assert.equal(bodies.length, 1, "no arithmetic fallback request");
+    assert.equal(env.calls.filter((c) => c.url.endsWith("/verify")).length, 0);
+    assert.equal(root.querySelector(".v-msg").textContent, errs[0].message);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("pow: payload with old algorithm is rejected as invalid challenge", async () => {
+  const { payload } = powPayload({ algorithm: "legacy-algorithm" });
+  const env = setup({
+    worker: undefined,
+    handler: apiRouter({
+      onChallenge: () => jsonResponse(200, { status: "challenge", session: "ses_p", challenge: powChallenge(payload) }),
+      onVerify: () => jsonResponse(500, {}),
+    }),
+  });
+  try {
+    const errs = [];
+    env.window.Verity.render("#captcha", { sitekey: "pub_test", apiBase: API, error: (e) => errs.push(e) });
+    const root = env.root();
+    await waitFor(() => root.dataset.state === "error");
+    assert.equal(errs[0].code, "invalid_challenge");
+    assert.equal(env.calls.filter((c) => c.url.endsWith("/verify")).length, 0);
   } finally {
     env.cleanup();
   }

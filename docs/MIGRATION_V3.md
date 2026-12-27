@@ -46,6 +46,10 @@ What the operator must do:
    send `ticket_nonce` as decimal proof and handle `argon2id-memory-bound-v1`.
 8. Update bookmarks/integration snippets: route alias and storage tag were
    derived from the old seed and changed.
+9. Reset any site PoW/ticket difficulty to the new Argon2id memory-cost
+   exponent range 4..12 (default 8). Legacy values above 12 are clamped when
+   issuing challenges but a PATCH/validation of the old config will ask you to
+   lower the slider first.
 
 Checks after upgrade:
 

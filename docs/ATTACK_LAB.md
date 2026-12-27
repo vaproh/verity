@@ -118,7 +118,7 @@ over HTTP and inspect screenshots/montage images.
 - Residual protection is token economics: one short-lived, single-use,
   action-bound token per ~70 s+ effort; per-action/agent/prefix mint budgets;
   traffic escalation; and backend enforcement (`assurance` requirements,
-  passkeys/account auth for valuable actions). Decoys hidden in DOM/ARIA were
+  account authentication, business rate limits and a post-quantum step-up (one-time code + ML-DSA-65 token; ECC-based passkey flows are excluded in v3)). Decoys hidden in DOM/ARIA were
   inspected but ignored in all rounds — they are a detection layer, not a wall.
 
 Reproduce the tool matrix with `scripts/attack-lab`; isolated LLM-agent runs

@@ -13,6 +13,7 @@ keys.
 | [`react/`](react/) | Vite + React + TS | `integrations/react/VerityCaptcha.tsx` with ref `reset`, simulated submit | `cd examples/react && npm install && npm run dev` |
 | [`vue/`](vue/) | Vite + Vue 3 + TS | `integrations/vue/VerityCaptcha.vue` with events and exposed methods | `cd examples/vue && npm install && npm run dev` |
 | [`svelte/`](svelte/) | Vite + Svelte (legacy syntax) + TS | `integrations/svelte/VerityCaptcha.svelte` with callback props and exported methods | `cd examples/svelte && npm install && npm run dev` |
+| [`step-up/`](step-up/) | Go `net/http` | Post-quantum second factor: one-time code (HMAC-SHA3-512) + ML-DSA-65 step-up token + Verity assurance floor (ECC-based passkey flows excluded) | `go run ./examples/step-up` |
 
 ## Environment for the Vite examples
 

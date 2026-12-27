@@ -451,25 +451,33 @@ simulate without re-parsing. `EvalExpression` is the quick path for a single
 expression, and `Evaluate` returns the full ordered decision with `Trace` and
 `Score`.
 
-A preview endpoint added during wiring should be an authenticated admin
-mutation-style route such as:
+The wired v3 admin endpoints are authenticated, same-origin/CSRF-protected
+(read-only) routes:
 
 ```text
-POST /api/v1/admin/sites/{id}/policy/preview
+POST /api/v1/admin/sites/{id}/policies/evaluate
+GET  /api/v1/admin/policies/presets
 ```
 
-with same-origin/CSRF protection like other admin endpoints. Request body:
-`{"policy": <draft Policy>, "request": <Request>, "expression": "<optional single expression>"}`.
-Response: validation errors (from `Validate`/`Parse`), the `Decision` from
-`Evaluate`, and optionally the single-expression result from `EvalExpression`.
-The handler should be pure (no storage writes, no challenge issuance, no
-rate-limit consumption).
+Evaluate request body:
+`{"policy": <optional draft Policy>, "request": <Request>, "expression": "<optional single expression>"}`
+(site id from the path overrides `request.site_id`). With an `expression` the
+response is `{"expression", "matched", "expression_error"?}` from
+`EvalExpression`; otherwise `{"decision": <Decision>}` from `Evaluate`. Invalid
+policies return `422 validation_failed` with the `Validate` error. Presets are
+returned as `{"presets": {"balanced": …, "strict": …, "privacy": …,
+"permissive": …}}`. The handlers are pure (no storage writes, no challenge
+issuance, no rate-limit consumption).
 
-Preview must never drive enforcement: enforcement should validate and store
-the saved policy, then call `Evaluate` with a `Request` assembled from
-server-observed values (risk, agent verification, IP, timing). Preview results
-and client-supplied request fields are for editors only; do not let an
-unvalidated draft policy or client-reported risk bypass live gating.
+A site stores rules in its site config under `policies` (same JSON shape as
+`Policy` above: `version`, `default_action`, `rules`, `shared_lists`, `weights`).
+Version `0`/absent disables the rules engine. Wiring validates on save via
+`domain.Validate`/`policy.Validate`, builds `Request` from server-observed
+values, and the **risk block band still wins before policy evaluation**: a
+request in the block band is blocked with `429 risk_blocked` regardless of a
+policy `allow`. Preview must never drive enforcement: preview results and
+client-supplied request fields are for editors only; do not let an unvalidated
+draft policy or client-reported risk bypass live gating.
 
 ## Wiring notes
 
@@ -479,7 +487,7 @@ unvalidated draft policy or client-reported risk bypass live gating.
 - Map `Decision.Action` to the engine action enum, `Decision.ChallengeProvider`
   (empty/`auto` means site default), `Decision.Harder` as the extra difficulty
   exponent, and `Decision.Limits` for the rate limiter.
-- Store the policy with `Version: 1`; call `Validate` on every save/import and
+- Site config `policies` stores the policy with `Version: 1` (absent/0 disables it); call `Validate` on every save/import and
   fail closed (reject the update) on validation errors.
 - `DefaultPolicy()` and `Preset(...)` return fresh values; treat policies as
   immutable once enforced since `Evaluate` may run concurrently on one value.

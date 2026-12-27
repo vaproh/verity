@@ -79,6 +79,10 @@ Options override values from `GET /api/v1/sites/{sitekey}/config` (cached in mod
 
 Callback exceptions are caught and logged with `console.debug`; they never break the widget.
 
+## Animations and reduced motion
+
+The widget animates state transitions, success (`success_animation`, default true), hover/press micro-interactions and floating-panel entrance. `prefers-reduced-motion: reduce` or the `reducedMotion` render option disables transforms/animations and keeps all content visible.
+
 ## Styling and theming precedence
 
 Lowest to highest:
@@ -150,7 +154,7 @@ States: `loading` → `idle` → `loading` → passive `success` or a `challenge
 
 | Type | UI / answer |
 |---|---|
-| `pow` | Memory-bound Argon2id v19 via `widget-pq.wasm`; payload `{algorithm:"argon2id-memory-bound-v1", challenge, difficulty, expires_at, session, salt, m_kib, time, threads}`. Password bytes are UTF-8 of `"verity-pow-v3:" + challenge + ":" + session + ":" + expires_at`; salt is base64url-decoded; output 32 bytes; answer = decimal unsigned big-endian uint64 of first 8 output bytes (string). Runs silently in a Blob Web Worker that fetches and instantiates the wasm module; if `Worker`/Blob URLs are unavailable or the worker fails, it solves on the main thread with a cached compiled module (instantiating per solve; growing memory to at least `m_kib*1024 + 2 MiB`). The progress bar is an indeterminate shimmer. Auto-submits `{answer: "<decimal>"}`; in checkbox mode it runs in the modal popup ("Checking your browser"), inline inside the widget body. If `WebAssembly` is unavailable/unloadable, shows a localized error (`wasm_unavailable`, `errWasm`) with no SHA-256 or arithmetic fallback. |
+| `pow` | Memory-bound Argon2id v19 via `widget-pq.wasm`; payload `{algorithm:"argon2id-memory-bound-v1", challenge, difficulty, expires_at, session, salt, m_kib, time, threads}`. Password bytes are UTF-8 of `"verity-pow-v3:" + challenge + ":" + session + ":" + expires_at`; salt is base64url-decoded; output 32 bytes; answer = decimal unsigned big-endian uint64 of first 8 output bytes (string). Runs silently in a Blob Web Worker that fetches and instantiates the wasm module; if `Worker`/Blob URLs are unavailable or the worker fails, it solves on the main thread with a cached compiled module (instantiating per solve; growing memory to at least `m_kib*1024 + 2 MiB`). The progress bar is an indeterminate shimmer. Auto-submits `{answer: "<decimal>"}`; in checkbox mode it runs in the modal popup ("Checking your browser"), inline inside the widget body. If `WebAssembly` is unavailable/unloadable, shows a localized error (`wasm_unavailable`, `errWasm`) with no legacy-hash or arithmetic fallback. |
 | `arithmetic` | Localized "What is {expression}?" with `*` → `×`, ` - ` → `−`; numeric input, Enter or Verify submits trimmed string. |
 | `image` | Modes `select_category` (multi-select, ≥1), `odd_one_out` (single-select, exactly 1), `pairs` (max 2, exactly 2). Tiles are buttons with `aria-pressed`, visible check badge, border and scale; images use `alt=""` and `aria-label="Option N"`. Root-relative image URLs are prefixed with `apiBase`. |
 | `text` | Shows payload image (`data:image/...`, alt "Text challenge image"), text input `maxlength=12`, case-insensitive server check. |
@@ -196,16 +200,16 @@ Playwright uses `VERITY_CHROMIUM_PATH` or the local `~/.cache/ms-playwright/chro
 
 ## Size
 
-- `dist/widget.js`: ~94.4 KB raw, ~26.3 KiB gzip (budget: 35 KiB; includes embedded CSS, Argon2id wasm loader/worker source, modal popup, floating trigger and six locales).
-- `dist/widget.css`: ~0.63 KB raw, ~0.35 KB gzip.
-- `dist/widget-pq.wasm`: 12,612 bytes raw, ~4.6 KiB gzip (Argon2id v19, output 32 bytes; served separately, not embedded in widget.js).
+- `dist/widget.js`: 94.36 KiB raw (96,623 bytes), 26.42 KiB gzip (budget: 35 KiB; includes embedded CSS, Argon2id wasm loader/worker source, modal popup, floating trigger, success animation/micro-interactions and six locales).
+- `dist/widget.css`: 648 B raw, ~0.35 KiB gzip.
+- `dist/widget-pq.wasm`: 12.32 KB raw (12,612 bytes), 4.61 KiB gzip (Argon2id v19, output 32 bytes; served separately at `/widget-pq.wasm` and `/v/<alias>/widget-pq.wasm`, not embedded in widget.js).
 
 ## Known limitations
 
 - No framework wrapper is shipped here; integrations mount/destroy the widget imperatively.
 - Inline `data:` audio/visual playback depends on browser codec support; audio needs a user gesture.
 - Color options accept hex only; `radius` accepts plain lengths; custom `background` rejects `url()`.
-- Proof of work and ticket solving require WebAssembly (served as sibling `widget-pq.wasm`); browsers/builds without WebAssembly show a localized error instead of solving.
+- Proof of work and ticket solving require WebAssembly (served as sibling `widget-pq.wasm`); browsers/builds without WebAssembly show a localized error instead of solving, with no fallback to a legacy primitive.
 - The floating panel has no outside-click dismiss; use its close control or Escape inside the challenge popup. Focus trapping remains scoped to the modal challenge popup.
 - Explicit per-color overrides are applied literally in both themes; pair a custom background with a readable text color for dark mode.
 - The token is not auto-cleared after its `expires_at`; call `reset()` from the `expired` callback if needed.

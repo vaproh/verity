@@ -5,14 +5,14 @@
 <h1 align="center">Verity</h1>
 
 <p align="center"><strong>Lightweight, self-hostable, adaptive CAPTCHA platform.</strong><br>
-One small Go binary. Five challenge types. An explainable risk engine. Zero external services.</p>
+One small Go binary. Post-quantum-first cryptography. Five challenge types. An explainable risk engine and policy rules. Zero external services.</p>
 
 <p align="center">
   <a href="https://github.com/vaproh/verity/actions/workflows/ci.yml"><img src="https://github.com/vaproh/verity/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/vaproh/verity/releases/latest"><img src="https://img.shields.io/github/v/release/vaproh/verity?color=4f46e5" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4f46e5.svg" alt="MIT License"></a>
-  <img src="https://img.shields.io/badge/Go-1.26%2B-00ADD8?logo=go&logoColor=white" alt="Go 1.26+">
-  <img src="https://img.shields.io/badge/widget-22%20KB%20gzip-15803d" alt="Widget 25 KB gzipped">
+  <img src="https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white" alt="Go 1.27+">
+  <img src="https://img.shields.io/badge/widget-26.42%20KB%20gzip-15803d" alt="Widget JS 26.42 KiB gzipped + lazy 4.6 KiB wasm">
   <img src="https://img.shields.io/badge/runtime%20deps-0-15803d" alt="No runtime dependencies">
   <a href="https://vaproh.github.io/verity/"><img src="https://img.shields.io/badge/docs-vaproh.github.io%2Fverity-4f46e5" alt="Documentation"></a>
 </p>
@@ -21,7 +21,7 @@ One small Go binary. Five challenge types. An explainable risk engine. Zero exte
   <img src="docs/assets/dashboard-overview.png" alt="Verity dashboard — overview" width="900">
 </p>
 
-Verity is a complete CAPTCHA-as-a-service you run yourself: an embeddable Shadow DOM widget, a REST verification API, an adaptive risk engine, a Go SDK with net/http middleware, an admin dashboard, curated image packs, and an asset manager — all in a single binary with SQLite on disk.
+Verity is a complete CAPTCHA-as-a-service you run yourself: an embeddable Shadow DOM widget, a REST verification API, an adaptive risk engine with ordered site policy rules, a Go SDK with net/http middleware, an admin dashboard, curated image packs, and an asset manager — all in a single binary with SQLite on disk. Verity v3 is post-quantum-first: SHA3-512 hashing, HMAC-SHA3-512, Argon2id passwords and memory-bound Argon2id proof of work, ML-DSA certificates and a strict ML-KEM-1024 transport profile by default.
 
 No Redis. No Postgres. No third-party verification APIs. No telemetry phoning home. No Node.js in production.
 
@@ -37,12 +37,14 @@ No Redis. No Postgres. No third-party verification APIs. No telemetry phoning ho
 - [How it works](#how-it-works)
 - [Challenge providers](#challenge-providers)
 - [Risk engine & browser intelligence](#risk-engine--browser-intelligence)
+- [Post-quantum cryptography (v3)](#post-quantum-cryptography-v3)
 - [Configuration](#configuration)
 - [Admin dashboard](#admin-dashboard)
 - [Images & asset management](#images--asset-management)
 - [Security](#security)
 - [Performance](#performance)
 - [Documentation](#documentation)
+- [Migrating from v2](#migrating-from-v2)
 - [Development](#development)
 - [Deployment](#deployment)
 - [Known limitations](#known-limitations)
@@ -52,14 +54,15 @@ No Redis. No Postgres. No third-party verification APIs. No telemetry phoning ho
 
 ## Why Verity
 
-- **One binary, ~17 MB.** Server, widget, dashboard, migrations, fonts, 154 built-in illustrations, audio samples and tests are compiled in. SQLite (pure Go) is the only datastore.
+- **One binary, ~17.9 MB.** Server, widget (plus the lazy 12 KB Argon2id WASM module), dashboard, migrations, fonts, 154 built-in illustrations, audio samples and tests are compiled in. SQLite (pure Go) is the only datastore.
 - **Adaptive, not annoying.** A deterministic risk score chooses between passive approval, a silent proof-of-work, an interactive challenge, a stronger challenge, or a block. Production's agent-hardened profile adds a single-use ticket PoW and a strong first-visit challenge for new client identities, then silent PoW within a small per-client quota for verified humans; `curl`, scripts and unverified agents get tickets, strong visual challenges or blocks.
 - **Explainable by design.** Every decision lists its signals — name, category, value, confidence, availability, disposition, points and a plain-English explanation. No opaque "risk: 0.73".
-- **Five challenge providers.** Proof of work (Web Worker), arithmetic, image selection (3 modes), text recognition and an accessibility audio challenge. All answers stay server-side.
-- **Beautiful, accessible widget.** 25 KB gzipped, Shadow DOM isolated, light/dark/auto themes, size variants, CSS custom properties, six languages, keyboard-first, reduced-motion aware, audio alternative. Passes axe with zero violations.
+- **Five challenge providers.** Memory-bound Argon2id proof of work (web worker + lazy `widget-pq.wasm`), arithmetic, image selection (3 modes), text recognition and an accessibility audio challenge. All answers stay server-side.
+- **Beautiful, accessible, customizable widget.** 26.42 KiB gzipped JS plus a lazy 12.32 KB `widget-pq.wasm` (4.61 KiB gzipped), Shadow DOM isolated, light/dark/auto themes, inline or floating trigger, four corners, density/shape presets, accent alias, success animation/micro-interactions, six languages, keyboard-first, reduced-motion aware, audio alternative. Passes axe with zero violations.
 - **Privacy-first.** The widget sends a bounded environment vector (timezone, languages, screen/hardware buckets, `webdriver`, hashed canvas/WebGL digests) and aggregate interaction summaries; the server stores only a salted per-install keyed hash, never raw values. No cross-site device IDs, no audio/font probing, no accessibility gating, no cookies on the public API, no external runtime requests. IPs and user agents are stored only as keyed hashes (IPv6 grouped by /64).
-- **Serious about tokens.** 256-bit opaque tokens, stored only as SHA-256 hashes, site/action/session/hostname-bound, single-use, atomically consumed in SQLite. A replay test with 40 concurrent requests yields exactly one winner.
-- **Self-hosting is the happy path.** Docker image, Compose examples (plain + Caddy), systemd unit, standalone cross-platform binaries, YAML + environment overrides, and production safety checks that refuse to start with weak defaults.
+- **Serious about tokens.** 384-bit opaque verification tokens, stored only as SHA3-512 hashes, site/action/session/hostname-bound, single-use, atomically consumed in SQLite. Secret site keys are 512-bit and sessions 36 bytes. A replay test with 40 concurrent requests yields exactly one winner.
+- **Post-quantum-first cryptography.** SHA3-512 hashes/ETags/manifests, HMAC-SHA3-512 MACs and key derivation, SHAKE256 salts, Argon2id PHC admin passwords and memory-bound Argon2id proof of work. Strict default TLS profile (`pq-strict`: ML-KEM-1024, ML-DSA-87 CA / ML-DSA-65 leaf, `TLS_AES_256_GCM_SHA384`); an explicit non-PQ `compat` profile is available for mainstream browsers, CDNs and GitHub Pages.
+- **Self-hosting is the happy path.** Docker image, Compose examples (plain + Caddy), systemd unit, standalone cross-platform binaries, YAML + environment overrides (including merged config directories), `verity config show`, `verity pki`, and production safety checks that refuse to start with weak defaults.
 
 ## Quick start
 
@@ -84,7 +87,7 @@ cp .env.example .env   # set VERITY_BASE_URL; generate VERITY_ADMIN_PASSWORD wit
 docker compose up -d --build
 ```
 
-For automatic HTTPS on a VPS, [`deployments/docker-compose.caddy.yml`](deployments/docker-compose.caddy.yml) runs Verity behind Caddy (`.env` is read from the repo root with `--env-file`):
+For automatic HTTPS on a VPS with a compatibility TLS edge, [`deployments/docker-compose.caddy.yml`](deployments/docker-compose.caddy.yml) runs Verity behind Caddy (`.env` is read from the repo root with `--env-file`). Caddy is the explicit **non-quantum-safe compatibility** path (`tls.profile: compat` or `tls.mode: behind_proxy`): mainstream browsers, CDNs and GitHub Pages do not yet negotiate pure ML-KEM/ML-DSA Verity endpoints:
 
 ```bash
 docker compose --env-file .env -f deployments/docker-compose.caddy.yml up -d --build
@@ -92,7 +95,7 @@ docker compose --env-file .env -f deployments/docker-compose.caddy.yml up -d --b
 
 For a non-Docker host, use [`deployments/verity.service`](deployments/verity.service).
 
-> **Production safety:** with `env: production` (the default) Verity refuses to start unless the admin password is **12–200 characters** with at least two of upper case, lower case, digits and symbols, does not contain the username, and is not a common/placeholder password (e.g. `change-me`, `use-a-long-random`, `password123`), and `base_url` is `https://`. A pre-computed `admin.password_hash` (generate it with the policy-checked `verity hash-password --username <name>`) is accepted as-is. For local work use `VERITY_ENV=development`.
+> **Production safety:** with `env: production` (the default) Verity refuses to start unless the admin password is **12–200 characters** with at least two of upper case, lower case, digits and symbols, does not contain the username, and is not a common/placeholder password (e.g. `change-me`, `use-a-long-random`, `password123`), and `base_url` is `https://`. A pre-computed `admin.password_hash` (generate an Argon2id PHC hash `$argon2id$v=19$m=65536,t=3,p=2$...` with the policy-checked `verity hash-password --username <name>`) is accepted as-is. For local work use `VERITY_ENV=development`.
 
 ### Local development
 
@@ -114,7 +117,7 @@ make build          # or: CGO_ENABLED=0 go build -o verity ./cmd/verity
 cp verity.yaml.example verity.yaml   # edit base_url, data_dir, admin settings
 export VERITY_ADMIN_PASSWORD="$(openssl rand -base64 24)"
 ./verity serve --config verity.yaml
-# optional: printf '%s' "$VERITY_ADMIN_PASSWORD" | ./verity hash-password --username admin  → set admin.password_hash in the YAML (enforces the password policy)
+# optional: printf '%s' "$VERITY_ADMIN_PASSWORD" | ./verity hash-password --username admin  → set the Argon2id admin.password_hash in the YAML (enforces the password policy)
 ```
 
 Release archives include `verity`, `verity.yaml.example`, README and LICENSE for Linux and macOS (amd64 + arm64) and Windows (amd64).
@@ -139,6 +142,12 @@ Release archives include `verity`, `verity.yaml.example`, README and LICENSE for
       theme: "auto",              // "auto" | "light" | "dark"
       size: "normal",             // "compact" | "normal" | "expanded"
       verificationMode: "checkbox", // "checkbox" (I'm not a bot → popup) | "inline" (auto-start)
+      trigger: "inline",          // "inline" (card in place) | "floating" (fixed corner button + panel)
+      density: "comfortable",     // "compact" | "comfortable" | "spacious"
+      shape: "rounded",           // "rounded" | "square" | "pill"
+      position: "bottom-right",   // "bottom-right" | "bottom-left" | "top-right" | "top-left"
+      accent: "#6366f1",          // hex alias for colors.primary
+      success_animation: true,
       callback(token) {
         document.querySelector("#verity-token").value = token;
       },
@@ -154,7 +163,7 @@ Release archives include `verity`, `verity.yaml.example`, README and LICENSE for
 </script>
 ```
 
-`widget.js` is self-contained (styles live in a Shadow DOM). `/widget.css` exists for teams that want the host default custom properties in a stylesheet. The only global is `window.Verity`.
+`widget.js` is self-contained (styles live in a Shadow DOM). Its sibling `widget-pq.wasm` is served at `/widget-pq.wasm` (and `/v/<alias>/widget-pq.wasm`) and fetched lazily on the first ticket/PoW solve; it is not embedded in `widget.js`. `/widget.css` exists for teams that want the host default custom properties in a stylesheet. The only global is `window.Verity`. If WebAssembly is unavailable, the widget shows a localized error and never falls back to a legacy primitive.
 
 | Option | Default | Description |
 |---|---|---|
@@ -172,7 +181,13 @@ Release archives include `verity`, `verity.yaml.example`, README and LICENSE for
 | `locale` | `"auto"` | `en`, `hi`, `es`, `fr`, `de`, `pt`. |
 | `apiBase` | script origin | Point the widget at a different Verity origin. |
 | `preferredType` | — | e.g. `"audio"`, honoured only when the site allows it. |
-| `reducedMotion` | `false` | Disable animations regardless of OS preference. |
+| `trigger` | `"inline"` | `floating` shows a fixed corner button that opens the widget card/popup in a panel anchored to `position`; its close control collapses back to the button. Site config `widget.trigger`. |
+| `density` | `"comfortable"` | `compact`, `comfortable` or `spacious` spacing/padding. Site config `widget.density`. |
+| `shape` | `"rounded"` | `rounded` (12px), `square` (0), `pill` (999px). Site config `widget.shape`. |
+| `position` | `"bottom-right"` | Corner for the floating trigger/panel: `bottom-right`, `bottom-left`, `top-right`, `top-left`. Site config `widget.position`. |
+| `accent` | — | Hex color alias for `colors.primary` when `primary` is unset. Site config `widget.accent`. |
+| `success_animation` | `true` | Success check animation; disabled by `false`, `reducedMotion` or `prefers-reduced-motion`. Site config `widget.success_animation`. |
+| `reducedMotion` | `false` | Disable animations and micro-interactions regardless of OS preference. |
 | `callback(token)` | — | Called on every new verification token. |
 | `expired()` | — | Called when the challenge or issued token expires. |
 | `error({code,message})` | — | Network, rate-limit, policy or configuration errors. |
@@ -308,7 +323,7 @@ The wrappers expose `reset()`, `execute()` and `getResponse()` via refs/exports 
                                browser report, session, behavior)
                                deterministic score ──▶ band ──▶ action
                                  ├─ passive  → token now, no UI
-                                 ├─ monitor  → silent SHA-256 PoW in a Worker
+                                 ├─ monitor  → silent Argon2id memory-bound PoW in a Worker (+ wasm)
                                  ├─ challenge→ arithmetic | image | text
                                  ├─ strong   → harder image | text
                                  └─ block    → 429 risk_blocked
@@ -330,13 +345,13 @@ The wrappers expose `reset()`, `execute()` and `getResponse()` via refs/exports 
 
 **Challenge lifecycle:** `CREATED → ISSUED → VERIFYING → VERIFIED | FAILED`, with `FAILED → VERIFYING` while attempts remain, `FAILED → EXHAUSTED` when they run out, and expiry to `EXPIRED`. Transitions are conditional SQL updates, so concurrent verifications cannot both succeed.
 
-**Verification tokens:** `vfy_` + 256 random bits. Only the SHA-256 hash is stored, alongside site, challenge, session, action, hostname, creation/expiry timestamps and consumption state. Redemption is one atomic `UPDATE … WHERE consumed_at IS NULL AND expires_at > now`; only one concurrent caller can win. Tokens are never logged or returned by admin endpoints.
+**Verification tokens:** `vfy_` + 384 random bits. Only the SHA3-512 hash is stored, alongside site, challenge, session, action, hostname, creation/expiry timestamps and consumption state. Secret site keys are 512-bit and widget sessions 36-byte tokens (hashed with SHA3-512). Redemption is one atomic `UPDATE … WHERE consumed_at IS NULL AND expires_at > now`; only one concurrent caller can win. Tokens are never logged or returned by admin endpoints.
 
 [Architecture details →](docs/ARCHITECTURE.md)
 
 ## Agent-hardened by default
 
-Verity 2.0 assumes automated agents will read the docs and try to get through:
+Verity 3 assumes automated agents will read the docs and try to get through:
 headless/markdown browsers (Moli, Lightpanda), accessibility-tree agents
 (Playwright MCP, Browser Use), stealth browsers (Camoufox/Camoucat) and proxy
 farms. In `production` mode every site gets:
@@ -344,7 +359,9 @@ farms. In `production` mode every site gets:
 - **Browser evidence + first-visit tier**: production challenge creation for
   non-policy callers expects the widget's browser report/fingerprint
   (`browser_required` otherwise) — a friction/schema check, not a proof of
-  humanity. New signed client identities pay a single-use ticket PoW and then
+  humanity. New signed client identities pay a single-use Argon2id memory-bound
+  ticket PoW (difficulty is the memory-cost exponent 4–12, default 8 = 16 MiB,
+  2 passes) solved through lazy `widget-pq.wasm` and then
   a strong interactive challenge (unlabeled odd-one-out for mixed sites);
   verified returning clients follow the site's action policy within a
   cheap-token quota (3/min, 10/hour per client), and state is scoped per site
@@ -354,6 +371,11 @@ farms. In `production` mode every site gets:
   visual challenge), short token TTLs,
   optional remote-IP binding, and persistent per-action mint quotas
   (minute/hour/day) enforced in SQLite.
+- **Site policy rules**: an ordered first-match rules engine per site
+  (`policies` in site config) with allow/challenge/block/flag/harder/limited/
+  maze/weigh actions, shared lists and weighted rules. The risk block band
+  still wins before policy evaluation. See
+  [`docs/POLICY_RULES.md`](docs/POLICY_RULES.md).
 - **Datacenter/hosting reputation** from embedded offline CIDR feeds
   (`internal/netrep`), raising VPS/cloud traffic to a strong challenge and
   blocking it when combined with automation signals.
@@ -388,7 +410,7 @@ cost, throughput caps and token scope.
 
 | Provider | What the visitor does | Implementation notes |
 |---|---|---|
-| **Proof of work** (`pow`) | Nothing — solved silently in a Web Worker | Hashcash-style SHA-256 leading-zero-bits PoW bound to `verity-pow-v1:challenge:session:expires_at:nonce`. Difficulty 10–24 bits (default 18), +4 when strong, 120 s expiry, nonce capped to uint32. No main-thread blocking; falls back to a different challenge when Workers are unavailable. |
+| **Proof of work** (`pow`) | Nothing — solved silently in a Web Worker | Memory-bound Argon2id proof (`argon2id-memory-bound-v1`) via lazy `widget-pq.wasm`. Difficulty is the Argon2id memory-cost exponent (4 = 1 MiB … 12 = 256 MiB, default 8, +1 when strong; 2 passes, 1 lane); 120 s expiry. Message `verity-pow-v3:<challenge>:<session>:<expires_at>`, binding `<challenge>:<session>`, SHAKE256-derived 16-byte salt; answer is the decimal first 8 bytes (big-endian) of the 32-byte output. Server verification is bounded to 4 concurrent proofs. If WebAssembly is unavailable, the widget shows a localized error and never falls back to a legacy primitive. |
 | **Arithmetic** (`arithmetic`) | Types the answer to an addition, subtraction or multiplication | Easy/medium/hard operand ranges, random operation, keyboard input with numeric keyboard on mobile, 3 attempts. Answers are never in the public payload. |
 | **Image selection** (`image`) | Three modes: **select all matching objects**, **find the odd one out**, **match identical pairs** | Server-side randomization and answer sets; tile labels never reveal categories (`alt=""`, accessible name "Option N"). Uses built-in packs plus per-site uploads, optionally restricted to specific asset packs with `challenge.image.packs` (for example only `photos-cc0` or `kenney-cc0`). Tiles are real `<button>`s with `aria-pressed` and a visible selection badge. |
 | **Text recognition** (`text`) | Reads 4–8 unambiguous characters from a server-rendered PNG | Rendered with embedded Go fonts (sans, bold, mono, mono-bold), soft tinted backgrounds, mild per-character rotation, thin lines and dots. Case-insensitive, 4 fonts × 3 backgrounds, 3 attempts. |
@@ -425,8 +447,9 @@ YAML file plus environment overrides. Copy [`verity.yaml.example`](verity.yaml.e
 | `data_dir` | `/data` | `VERITY_DATA_DIR` |
 | `log_level` | `info` | `VERITY_LOG_LEVEL` |
 | `admin.username` | `admin` | `VERITY_ADMIN_USERNAME` |
-| `admin.password` / `admin.password_hash` | — (one required) | `VERITY_ADMIN_PASSWORD` / `VERITY_ADMIN_PASSWORD_HASH` |
+| `admin.password` / `admin.password_hash` | — (one required; hash must be Argon2id PHC) | `VERITY_ADMIN_PASSWORD` / `VERITY_ADMIN_PASSWORD_HASH` |
 | `tls.mode` | `off` | `VERITY_TLS_MODE` (`off`, `behind_proxy`, `direct`) |
+| `tls.profile` | `pq-strict` | `VERITY_TLS_PROFILE` (`pq-strict`: ML-KEM-1024 + ML-DSA certs + AES-256-GCM-only terminator; `compat`: explicit non-PQ opt-in for mainstream browsers/CDNs) |
 | `trusted_proxies` | `[]` | `VERITY_TRUSTED_PROXIES` (comma-separated IPs/CIDRs) |
 | `database.path` | `<data_dir>/verity.db` | `VERITY_DATABASE_PATH` |
 | `database.max_open_conns` | `8` | `VERITY_DB_MAX_CONNS` |
@@ -435,11 +458,19 @@ YAML file plus environment overrides. Copy [`verity.yaml.example`](verity.yaml.e
 | `sessions.expiration_seconds` | `86400` | `VERITY_SESSION_TTL` |
 | `limits.*` | per-minute limits, body cap, timeouts | `VERITY_CHALLENGE_PER_MINUTE_IP`, `VERITY_VERIFY_PER_MINUTE_IP`, `VERITY_SITEVERIFY_PER_MINUTE`, `VERITY_MAX_BODY_BYTES`, … |
 
-Per-site settings live in the dashboard (or `PATCH /api/v1/admin/sites/{id}`): widget appearance, challenge orders and provider options, audio alternative, risk thresholds/collectors/weights, allowed origins and hostnames. Data lives in `<data_dir>/verity.db` (SQLite, WAL) and `<data_dir>/assets/uploads/`; memories of tokens, answers and sessions are all server-side. Migrations are embedded SQL applied once at startup.
+Per-site settings live in the dashboard (or `PATCH /api/v1/admin/sites/{id}`): widget appearance and trigger/density/shape/position/accent/success-animation fields, challenge orders and provider options (including the memory-cost exponent `challenge.pow.difficulty` 4–12), audio alternative, risk thresholds/collectors/weights, action/agent/traffic policies, ordered `policies` rules, allowed origins and hostnames. Data lives in `<data_dir>/verity.db` (SQLite, WAL) and `<data_dir>/assets/uploads/`; tokens, answers and sessions are all server-side. Migrations are embedded SQL applied once at startup.
+
+`--config` may point to a single YAML file or a directory of `.yaml`/`.yml` files; directory files are merged recursively in alphabetical order (later files win). `verity config show --config …` prints the resolved configuration with secrets redacted. `verity pki init --dir DIR [--host h1,h2] [--days 365]` creates an ML-DSA-87 CA and ML-DSA-65 TLS leaf; `verity pki sign|verify` creates/checks ML-DSA detached release signatures.
+
+### Post-quantum cryptography (v3)
+
+First-party code goes through `internal/pq` and contains no legacy hash, password KDF or classical elliptic-curve primitives: SHA3-512 for tokens, keys, sessions, assets and ETags; HMAC-SHA3-512 for MACs and versioned `verity/v3/<label>` key derivation; SHAKE256 for salts; Argon2id PHC (`$argon2id$v=19$m=65536,t=3,p=2$...`) for admin passwords (12–200 character policy); and memory-bound Argon2id `argon2id-memory-bound-v1` proof of work for monitor challenges and single-use tickets (`verity-pow-v3:…` / `verity-ticket-v3:…`, decimal first-8-bytes answer, or `ticket_nonce` for tickets). Full details, honest boundaries and verification commands are in [`docs/PQC.md`](docs/PQC.md).
+
+Transport is strict by default (`tls.profile: pq-strict`): ML-KEM-1024 key exchange, ML-DSA certificates and `TLS_AES_256_GCM_SHA384` (use the OpenSSL terminator in [`deployments/pq-tls/`](deployments/pq-tls/README.md) to enforce the cipher; Go `tls.mode: direct` pins ML-KEM-1024 and ML-DSA certs but cannot pin the TLS 1.3 cipher). Mainstream browsers, CDNs, Caddy and GitHub Pages require the explicit **non-quantum-safe** `tls.profile: compat` opt-in (or `tls.mode: behind_proxy`). External toolchains (Go module zip hashes in `go.sum`, Git/OCI digests, GitHub/CDN infrastructure and Go linked stdlib paths) remain outside first-party control; no document here claims a strict deployment has zero linked classical code.
 
 ## Admin dashboard
 
-The **Access** page configures action policies (assurance floor, TTL, IP binding, mint quotas), the crawler/agent policy and its balanced preset, traffic modes (`normal`, `guarded`, `under_attack`, `block_new` / automatic), integrity markers with live hit counts, and a service-check simulator with 24-hour agent outcome summary. Runtime branding can be disabled (`widget.branding: false`) or replaced with a custom logo.
+The **Access** page configures action policies (assurance floor, TTL, IP binding, mint quotas), the crawler/agent policy and its balanced preset, traffic modes (`normal`, `guarded`, `under_attack`, `block_new` / automatic), integrity markers with live hit counts, and a service-check simulator with 24-hour agent outcome summary. Site policies can be previewed and simulated through `POST /api/v1/admin/sites/{id}/policies/evaluate` and `GET /api/v1/admin/policies/presets` (balanced, strict, privacy, permissive); see [`docs/POLICY_RULES.md`](docs/POLICY_RULES.md) and [`docs/API.md`](docs/API.md). Runtime branding can be disabled (`widget.branding: false`) or replaced with a custom logo.
 
 <p align="center">
   <img src="docs/assets/dashboard-access.png" alt="Access page: action policies, agent policy, traffic mode, integrity checks and simulator" width="900">
@@ -448,15 +479,16 @@ The **Access** page configures action policies (assurance floor, TTL, IP binding
 
 Served at `/admin/` from the same binary. Sign in with the configured admin credentials; mutations require a per-session CSRF token and a `SameSite=Strict` cookie. The console ships with **System / Light / Dark** themes and four accent schemes (**Ultramarine**, **Emerald**, **Rose**, **Slate**), persisted per browser in `localStorage`.
 
-Admin accounts are protected by default: passwords must be **12–200 characters** with at least two of upper/lower case, digits and symbols, must not contain the username or common/placeholder strings (production refuses weak or placeholder `admin.password` values at startup; `hash-password` validates the same policy); sign-in locks an IP out for **15 minutes after 10 failed attempts**, sessions expire after **30 minutes of inactivity** (12 hours absolute), and every admin sign-in can optionally require a real **Verity challenge**. Turn on *Sign-in protection* on the **Security** page: the first enable creates a hidden internal site (invisible to site lists, analytics, asset routes and site routes) pinned to a stricter risk policy and inheriting the hardened profile, so a first-time sign-in pays the ticket PoW and clears a **strong interactive challenge**; a verified returning browser gets quota-limited silent PoW and 90+ is blocked. The login form renders the real widget with action `admin_login`, and `/api/v1/admin/login` consumes the token atomically before checking the password. The option is off by default and needs no config file edits. The challenge raises the cost of automated attacks but is not bot-proof (vision models can read image/text challenges); keep a strong password, lockout and rate limits, and consider Cloudflare Access, mTLS or passkeys in front of the console for higher assurance.
+Admin accounts are protected by default: passwords must be **12–200 characters** with at least two of upper/lower case, digits and symbols, must not contain the username or common/placeholder strings (production refuses weak or placeholder `admin.password` values at startup; `hash-password` validates the same policy); sign-in locks an IP out for **15 minutes after 10 failed attempts**, sessions expire after **30 minutes of inactivity** (12 hours absolute), and every admin sign-in can optionally require a real **Verity challenge**. Turn on *Sign-in protection* on the **Security** page: the first enable creates a hidden internal site (invisible to site lists, analytics, asset routes and site routes) pinned to a stricter risk policy and inheriting the hardened profile, so a first-time sign-in pays the ticket PoW and clears a **strong interactive challenge**; a verified returning browser gets quota-limited silent PoW and 90+ is blocked. The login form renders the real widget with action `admin_login`, and `/api/v1/admin/login` consumes the token atomically before checking the password. The option is off by default and needs no config file edits. The challenge raises the cost of automated attacks but is not bot-proof (vision models can read image/text challenges); keep a strong password, lockout and rate limits, and consider Cloudflare Access, mTLS or a VPN in front of the console for higher assurance. ECC-based hardware/passkey flows are excluded in v3; the [`examples/step-up`](examples/step-up/README.md) example shows a post-quantum one-time code + ML-DSA-65 step-up token instead.
 
 | Page | What it does |
 |---|---|
 | **Overview** | 24-hour metrics, activity chart, challenge mix, recent risk decisions, quick start. |
 | **Sites** | Create, inspect and delete sites. The secret key is revealed **once** at creation. |
 | **API keys** | Public key, key history, rotation (old keys revoked immediately) and copy-ready snippets for HTML, React, Vue, Svelte, Go and cURL. |
-| **Challenges** | Passive approval, **always require a challenge per site** (any interactive, or a fixed image/text/arithmetic/audio/proof-of-work challenge), **image asset-pack selection** (restrict tiles to chosen packs), interactive/strong orders, every provider's settings, origins and hostnames. |
-| **Appearance** | Live preview using the real widget; theme, size, **verification flow** (checkbox + popup or inline), palette, radius, font, logo, background, branding and locale; embed snippet. |
+| **Challenges** | Passive approval, **always require a challenge per site** (any interactive, or a fixed image/text/arithmetic/audio/proof-of-work challenge), **image asset-pack selection** (restrict tiles to chosen packs), interactive/strong orders, every provider's settings (Argon2id memory-cost exponent 4–12 for PoW), origins and hostnames. |
+| **Appearance** | Live preview using the real widget; theme, size, **verification flow** (checkbox + popup or inline), trigger (inline/floating), density, shape, floating position, accent alias, success animation, palette, radius, font, logo, background, branding and locale; embed snippet. |
+| **Policies** | Ordered site policy rules, presets, shared lists, weighted rules and evaluation preview (`POST /api/v1/admin/sites/{id}/policies/evaluate`). |
 | **Browser intelligence** | Risk band meter with editable thresholds, collector toggles, weight overrides, decision feed with expandable signal explanations. |
 | **Assets** | Built-in packs gallery, uploads (single image, ZIP collection, or multi-category pack with `pack.json`), quota meter, search, delete. |
 | **Analytics** | Requests, issued/verified/failed, success rate, blocked & rate-limited, challenge-type distribution, verify latency, completion p50/p95, top actions. |
@@ -492,7 +524,8 @@ Analytics are aggregated on demand from indexed tables (never on the verificatio
 
 The full model, threat table and deployment checklist are in [docs/SECURITY.md](docs/SECURITY.md). Highlights:
 
-- CSPRNG everywhere; 256-bit verification tokens stored hashed; secret site keys hashed and shown once; PBKDF2-SHA256 (600k iterations) admin passwords; HMAC-signed admin cookies; in-memory admin sessions; per-session CSRF tokens; login rate limiting.
+- CSPRNG everywhere; 384-bit verification tokens stored as SHA3-512 hashes; 512-bit secret site keys stored as SHA3-512 hashes and shown once; 36-byte session tokens stored hashed; Argon2id PHC admin passwords (m=65536, t=3, p=2, 12–200 character policy); HMAC-SHA3-512 signed admin cookies; in-memory admin sessions; per-session CSRF tokens; login rate limiting.
+- Post-quantum-first defaults documented honestly in [`docs/PQC.md`](docs/PQC.md): strict `pq-strict` TLS, `compat` explicitly non-PQ, external toolchain digests outside first-party control. See [`docs/SECURITY.md`](docs/SECURITY.md) and [`docs/MIGRATION_V3.md`](docs/MIGRATION_V3.md).
 - Strict production startup checks, HTTPS headers (HSTS when behind TLS), strict CSP on the dashboard, CORS allowlists per site, same-origin checks on admin mutations.
 - Request body limits on every endpoint, per-IP/session/site rate limits, 120 s challenge expiry, attempt limits, atomic single-use token redemption.
 - `X-Forwarded-For`/`X-Forwarded-Proto` are honoured **only** from configured trusted proxies; IPs stored as keyed hashes.
@@ -503,19 +536,19 @@ Responsible disclosure: open a private GitHub security advisory.
 
 ## Performance
 
-Measured on the development host — an Intel Xeon E3-1240 V2 (8 threads, 2012-era), Linux, Go 1.27.4, single Verity process, SQLite on local disk. Reproduce with `make bench` and `make load`; full method and caveats in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+Measured on the development host — an Intel Xeon E3-1240 V2 (8 threads, 2012-era), Linux, Go 1.27.4, single Verity process, SQLite on local disk. v3 benchmarks, binary size and widget sizes re-measured on this host; the 817 flows/s load figure is from the earlier v1/v2 run (method in [docs/PERFORMANCE.md](docs/PERFORMANCE.md)). Reproduce with `make bench` and `make load`.
 
 | Metric | Target | Measured |
 |---|---|---|
-| Binary size (linux/amd64, stripped) | < 15 MB | **17.38 MB** / 16.57 MiB (pure-Go SQLite + embedded packs/fonts) — ~16 % over target (v2.0.0 remeasure) |
-| Idle resident memory | < 30 MB | **22.2 MB** (55.8 MB after a 50-worker load test) |
-| Widget JS (gzip) | < 35 KB | **25.3 KiB** (85.1 KB raw, 25,641 bytes gzipped) |
-| Configuration API (sequential) | p95 < 20 ms | **0.33 ms/op** in-process benchmark (incl. loopback HTTP) |
-| Token verification `siteverify` (sequential) | p95 < 10 ms | **0.92 ms/op** |
-| Challenge creation (sequential) | p95 < 30 ms | **1.9–2.3 ms/op** (passive and bot paths) |
-| Full passive flow under load | — | **817 completed flows/s** (1,634 HTTP req/s) at 50 concurrent workers; p50 30 ms / p95 74 ms for challenge creation, p50 17 ms / p95 61 ms for `siteverify`; 0 errors in a 15 s run |
+| Binary size (linux/amd64, stripped) | < 15 MB | **17.92 MB** / 17.09 MiB (17,920,160 bytes; v3.0.0 remeasure — pure-Go SQLite + embedded packs/fonts + Argon2id/x-crypto + lazy `widget-pq.wasm`) — ~19 % over target |
+| Idle resident memory | < 30 MB | **22.2 MB** (55.8 MB after a 50-worker load test; v2 measurement) |
+| Widget JS (gzip) | < 35 KB | **26.42 KiB** gzip (94.36 KiB raw; 96,623 bytes) + lazy `widget-pq.wasm` 12.32 KB raw / 4.61 KiB gzip |
+| Configuration API (sequential) | p95 < 20 ms | **0.35 ms/op** in-process benchmark (incl. loopback HTTP) |
+| Token verification `siteverify` (sequential) | p95 < 10 ms | **0.90 ms/op** |
+| Challenge creation (sequential) | p95 < 30 ms | **1.88–2.10 ms/op** (passive and bot paths) |
+| Full passive flow under load | — | **817 completed flows/s** (1,634 HTTP req/s; earlier v1/v2 host run) at 50 concurrent workers; p50 30 ms / p95 74 ms for challenge creation, p50 17 ms / p95 61 ms for `siteverify`; 0 errors in a 15 s run |
 
-What makes it fast: a single process, no ORM, no Redis, embedded assets, an in-memory limiter, one-transaction passive flow, batched audit writes (off the request path), bounded SQLite connections, and a 25 KB widget. The host is older than most laptops; on current hardware expect proportionally more throughput. The load-test figures use lifted per-IP limits with `X-Forwarded-For` rotation to simulate many independent visitors — they describe throughput, not a guarantee for your VPS.
+What makes it fast: a single process, no ORM, no Redis, embedded assets, an in-memory limiter, one-transaction passive flow, batched audit writes (off the request path), bounded SQLite connections, and a 26 KiB widget (Argon2id work only runs when a PoW challenge/ticket is issued, bounded server-side to 4 concurrent verifications). The host is older than most laptops; on current hardware expect proportionally more throughput. The load-test figures use lifted per-IP limits with `X-Forwarded-For` rotation to simulate many independent visitors — they describe throughput, not a guarantee for your VPS.
 
 ## Documentation
 
@@ -524,6 +557,10 @@ Website: **https://vaproh.github.io/verity/** · Documentation: **https://vaproh
 | Document | Contents |
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, request flow, lifecycle, storage, design decisions, limitations |
+| [docs/PQC.md](docs/PQC.md) | v3 post-quantum primitives, transport profiles, key hierarchy, honest first-party vs external boundaries |
+| [docs/MIGRATION_V3.md](docs/MIGRATION_V3.md) | Breaking v2 → v3 cryptographic cutover: backups, Argon2id hash, key rotation, widget/wasm, TLS profile, rollback |
+| [docs/POLICY_RULES.md](docs/POLICY_RULES.md) | Site `policies` rules, actions, expression language, presets and evaluation preview endpoints |
+| [docs/PLATFORM.md](docs/PLATFORM.md) | Scoped admin API keys, webhooks, share links/exports, accounts, form proxy, edge tokens/MCP, health probes |
 | [docs/API.md](docs/API.md) | Complete HTTP API: public + admin endpoints, payloads, error codes, widget API, Go SDK |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | HTML, React, Vue, Svelte, Go middleware, REST examples for Node/Python, troubleshooting |
 | [docs/PAGE_GATE.md](docs/PAGE_GATE.md) | Reference reverse-proxy HTML page gate (`cmd/verity-gate`): env vars, Caddy/Cloudflare deployment, security notes |
@@ -531,14 +568,29 @@ Website: **https://vaproh.github.io/verity/** · Documentation: **https://vaproh
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model, cryptography, privacy, hardening checklist |
 | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Raw benchmark output, load-test methodology, pprof notes |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Toolchain, layout, testing, migrations, regenerating assets/audio, docs site preview |
-| [docs/RELEASING.md](docs/RELEASING.md) | Maintainer release runbook: versioning, artifacts, tag checklist, verification, hotfixes, rollback |
+| [docs/RELEASING.md](docs/RELEASING.md) | Maintainer release runbook: versioning, artifacts, SHA3-512 checksums (`scripts/sha3sum.sh`), ML-DSA signing, tag checklist, verification, hotfixes, rollback |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Ways to contribute, coding standards, tests, asset licensing, PR and release process |
 | [sdk/python/README.md](sdk/python/README.md) · [sdk/rust/README.md](sdk/rust/README.md) | Python SDK (client + WSGI/Flask/Django/ASGI middleware) and Rust SDK (`verity-captcha` + axum/actix-web middleware) |
 | [web/widget/README.md](web/widget/README.md) · [web/dashboard/README.md](web/dashboard/README.md) | Frontend-specific references |
 
+## Migrating from v2
+
+v3 is a breaking cryptographic cutover with no dual-stack runtime. Read the
+full runbook in [`docs/MIGRATION_V3.md`](docs/MIGRATION_V3.md) before upgrading:
+back up the v2 database and assets and keep the v2 binary for rollback; replace
+the admin password hash with an Argon2id hash from `verity hash-password`;
+rotate every site key (v2 `vsk_` secrets become invalid); copy the new widget
+bundle and `widget-pq.wasm` if self-hosting, and allow `worker-src 'self' blob:`
+plus `'wasm-unsafe-eval'` in CSP; re-enable sign-in protection if used; and
+choose `tls.profile` explicitly (`pq-strict` with ML-DSA certs from
+`verity pki init` and the `deployments/pq-tls` terminator, or `compat` for
+mainstream browsers/CDNs/GitHub Pages). Update SDKs/integrations for
+`argon2id-memory-bound-v1` and decimal `ticket_nonce`, then verify with
+`verity config show`, widget flow and `scripts/attack-lab`.
+
 ## Development
 
-Requirements: Go 1.26+, Node.js 24+ (only for rebuilding frontend bundles and running browser tests). Optional: `rsvg-convert`, `espeak-ng`, `ffmpeg` when regenerating bundled art/audio.
+Requirements: Go 1.27+, Node.js 24+ (only for rebuilding frontend bundles and running browser tests). Optional: `rsvg-convert`, `espeak-ng`, `ffmpeg` when regenerating bundled art/audio.
 
 ```bash
 make setup       # go mod download + npm ci
@@ -554,7 +606,7 @@ make audio       # regenerate eSpeak NG digit samples
 ```
 
 ```
-cmd/verity              single binary (serve, backup, hash-password, version)
+cmd/verity              single binary (serve, backup, hash-password, version, config show, pki init|sign|verify)
 cmd/verity-gate         reference reverse-proxy HTML page gate
 internal/domain         shared types: site config, challenge states, signals, analytics
 internal/config         YAML + env config with production safety checks
@@ -563,7 +615,9 @@ internal/engine         orchestrator: create, verify, siteverify, adaptive selec
 internal/providers      provider contract + pow, arithmetic, image, text, audio
 internal/risk           collectors, deterministic scoring policy
 internal/assets         image validation, uploads, ZIP import, pack seeding
-internal/token          CSPRNG tokens, hashing, PBKDF2 passwords
+internal/pq             SHA3-512/HMAC-SHA3-512/SHAKE256, Argon2id passwords + memory-bound PoW, ML-DSA PKI, ML-KEM TLS helpers
+internal/policy         ordered first-match site policy rules engine
+internal/token          CSPRNG tokens, hashing, Argon2id passwords (delegates to internal/pq)
 internal/api            public + admin HTTP API, middleware, embedded dashboard
 sdk/go/verity           Go SDK: client + net/http middleware
 sdk/python              Python SDK: client + WSGI / Flask / Django / FastAPI middleware
@@ -576,7 +630,7 @@ web/assets/packs        generated illustration packs + manifest
 packs/                  add-on packs (CC0 photos, Kenney CC0 sprites) + pack.json manifests
 web/e2e                 full-stack Playwright suite against the real binary
 examples/               Go server, plain HTML, React, Vue and Svelte apps
-scripts/                asset/audio generators, release binaries, load tester
+scripts/                asset/audio generators, checkpq scanner, sha3sum.sh, release binaries, load tester
 deployments/            Compose + Caddy, systemd unit
 docs/                   architecture, API, security, performance, integrations, development
 ```
@@ -585,16 +639,16 @@ Tests: Go race tests across providers, risk, engine, SQLite, API, assets and SDK
 
 ## Deployment
 
-- **Docker Compose + Caddy (one VPS, automatic TLS):** [`deployments/docker-compose.caddy.yml`](deployments/docker-compose.caddy.yml) and [`deployments/Caddyfile`](deployments/Caddyfile). Point a DNS record at the host, fill `.env` (including `CAPTCHA_DOMAIN`), then `docker compose --env-file .env -f deployments/docker-compose.caddy.yml up -d --build`.
+- **Docker Compose + Caddy (one VPS, automatic HTTPS; compatibility profile, explicitly non-PQ on the wire):** [`deployments/docker-compose.caddy.yml`](deployments/docker-compose.caddy.yml) and [`deployments/Caddyfile`](deployments/Caddyfile). Point a DNS record at the host, fill `.env` (including `CAPTCHA_DOMAIN`), then `docker compose --env-file .env -f deployments/docker-compose.caddy.yml up -d --build`. For the strict profile use [`deployments/pq-tls/`](deployments/pq-tls/README.md) (OpenSSL 4.1 terminator, ML-KEM-1024, ML-DSA, `TLS_AES_256_GCM_SHA384`) and `tls.profile: pq-strict`.
 - **Raw HTML page gate (`verity-gate`):** [`cmd/verity-gate`](cmd/verity-gate/main.go) is a reference reverse proxy that requires Verity verification before proxying HTML page navigations while letting APIs and static assets through. See [`docs/PAGE_GATE.md`](docs/PAGE_GATE.md) for env vars, Caddy/Cloudflare examples and security notes.
 - **Plain Compose:** [`docker-compose.yml`](docker-compose.yml) publishes on `127.0.0.1:8080`; put nginx/Caddy/Traefik in front.
 - **systemd, no containers:** [`deployments/verity.service`](deployments/verity.service) with `/etc/verity/verity.yaml` and `/etc/verity/verity.env`. Comments at the top show the exact setup commands.
 - **Persistent data:** mount a volume at `/data` (owned by uid 10001 in the image). Back it up with `verity backup /backups/verity-$(date +%F).db` plus a copy of `/data/assets`.
-- **Reverse proxies:** add the proxy's IP/CIDR to `trusted_proxies` (or `VERITY_TRUSTED_PROXIES`). Behind a proxy set `base_url` to the public HTTPS origin. `tls.mode: direct` with `cert_file`/`key_file` serves TLS itself.
+- **Reverse proxies & TLS:** add the proxy's IP/CIDR to `trusted_proxies` (or `VERITY_TRUSTED_PROXIES`). Behind a proxy set `base_url` to the public HTTPS origin. `tls.mode: direct` with ML-DSA `cert_file`/`key_file` serves TLS itself. Strict default is `tls.profile: pq-strict`; Caddy/CDN/GitHub Pages/mainstream browsers need explicit non-PQ `tls.profile: compat`. See [`docs/PQC.md`](docs/PQC.md) and [`deployments/pq-tls/README.md`](deployments/pq-tls/README.md).
 - **Canonical admin host:** set `admin.host` (or `VERITY_ADMIN_HOST`) to keep `/admin/` and `/api/v1/admin/*` on one hostname when the same instance answers on aliases. Admin pages on other hostnames redirect to it and admin API requests return `404`; the public API and widget stay available everywhere.
 - **Health probe:** `/health` returns only `{"status":"ok"}` (or `503 {"status":"error"}`); version and time are not exposed. Security contact details are at `/.well-known/security.txt`.
 - **Images:** published by the release workflow to `ghcr.io/vaproh/verity` for linux/amd64 + linux/arm64 with tags `1.x.y`, `1.x`, `latest` and `sha-…`.
-- **Releases:** pushing a `v*` tag runs tests, cross-compiles binaries, pushes the image and creates a GitHub release with checksums. Maintainer checklist, verification and rollback steps are in [docs/RELEASING.md](docs/RELEASING.md).
+- **Releases:** pushing a `v*` tag runs tests (including `checkpq`), cross-compiles binaries, pushes the image and creates a GitHub release with SHA3-512 checksums (`scripts/sha3sum.sh`, verifiable with `openssl dgst -sha3-512`) and optional ML-DSA signatures via `verity pki sign|verify`. Maintainer checklist, verification and rollback steps are in [docs/RELEASING.md](docs/RELEASING.md).
 
 **Single replica only:** SQLite and uploads on a local disk are not replicated. Network filesystems are not supported.
 
@@ -602,13 +656,15 @@ Tests: Go race tests across providers, risk, engine, SQLite, API, assets and SDK
 
 - **Single admin account.** No multi-user admin, SSO or RBAC. The password can be changed from the dashboard and is then stored hashed in the database.
 - **Single replica.** Scale vertically; SQLite in WAL mode plus local uploads is deliberate for small self-hosted deployments.
-- **Binary is 17.38 MB (16.57 MiB)** on v2.0.0, slightly over the 15 MB goal, mostly due to the pure-Go SQLite engine plus the v2 hardening code. The Docker image adds ~8 MB of Alpine base.
+- **Binary is 17.92 MB (17.09 MiB)** on v3.0.0, over the 15 MB goal, due to the pure-Go SQLite engine, embedded assets, Argon2id/x-crypto code and the embedded widget/WASM module. The Docker image adds ~8 MB of Alpine base.
 - **Built-in art is illustration, not photography.** The 154 illustrations are clean and recognizable; if you need domain-specific imagery, upload your own collections.
 - **Audio is a pre-generated TTS corpus**, not a studio voice; it is meant as an accessibility alternative, not a high-security challenge.
 - **Text CAPTCHA is plain Go fonts** with mild distortion; it stops casual bots, not dedicated OCR, and is rated accordingly in the default challenge order.
 - **Passive approval trusts server-side plausibility.** A bot that drives a real browser can look like a browser; adaptive policy lowers friction rather than claiming to stop all automation. The PoW monitor band and interactive tiers add cost when signals are missing.
 - **No email notifications, webhooks or team invites.**
 - **Network reputation needs your own static feed files;** no third-party reputation API is bundled or called.
+- **Transport compatibility is opt-in and non-quantum-safe.** Strict `pq-strict` requires ML-DSA trust and an ML-KEM-1024 client plus an OpenSSL terminator for AES-256-GCM-only; `compat` is TLS 1.3 as offered by the edge (classical/hybrid) and is labelled non-PQ. Go module/Git/OCI digests and GitHub/CDN infrastructure remain external. ECC-based hardware/passkey flows are excluded in v3; see `docs/PQC.md` and `docs/MIGRATION_V3.md`.
+- **Proof of work needs WebAssembly.** Without `widget-pq.wasm`/WebAssembly the widget shows a localized error instead of falling back to a legacy primitive.
 - **Audit rows are written in small batches (~20 ms)** off the request path; the last few entries before a hard crash could be lost. Rate-limit and token-reuse counters are written synchronously.
 
 ## License & credits

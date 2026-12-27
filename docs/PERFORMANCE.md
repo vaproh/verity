@@ -9,7 +9,7 @@ Everything below was measured on the host machine used to build this release. No
 | CPU | Intel Xeon E3-1240 V2 @ 3.40 GHz (4 cores / 8 threads, 2012-era) |
 | Memory | 16 GB |
 | OS / kernel | Linux, amd64 |
-| Go | go1.27.4 linux/amd64 (module targets Go 1.26) |
+| Go | go1.27.4 linux/amd64 (module requires Go 1.27) |
 | Disk | local NVMe |
 | Server setup | one `verity` process, dev mode, SQLite on local disk (`synchronous=NORMAL`, WAL, 16 max connections), log level `warn`, loopback HTTP |
 
@@ -17,29 +17,29 @@ Everything below was measured on the host machine used to build this release. No
 
 | Target | Measured | Verdict |
 |---|---|---|
-| Go binary < 15 MB | **17.38 MB** (16.57 MiB / 17,379,488 bytes) stripped, linux/amd64 (v2.0.0 remeasure; v1 was 16.90 MB) | ~16 % over. The pure-Go SQLite engine, embedded fonts, packs, audio and v2 hardening code dominate. Not chased further because a CGO SQLite build would win ~3 MB at the cost of CGO and cross-compilation. |
-| Idle RAM < 30 MB | **22.2 MB RSS** right after startup and seeding (154 assets) | Met. 55.8 MB RSS after a 15 s, 50-worker load test. |
-| Widget JS < 35 KB gzipped | **25.3 KiB gzipped** (85.1 KiB / 87,146 bytes raw, 25,641 bytes gzipped) | Met. Includes six locales, embedded CSS, PoW + ticket workers, privacy fingerprint/behavior summaries and the popup flow. |
-| Config API p95 < 20 ms | **0.33 ms/op** sequential in-process benchmark | Met with >60× margin. |
-| Local token verification p95 < 10 ms | **0.92 ms/op** isolated `siteverify` benchmark; **17 ms p50 / 61 ms p95** at 50 concurrent workers | Met sequentially; under saturation the queue dominates (see load test). |
-| Challenge creation p95 < 30 ms | **1.9–2.3 ms/op** sequential; **30 ms p50 / 74 ms p95** at 50 concurrent workers (~817 flows/s) | Met sequentially; under saturation latency is throughput-bound. |
+| Go binary < 15 MB | **17.92 MB** (17.09 MiB / 17,920,160 bytes) stripped, linux/amd64 (v3.0.0 remeasure; v2.0.0 was 17.38 MB / 16.57 MiB) | ~19 % over. The pure-Go SQLite engine, embedded fonts/packs/audio, Argon2id/x-crypto code and the embedded widget/WASM bundle dominate. Not chased further because a CGO SQLite build would win ~3 MB at the cost of CGO and cross-compilation. |
+| Idle RAM < 30 MB | **22.2 MB RSS** right after startup and seeding (154 assets; v2 measurement) | Met (earlier measurement). PoW verification is bounded to 4 concurrent requests (each up to 256 MiB at difficulty 12). |
+| Widget JS < 35 KB gzipped | **26.42 KiB gzipped** (94.36 KiB / 96,623 bytes raw) + lazy `widget-pq.wasm` 12.32 KB raw / 4.61 KiB gzip | Met. Includes six locales, embedded CSS, Argon2id wasm loader/worker, floating trigger, animations, privacy fingerprint/behavior summaries and the popup flow. |
+| Config API p95 < 20 ms | **0.35 ms/op** sequential in-process benchmark (v3 remeasure) | Met with >50× margin. |
+| Local token verification p95 < 10 ms | **0.90 ms/op** isolated `siteverify` benchmark (v3); **17 ms p50 / 61 ms p95** at 50 concurrent workers (earlier load run) | Met sequentially; under saturation the queue dominates (see load test). |
+| Challenge creation p95 < 30 ms | **1.88–2.10 ms/op** sequential (v3); **30 ms p50 / 74 ms p95** at 50 concurrent workers (~817 flows/s, earlier load run) | Met sequentially; under saturation latency is throughput-bound. |
 
 ## Micro-benchmarks (`make bench`)
 
 These go through the complete HTTP stack with real providers, real SQLite and real JSON — only the TCP loopback hop is replaced by `httptest`. Numbers are one operation per iteration (`ns/op` ÷ 1,000,000 = ms).
 
 ```
-$ go test -run '^$' -bench . -benchtime=1s -benchmem ./internal/api/
+$ go test -run '^$' -bench 'BenchmarkSiteConfigAPI|BenchmarkCreateChallengePassive|BenchmarkCreateChallengeBot|BenchmarkTokenVerificationIsolated|BenchmarkPassiveFlow|BenchmarkHealth' -benchtime=1s -benchmem ./internal/api/
 goos: linux
 goarch: amd64
 pkg: github.com/vaproh/verity/internal/api
 cpu: Intel(R) Xeon(R) CPU E3-1240 V2 @ 3.40GHz
-BenchmarkSiteConfigAPI-8               3223      333605 ns/op   15830 B/op   175 allocs/op
-BenchmarkCreateChallengePassive-8       673     1876783 ns/op   81050 B/op   781 allocs/op
-BenchmarkCreateChallengeBot-8           646     2306940 ns/op   92757 B/op   765 allocs/op
-BenchmarkTokenVerificationIsolated-8   1462      915051 ns/op   21154 B/op   368 allocs/op
-BenchmarkPassiveFlow-8                  402     3429421 ns/op  107473 B/op  1175 allocs/op
-BenchmarkHealth-8                      6854      246609 ns/op   10058 B/op   128 allocs/op
+BenchmarkSiteConfigAPI-8               2989      345024 ns/op   22117 B/op     197 allocs/op
+BenchmarkCreateChallengePassive-8       622     1883533 ns/op   92387 B/op     823 allocs/op
+BenchmarkCreateChallengeBot-8           739     2096732 ns/op  104456 B/op     810 allocs/op
+BenchmarkTokenVerificationIsolated-8   1827      903022 ns/op   24242 B/op     400 allocs/op
+BenchmarkPassiveFlow-8                  321     3218197 ns/op  122730 B/op    1252 allocs/op
+BenchmarkHealth-8                      7687      195177 ns/op    9843 B/op     126 allocs/op
 PASS
 ```
 
@@ -105,16 +105,17 @@ Result: 524 → 804–817 flows/s (+53–56 %), challenge p95 133 → 72–74 ms
 
 | Artifact | Raw | Gzip |
 |---|---|---|
-| `web/widget/dist/widget.js` | 85.1 KB | **25.3 KiB** (25,641 bytes) |
-| `web/widget/dist/widget.css` | 0.6 KB | 0.36 KB |
-| `web/dashboard/dist/app.js` | 186.6 KB | 57.1 KB |
-| `web/dashboard/dist/app.css` | 92.9 KB | 16.8 KB |
+| `web/widget/dist/widget.js` | 94.36 KiB (96,623 bytes) | **26.42 KiB |
+| `web/widget/dist/widget.css` | 648 B | 0.35 KiB |
+| `web/widget/dist/widget-pq.wasm` | 12.32 KB (12,612 bytes) | **4.61 KiB** (4,723 bytes) |
+| `web/dashboard/dist/app.js` | 215.0 KiB (220,196 bytes) | 67.24 KiB (68,851 bytes) |
+| `web/dashboard/dist/app.css` | 91.96 KiB (94,167 bytes) | 17.33 KiB (17,741 bytes) |
 | Dashboard fonts (Inter variable, JetBrains Mono regular/semibold, woff2) | 525 KB | — |
 | 154 built-in PNG illustrations + manifest + README | 748 KB | — |
 | Embedded audio digit samples (6 languages × 10 digits) | 748 KB | — |
-| `verity` Linux amd64 binary (stripped, `-trimpath`) | 17.38 MB (16.57 MiB) (v2.0.0) | — |
+| `verity` Linux amd64 binary (stripped, `-trimpath`) | 17.92 MB (17.09 MiB) (v3.0.0 remeasure) | — |
 
-The widget bundle is enforced by `web/widget/build.mjs`: the build fails above 35 KB gzipped.
+The widget bundle is enforced by `web/widget/build.mjs`: `widget.js` build fails above 35 KB gzipped. `widget-pq.wasm` is served lazily beside `widget.js` (`/widget-pq.wasm`, `/v/<alias>/widget-pq.wasm`) and is not embedded.
 
 ## Reproduce
 

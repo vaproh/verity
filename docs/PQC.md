@@ -31,7 +31,7 @@ or that a strict deployment has zero classical linked code.
 
 - **Strict default (`tls.profile: pq-strict`)**: pure **ML-KEM-1024**, ML-DSA
   certificates and **TLS_AES_256_GCM_SHA384** only. Use the OpenSSL 4.1
-  terminator in [`deployments/pq-tls/`](../deployments/pq-tls/README.md) for the
+  terminator in [`deployments/pq-tls/`](https://github.com/vaproh/verity/blob/main/deployments/pq-tls/README.md) for the
   full cipher-pinned profile. Go's `tls.mode: direct` pins ML-KEM-1024 and
   ML-DSA certificates; Go cannot restrict TLS 1.3 to AES-256-GCM-SHA384 only.
   Clients must trust the ML-DSA CA. Mainstream browsers do not support this

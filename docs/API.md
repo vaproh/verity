@@ -16,7 +16,7 @@ Timestamps on the wire are Unix seconds unless stated. IDs are opaque strings.
 
 ### Per-install route prefix
 
-Every public route below is also available under `/v/<alias>/...` (for example `GET /v/<alias>/widget.js`, `GET /v/<alias>/api/v1/sites/{public_key}/config`, `GET /v/<alias>/api/v1/arena/stats`, `POST /v/<alias>/api/v1/challenges`, `POST /v/<alias>/api/v1/siteverify`, `GET /v/<alias>/c/{token}`, `GET /v/<alias>/health`). `<alias>` is the installation's 12-character lowercase base32 route alias derived from its server secret; root paths stay unchanged for compatibility. Admin endpoints (`/admin/`, `/api/v1/admin/...`) are never exposed under the alias prefix. The widget derives `apiBase` as `<origin>/v/<alias>` when its script URL is `/v/<alias>/widget.js` and no explicit `apiBase` is passed.
+Every public route below is also available under `/v/<alias>/...` (for example `GET /v/<alias>/widget.js`, `GET /v/<alias>/widget-pq.wasm`, `GET /v/<alias>/api/v1/sites/{public_key}/config`, `GET /v/<alias>/api/v1/arena/stats`, `POST /v/<alias>/api/v1/challenges`, `POST /v/<alias>/api/v1/siteverify`, `GET /v/<alias>/c/{token}`, `GET /v/<alias>/health`). `<alias>` is the installation's 12-character lowercase base32 route alias derived from its server secret; root paths stay unchanged for compatibility. Admin endpoints (`/admin/`, `/api/v1/admin/...`) are never exposed under the alias prefix. The widget derives `apiBase` as `<origin>/v/<alias>` when its script URL is `/v/<alias>/widget.js` and no explicit `apiBase` is passed.
 
 ### `GET /health` and `GET /api/v1/health`
 
@@ -68,7 +68,10 @@ Returns what the widget needs to render. Never contains secrets, risk thresholds
 {
   "sitekey": "pub_...",
   "widget": {
-    "theme": "auto", "size": "normal", "verification_mode": "checkbox", "branding": true, "locale": "auto",
+    "theme": "auto", "size": "normal", "verification_mode": "checkbox",
+    "trigger": "inline", "density": "comfortable", "shape": "rounded", "position": "bottom-right",
+    "accent": "", "success_animation": true,
+    "branding": true, "locale": "auto",
     "colors": { "primary": "#6366f1", "background": "#ffffff", "text": "#18181b", "border": "#e4e4e7", "muted": "#71717a", "success": "#16a34a", "error": "#dc2626" },
     "font": "", "radius": 12, "logo": "", "background": ""
   },
@@ -76,7 +79,7 @@ Returns what the widget needs to render. Never contains secrets, risk thresholds
     "interactive": ["arithmetic", "image", "text"],
     "audio_available": true,
     "audio_alternative": true,
-    "pow_difficulty": 18
+    "pow_difficulty": 8
   },
   "storage_tag": "k7m2p9q4"
 }
@@ -134,15 +137,23 @@ Public payloads by provider (`challenge.payload`):
 
 | Type | Payload | `answer` in verify |
 |---|---|---|
-| `pow` | `{"algorithm":"sha256-leading-zero-bits","challenge":"<b64url>","difficulty":18,"expires_at":1767225600,"session":"<session row id>"}` | nonce string |
+| `pow` | `{"algorithm":"argon2id-memory-bound-v1","challenge":"<b64url>","difficulty":8,"expires_at":1767225600,"session":"<session row id>","salt":"<b64url>","m_kib":16384,"time":2,"threads":1}` | decimal proof string |
 | `arithmetic` | `{"expression":"47 + 28"}` | integer or numeric string |
 | `image` | `{"mode":"select_category"\|"odd_one_out"\|"pairs","category":"animals","prompt":"...","columns":3,"tiles":[{"id":"t0","image":"/api/v1/assets/ast_.../image"}]}` | array of selected tile ids |
 | `text` | `{"image":"data:image/png;base64,...","width":260,"height":84,"prompt":"..."}` | string, case-insensitive |
 | `audio` | `{"audio":"data:audio/wav;base64,...","language":"en","length":5,"prompt":"..."}` | digit string |
 
-Proof of work: find a decimal nonce `n` (`0 <= n < 2^32`) such that
-`SHA-256("verity-pow-v1:" + challenge + ":" + session + ":" + expires_at + ":" + n)` has
-`difficulty` leading zero bits. `challenge`, `session` and `expires_at` come from the public payload.
+Proof of work (`argon2id-memory-bound-v1`): `difficulty` is the Argon2id
+memory-cost exponent (validation range 4..12, default 8 = 16 MiB, 2 passes,
+1 lane). Password bytes are UTF-8 of
+`verity-pow-v3:<challenge>:<session>:<expires_at>`, salt is base64url
+`PowSalt` (16 bytes derived with SHAKE256 from binding
+`<challenge>:<session>`; the payload also carries `salt`/`m_kib`/`time`/`threads`
+for browser/WASM implementations), output is 32 bytes, and the answer is the
+decimal unsigned big-endian uint64 of the first 8 output bytes. Server-side
+verification is bounded to 4 concurrent proofs (`internal/pq` semaphore). If
+WebAssembly is unavailable the widget shows a localized error and there is no
+fallback.
 
 Image modes:
 
@@ -187,9 +198,9 @@ Failure codes: `missing-input-secret`, `invalid-input-secret`, `missing-input-re
 
 Serves a built-in or uploaded image (`image/png`, `image/jpeg` or `image/webp`) with `ETag` and long-lived cache headers. Asset IDs are unguessable (`ast_` + 128-bit random for uploads). Never upload sensitive images: anyone holding the URL can view it.
 
-### `GET /widget.js`, `GET /api/v1/widget.js`, `GET /widget.css`, `GET /api/v1/widget.css`
+### `GET /widget.js`, `GET /api/v1/widget.js`, `GET /widget.css`, `GET /api/v1/widget.css`, `GET /widget-pq.wasm`
 
-The embeddable widget runtime and its optional standalone stylesheet. The same assets are served under `/v/<alias>/widget.js`, `/v/<alias>/api/v1/widget.js`, `/v/<alias>/widget.css` and `/v/<alias>/api/v1/widget.css`.
+The embeddable widget runtime (`widget.js`, 94.36 KB raw / 26.42 KiB gzip), its optional standalone stylesheet (`widget.css`, 648 B raw) and the lazy Argon2id proof-of-work WebAssembly module (`widget-pq.wasm`, 12.32 KB raw / 4.61 KiB gzip). `widget-pq.wasm` is served at `/widget-pq.wasm`, `/api/v1/widget-pq.wasm` and under `/v/<alias>/widget-pq.wasm`, `/v/<alias>/api/v1/widget-pq.wasm`. The widget fetches the module lazily on the first ticket/PoW solve; serve it from the same origin as `widget.js`.
 
 ## Admin endpoints
 
@@ -215,11 +226,13 @@ All admin endpoints live under `/api/v1/admin`. When `admin.host` is configured,
 | POST | `/admin/assets` | Multipart upload: `file` (image or ZIP, optionally with `pack.json`), `site_id`, `category`, `pack`, `label` |
 | DELETE | `/admin/assets/{id}?site_id=` | Delete an uploaded asset (built-ins are read-only) |
 | GET | `/admin/security` | Server security posture and recent audit log |
+| GET | `/admin/policies/presets` | Built-in policy presets (`balanced`, `strict`, `privacy`, `permissive`) |
+| POST | `/admin/sites/{id}/policies/evaluate` | Read-only policy/expression evaluation preview (`policy` draft, `request`, optional `expression`) |
 | POST | `/admin/security/login-challenge` | `{enabled}` — enable/disable the optional Verity challenge on admin sign-in |
 
 ### Admin account protection
 
-- **Password policy:** passwords are 12–200 characters (runes), must contain at least two of four character classes (lower case, upper case, digits, symbols/other), must not contain the admin username (case-insensitive, when the username is at least 3 characters) and must not be a common/placeholder password. Production configuration rejects plaintext `admin.password` / `VERITY_ADMIN_PASSWORD` that fails this policy; pre-computed `admin.password_hash` is accepted. Development mode stays relaxed for local use.
+- **Password policy:** passwords are 12–200 characters (runes), must contain at least two of four character classes (lower case, upper case, digits, symbols/other), must not contain the admin username (case-insensitive, when the username is at least 3 characters) and must not be a common/placeholder password. Production configuration rejects plaintext `admin.password` / `VERITY_ADMIN_PASSWORD` that fails this policy; a pre-computed `admin.password_hash` must be an Argon2id PHC string (`$argon2id$v=19$m=65536,t=3,p=2$...`, generated with `verity hash-password --username <name>`). Development mode stays relaxed for local use.
 - **Change password:** `POST /admin/password` validates `new_password` with the same policy and returns `422 validation_failed` with a specific message when it fails; `new_password` must also differ from `current_password`. Inputs over 200 characters return `422`.
 - **Login lockout:** after 10 consecutive failed password attempts for the same client IP hash (resolved with the trusted-proxy-aware client IP helper), sign-in for that IP is locked for 15 minutes. While locked, `POST /admin/login` returns `429 rate_limited` with a `Retry-After` header and JSON error. A successful login resets the counter. Lock events are audited as `auth.login_locked` (throttled per IP so repeated attempts do not flood the audit log). The per-minute login rate limiter remains active in addition to the lockout.
 - **Session idle timeout:** admin sessions expire after 30 minutes of inactivity (sliding on authenticated requests) in addition to the 12 hour absolute lifetime. Expired and idle sessions return `401 unauthorized` and are removed.
@@ -232,7 +245,10 @@ All admin endpoints live under `/api/v1/admin`. When `admin.host` is configured,
 ```json
 {
   "widget": {
-    "theme": "auto", "size": "normal", "verification_mode": "checkbox", "branding": true, "locale": "auto",
+    "theme": "auto", "size": "normal", "verification_mode": "checkbox",
+    "trigger": "inline", "density": "comfortable", "shape": "rounded", "position": "bottom-right",
+    "accent": "", "success_animation": true,
+    "branding": true, "locale": "auto",
     "colors": { "primary": "#6366f1", "background": "#ffffff", "text": "#18181b", "border": "#e4e4e7", "muted": "#71717a", "success": "#16a34a", "error": "#dc2626" },
     "font": "", "radius": 12, "logo": "", "background": ""
   },
@@ -242,7 +258,7 @@ All admin endpoints live under `/api/v1/admin`. When `admin.host` is configured,
     "interactive_order": ["arithmetic", "image", "text"],
     "strong_order": ["image", "text"],
     "audio_alternative": true,
-    "pow": { "difficulty": 18 },
+    "pow": { "difficulty": 8 },
     "arithmetic": { "operations": ["add", "sub", "mul"], "difficulty": "easy" },
     "image": { "mode": "mixed", "categories": ["animals","vehicles","food","nature","objects","architecture","household"], "packs": [], "grid_size": 9, "max_attempts": 3 },
     "text": { "length": 5, "font": "sans", "background": "light", "max_attempts": 3 },
@@ -258,7 +274,11 @@ All admin endpoints live under `/api/v1/admin`. When `admin.host` is configured,
 }
 ```
 
-- `thresholds` are exclusive upper bounds: score `< passive_approve` → passive approval, `< monitor` → silent proof of work, `< challenge` → interactive challenge, `< strong` → stronger challenge, otherwise block.
+- `thresholds` are exclusive upper bounds: score `< passive_approve` → passive approval, `< monitor` → silent proof of work, `< challenge` → interactive challenge, `< strong` → stronger challenge, otherwise block. The risk block band always wins before site `policies` rules are evaluated.
+- `policies`: optional ordered first-match policy rules document (`version: 1`; version `0`/absent disables the rules engine). Shape, expression language, actions (`allow`, `challenge`, `block`, `flag`, `harder`, `limited`, `maze`, `weigh`), shared lists and presets are documented in [POLICY_RULES.md](POLICY_RULES.md). Evaluation preview: `POST /api/v1/admin/sites/{id}/policies/evaluate`; presets: `GET /api/v1/admin/policies/presets`.
+- `widget.trigger`: `inline` (default; embedded card in place) or `floating` (fixed corner button opens the card/popup in a panel anchored to `widget.position`; its close control collapses back to the button). `default` is accepted as an alias for `inline`.
+- `widget.density`: `compact`, `comfortable` (default) or `spacious`. `widget.shape`: `rounded` (12 px, default), `square` (0) or `pill` (999 px). `widget.position`: `bottom-right` (default), `bottom-left`, `top-right` or `top-left`. `widget.accent`: optional hex color alias for `colors.primary`. `widget.success_animation`: boolean (default `true`), disables the success check animation when false. Widget animations and micro-interactions also respect `prefers-reduced-motion` and the `reducedMotion` render option.
+- `challenge.pow.difficulty`: Argon2id memory-cost exponent 4–12 (default 8 = 16 MiB; 4 = 1 MiB … 12 = 256 MiB, 2 passes, 1 lane). Monitor challenges use it as-is and step up by one in the strong band; production tickets use `traffic.ticket_difficulty` (default 8, validation 4–12) with adaptive steps clamped to 12.
 - `force_challenge`: optional manual override, empty by default (adaptive). When set, every request in a non-blocked band must complete a challenge even if the risk score would allow passive approval or the silent monitor flow; the risk score, band and decision log are still computed and recorded unchanged. Values:
   - `""` — off (normal adaptive behaviour);
   - `"auto"` — any interactive challenge from `interactive_order` (the strong order is still used for the strong band);
@@ -330,14 +350,14 @@ A ZIP collection may carry a pack manifest at its root (or inside a single top-l
 
 ### Admin response shapes
 
-- `POST /admin/sites` → `201 { "site": {id,name,created_at,updated_at}, "config": {…}, "keys": {"key_id","public_key","secret_key"} }` — `secret_key` is shown only here.
+- `POST /admin/sites` → `201 { "site": {id,name,created_at,updated_at}, "config": {…}, "keys": {"key_id","public_key","secret_key"} }` — `secret_key` is shown only here (512-bit `vsk_`; only its SHA3-512 hash is stored).
 - `GET /admin/sites` → `{ "sites": [ {id,name,created_at,updated_at,public_key,active_key_id,stats:{requests_24h,verified_24h,passive_24h}} ] }`
 - `GET /admin/sites/{id}` → `{ "site": {…}, "config": {…}, "keys": [ {id,site_id,public_key,created_at,revoked_at} ], "stats": {…}, "packs": ["animals", …] }` — never contains secret keys or hashes; `packs` lists the asset pack names available to the site (built-in packs plus its uploads), for `challenge.image.packs`.
 - `PATCH /admin/sites/{id}` → `{ "site": {…}, "config": {…} }`
 - `POST /admin/sites/{id}/keys/rotate` → `201 { "keys": {"key_id","public_key","secret_key"}, "revoked": 1 }`
 - `DELETE /admin/sites/{id}` → `204`; deletes the site, its keys, sessions, challenges, tokens, assets rows and uploaded asset files.
 - `GET /admin/sites/{id}/keys` → `{ "keys": [ … ] }` (newest first)
-- `GET /admin/assets` → `{ "assets": [ {id,site_id,pack,category,label,mime,width,height,size_bytes,sha256,license,provenance,created_at,builtin,url} ], "total": 154, "limit": 50, "offset": 0, "quota": {"used": 0, "limit": 500} }`
+- `GET /admin/assets` → `{ "assets": [ {id,site_id,pack,category,label,mime,width,height,size_bytes,digest,license,provenance,created_at,builtin,url} ], "total": 154, "limit": 50, "offset": 0, "quota": {"used": 0, "limit": 500} }` — `digest` is the lowercase hex SHA3-512 content digest (renamed from the v2 hash field; ETags use SHA3-512 too).
 - `POST /admin/assets` → `201 { "imported": 1, "skipped": 0, "assets": [ … ], "errors": [] }`; ZIP imports report per-entry `errors: [{file, message}]`. Additional errors: `409 duplicate_asset`, `413 payload_too_large`, `415 unsupported_media_type`, `422 validation_failed | quota_exceeded | no_valid_assets`.
 - `DELETE /admin/assets/{id}?site_id=…` → `204`; built-ins return `403 builtin_asset_readonly`.
 - `GET /admin/risk/decisions` → `{ "decisions": [ {ts,site_id,session_id,challenge_id,action,score,band,signals:[{name,category,value,confidence,available,explanation,disposition,points}],summary} ] }`
@@ -369,9 +389,9 @@ A ZIP collection may carry a pack manifest at its root (or inside a single top-l
 
 Global helpers: `Verity.render(target, options)`, `Verity.reset(target)`, `Verity.destroy(target)`, `Verity.getResponse(target)`.
 
-Render options: `sitekey` (required), `action`, `theme` (`auto|light|dark`), `size` (`compact|normal|expanded`), `verificationMode` (`checkbox` = "I'm not a bot" checkbox then modal popup for every challenge; `inline` = auto-start and render challenges inside the widget), `colors`, `radius`, `font`, `logo`, `background`, `branding`, `locale` (`auto|en|hi|es|fr|de|pt`), `apiBase`, `preferredType`, `reducedMotion`, `preview` (render the verified state with no network requests, for previews), `callback(token)`, `expired()`, `error(err)`.
+Render options: `sitekey` (required), `action`, `theme` (`auto|light|dark`), `size` (`compact|normal|expanded`), `verificationMode` (`checkbox` = "I'm not a bot" checkbox then modal popup for every challenge; `inline` = auto-start and render challenges inside the widget), `trigger` (`inline|floating`), `density` (`compact|comfortable|spacious`), `shape` (`rounded|square|pill`), `position` (`bottom-right|bottom-left|top-right|top-left`), `colors`, `accent` (hex alias for `colors.primary`), `success_animation` (boolean, default true), `radius`, `font`, `logo`, `background`, `branding`, `locale` (`auto|en|hi|es|fr|de|pt`), `apiBase`, `preferredType`, `reducedMotion`, `preview` (render the verified state with no network requests, for previews), `callback(token)`, `expired()`, `error(err)`.
 
-With the default `checkbox` flow the widget fetches the site config on mount but sends **no** `/challenges` request until the visitor clicks **I'm not a bot** (or the host calls `widget.execute()`). Passive approval then completes inline without a popup; every real challenge opens in a popup dialog (`role="dialog"`, `aria-modal="true"`); Close/Escape returns to the idle checkbox, and `reset()` clears the token and shows the checkbox again. In `inline` mode verification starts automatically and `reset()` starts a fresh challenge.
+With the default `checkbox` flow the widget fetches the site config on mount but sends **no** `/challenges` request until the visitor clicks **I'm not a bot** (or the host calls `widget.execute()`). Passive approval then completes inline without a popup; every real challenge opens in a popup dialog (`role="dialog"`, `aria-modal="true"`); Close/Escape returns to the idle checkbox, and `reset()` clears the token and shows the checkbox again. In `inline` mode verification starts automatically and `reset()` starts a fresh challenge. With `trigger: "floating"` the widget renders a fixed corner button; activating it opens the card/popover anchored to the configured corner and the close control collapses it back to the button (both verification modes work). Animations, success check and micro-interactions are disabled under `reducedMotion: true` or `prefers-reduced-motion: reduce`. Ticket and proof-of-work solving lazily loads `widget-pq.wasm` from the same script origin; if WebAssembly or the module is unavailable the widget reports a localized error (`wasm_unavailable`) and never falls back to a legacy primitive.
 
 Options override values from `GET /sites/{sitekey}/config`. `verificationMode` overrides `widget.verification_mode`. Styling uses CSS custom properties (`--v-primary`, `--v-background`, `--v-text`, `--v-border`, `--v-radius`, `--v-font`, ...) that can also be set on the container element. The widget isolates its DOM and styles in a Shadow DOM and never creates global variables other than `window.Verity`.
 
@@ -420,7 +440,7 @@ generic.
 |---|---|
 | `client_id` | Signed opaque client identity (`vcid_…`) previously returned by a `ticket_required` response; safe to store in `localStorage`. |
 | `ticket` | Opaque `vt_…` ticket returned by `ticket_required`. Single use. |
-| `ticket_nonce` | Decimal nonce such that `SHA-256("verity-ticket-v1:" + ticket + ":" + nonce)` has at least the ticket's leading zero bits. |
+| `ticket_nonce` | Decimal unsigned big-endian uint64 of the first 8 bytes of the 32-byte Argon2id output for `argon2id-memory-bound-v1` with password `verity-ticket-v3:<ticket>`, binding `ticket:<ticket>` (salt is the payload's `ticket.salt`). |
 | `fingerprint` | Privacy-preserving environment vector from the widget (locale, timezone, screen bucket, canvas/WebGL hashed digest, `webdriver`, etc.). Only a keyed short-lived hash is stored; raw values are never persisted. |
 
 In production, a new/unknown client, an untrusted/suspicious fingerprint
@@ -432,14 +452,28 @@ HTTP/1.1 403 Forbidden
 ```json
 {
   "error": {"code": "ticket_required", "message": "verification ticket required"},
-  "ticket": {"ticket": "vt_…", "difficulty": 14, "expires_at": 1767225720},
+  "ticket": {
+    "ticket": "vt_…",
+    "algorithm": "argon2id-memory-bound-v1",
+    "difficulty": 8,
+    "expires_at": 1767225720,
+    "salt": "<b64url>",
+    "m_kib": 16384,
+    "time": 2,
+    "threads": 1
+  },
   "client_id": "vcid_…"
 }
 ```
 
-Solve the ticket, then repeat the challenge request with `client_id`,
-`ticket` and `ticket_nonce`. Tickets expire after two minutes and can be used
-once. In development mode (`env: development`) the gate is relaxed for local
+`ticket` is signed and bound to site/client; `difficulty` is the Argon2id
+memory-cost exponent (4..12; default 8 = 16 MiB), `salt` is the base64url
+SHAKE256-derived binding salt (`ticket:<ticket>`), `m_kib`/`time`/`threads`
+mirror the Argon2id parameters. Solve the ticket (password
+`verity-ticket-v3:<ticket>`), then repeat the challenge request with
+`client_id`, `ticket` and `ticket_nonce`. Tickets expire after two minutes and
+can be used once. If WebAssembly cannot load, the widget surfaces a localized
+error instead of falling back. In development mode (`env: development`) the gate is relaxed for local
 integrations.
 
 Additional challenge errors: `agent_blocked` (403), `traffic_blocked` (429),
@@ -489,6 +523,8 @@ All require the existing admin session cookie; mutating calls require the
 | `POST` | `/api/v1/admin/sites/{id}/integrity` | `{"label":"repo-marker","kind":"marker"}` (`field`, `link` or `marker`) → 201 `{"item":{…}}` |
 | `DELETE` | `/api/v1/admin/sites/{id}/integrity/{itemId}` | 204 |
 | `PUT` | `/api/v1/admin/sites/{id}/traffic` | `{"mode":"normal"|"guarded"|"under_attack"|"block_new"|""}`; empty returns to automatic escalation → `{"traffic":{"mode":"normal","auto":true}}` |
+| `POST` | `/api/v1/admin/sites/{id}/policies/evaluate` | Body `{"policy":<optional draft>,"request":{…},"expression":"<optional>"}`; validates/evaluates read-only. With `expression` returns `{"expression","matched","expression_error"?}`; otherwise `{"decision":{action,matched,rule_id,challenge_provider,harder,limits,trace,score}}`. 422 `validation_failed` on invalid policy. |
+| `GET` | `/api/v1/admin/policies/presets` | `{"presets":{"balanced":{…},"strict":{…},"privacy":{…},"permissive":{…}}}` |
 
 `GET /api/v1/admin/sites/{id}` now also returns
 `"traffic":{"mode":"normal","auto":true}`.
@@ -542,9 +578,16 @@ item and always return the same generic 404.
   },
   "traffic": {
     "auto_escalate": true,
-    "ticket_difficulty": 14,
+    "ticket_difficulty": 8,
     "guarded_abuse_per_min": 30,
     "attack_abuse_per_min": 120
+  },
+  "policies": {
+    "version": 1,
+    "default_action": "challenge",
+    "rules": [],
+    "shared_lists": {},
+    "weights": {}
   }
 }
 ```
@@ -563,7 +606,7 @@ binding `off|exact|subnet`; quotas 0–1,000,000 (0 = unlimited); up to 50 actio
 overrides and 50 agent rules; rule categories `ai_search`, `ai_training`,
 `ai_crawler_other`, `search_engine`, `browser_automation`, `scanner`,
 `http_library`, `unknown_agent`; agent actions `allow|limited|challenge|block`;
-rule `verified` is optional; ticket difficulty 8–24.
+rule `verified` is optional; ticket difficulty and `challenge.pow.difficulty` are memory-cost exponents 4–12 (default 8). See [POLICY_RULES.md](POLICY_RULES.md) for `policies` validation (`version` 0/1, actions, `harder` 0–4, limits, shared lists).
 
 ### Agent simulator and traffic summary
 
@@ -575,6 +618,21 @@ rule `verified` is optional; ticket difficulty 8–24.
 
 Simulation is read-only and requires an admin session. Invalid IPs or missing
 fields return `422 validation_failed`.
+
+### Policy rules and evaluation
+
+Site config `policies` stores an ordered first-match rules document
+(`version: 1`; absent/0 disables rule evaluation). The risk block band
+(`risk_blocked` / 429) still wins before any site policy rule is evaluated.
+Actions: `allow`, `challenge`, `block`, `flag`, `harder`, `limited`, `maze`,
+`weigh`; expressions are a CEL-like subset over `req.*` fields with string
+methods, `cidr(...)` and `in_list(...)`. `POST
+/api/v1/admin/sites/{id}/policies/evaluate` previews an unsaved draft or the
+saved policy against a supplied request context without storage writes,
+challenges or rate-limit consumption; `GET /api/v1/admin/policies/presets`
+returns `balanced`, `strict`, `privacy` and `permissive`. Full schema,
+validation, expression reference, presets and examples live in
+[POLICY_RULES.md](POLICY_RULES.md).
 
 ### Opaque image tile URLs and client state
 

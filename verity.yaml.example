@@ -15,15 +15,16 @@ admin:
   # VERITY_ADMIN_HOST). Other hostnames redirect admin pages here and return
   # 404 for admin API calls; leave empty to accept any Host.
   # host: "captcha.example.com"
-  # Set via VERITY_ADMIN_PASSWORD (preferred) or a PBKDF2 hash generated with
+  # Set via VERITY_ADMIN_PASSWORD (preferred) or an Argon2id PHC hash generated with
   #   printf '%s' 'your long password' | verity hash-password --username admin
   # The policy requires 12-200 characters, at least two character classes, no
   # username, and no common/placeholder words; production validates plaintext
   # passwords at startup and hash-password enforces the same rules.
-  # password_hash: "pbkdf2-sha256$600000$...$..."
+  # password_hash: "$argon2id$v=19$m=65536,t=3,p=2$<salt>$<hash>"
 
 tls:
   mode: "off"                        # off (behind a TLS-terminating proxy) | behind_proxy | direct
+  profile: "pq-strict"               # pq-strict (default: ML-KEM-1024 + ML-DSA + AES-256-GCM via deployments/pq-tls) | compat (explicit non-PQ opt-in for mainstream browsers/CDNs/GitHub Pages)
   # cert_file: "/etc/verity/fullchain.pem"
   # key_file: "/etc/verity/privkey.pem"
 

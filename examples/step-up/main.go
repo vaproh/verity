@@ -1,5 +1,5 @@
 // Command step-up demonstrates post-quantum step-up verification for sensitive
-// actions without WebAuthn/passkeys (which are elliptic-curve based). It shows
+// actions without classical elliptic-curve hardware/passkey flows. It shows
 // the pattern: a fresh one-time code delivered out of band, validated
 // server-side, minting a short-lived ML-DSA-65 signed step-up token bound to
 // account and action.

@@ -191,7 +191,7 @@ func newAPITest(t testing.TB, tweak func(*config.Config)) *apiTest {
 	if tweak != nil {
 		tweak(&cfg)
 	}
-	// PBKDF2 at 600k iterations is deliberately slow (~0.3-1.5s per verify).
+	// Production Argon2id params are deliberately slow per verify.
 	// Tests do not need that cost, so hash the configured test password with
 	// 1000 iterations (the verifier reads the iteration count from the hash).
 	if cfg.Admin.Password != "" && cfg.Admin.PasswordHash == "" {

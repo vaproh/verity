@@ -3,7 +3,7 @@
 # image build needs Go only — no Node.js stage and no runtime Node.js.
 # The build stage runs on the build host's platform and cross-compiles for the
 # target platform (pure Go, CGO disabled), so multi-arch builds need no QEMU.
-FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 
 WORKDIR /src
 RUN apk add --no-cache ca-certificates

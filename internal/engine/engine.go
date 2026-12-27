@@ -151,12 +151,20 @@ func loadServerSecret(ctx context.Context, store storage.Store) ([]byte, error) 
 		}
 		return b, nil
 	}
-	// First boot on a fresh database, or a v2 database being upgraded. The
-	// cutover is deliberately breaking: rotate the install secret and clear
-	// every credential that was issued under the old primitives.
-	if m, ok := store.(storage.CryptoMigrator); ok && version != "" {
-		if err := m.MigrateCryptoV3(ctx); err != nil {
-			return nil, fmt.Errorf("crypto v3 migration: %w", err)
+	// First boot on a fresh database, or a v2 database being upgraded. An
+	// existing v2 database has a server_secret but no crypto_version marker;
+	// the cutover is deliberately breaking: rotate the install secret and
+	// clear every credential issued under the old primitives.
+	_, secErr := store.GetMeta(ctx, "server_secret")
+	hasLegacySecret := secErr == nil
+	if secErr != nil && !errors.Is(secErr, storage.ErrNotFound) {
+		return nil, secErr
+	}
+	if hasLegacySecret {
+		if m, ok := store.(storage.CryptoMigrator); ok {
+			if err := m.MigrateCryptoV3(ctx); err != nil {
+				return nil, fmt.Errorf("crypto v3 migration: %w", err)
+			}
 		}
 	}
 	b := make([]byte, 64)

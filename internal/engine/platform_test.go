@@ -2,6 +2,9 @@ package engine
 
 import (
 	"context"
+	"github.com/vaproh/verity/internal/providers"
+	"io"
+	"log/slog"
 	"testing"
 
 	"github.com/vaproh/verity/internal/domain"
@@ -74,5 +77,43 @@ func TestAccountHashEdgeSignerAndTokenIP(t *testing.T) {
 	}
 	if env.eng.VerifyTokenIP(subnet, "2001:db8:1::1") {
 		t.Fatal("subnet bind should reject another /64")
+	}
+}
+
+func TestV2DatabaseMigratesToV3OnEngineStart(t *testing.T) {
+	env := hardenedEnv(t)
+	cfg := domain.DefaultSiteConfig()
+	f := env.newSite(cfg)
+	// Simulate a v2 database: legacy secret marker, active key, session, admin hash.
+	ctx := context.Background()
+	if err := env.store.SetMeta(ctx, "server_secret", "b2xkLXNlY3JldC1zdGFydC10aGVyZS0zMi1ieXRlcyE"); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.store.SetMeta(ctx, "admin_password_hash", "legacy-hash"); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.store.SetMeta(ctx, "crypto_version", "2"); err != nil {
+		t.Fatal(err)
+	}
+	// Rebuild the engine against the same store; New must rotate secret and revoke keys.
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	reg := providers.NewRegistry()
+	for _, typ := range []string{domain.ProviderPoW, domain.ProviderArithmetic, domain.ProviderImage, domain.ProviderText, domain.ProviderAudio} {
+		reg.MustRegister(&stubProvider{typ: typ})
+	}
+	eng, err := New(ctx, env.cfg, env.store, reg, nil, quiet)
+	if err != nil {
+		t.Fatalf("migrate engine: %v", err)
+	}
+	defer eng.Close()
+	if v, err := env.store.GetMeta(ctx, "crypto_version"); err != nil || v != "3" {
+		t.Fatalf("crypto_version = %q %v, want 3", v, err)
+	}
+	keys, err := env.store.ListKeys(ctx, f.site.ID)
+	if err != nil || len(keys) != 1 || keys[0].RevokedAt == nil {
+		t.Fatalf("legacy site key not revoked: %+v %v", keys, err)
+	}
+	if _, err := env.store.GetMeta(ctx, "admin_password_hash"); err == nil {
+		t.Fatal("legacy admin hash survived migration")
 	}
 }

@@ -19,7 +19,7 @@ Everything below was measured on the host machine used to build this release. No
 |---|---|---|
 | Go binary < 15 MB | **17.92 MB** (17.09 MiB / 17,920,160 bytes) stripped, linux/amd64 (v3.0.0 remeasure; v2.0.0 was 17.38 MB / 16.57 MiB) | ~19 % over. The pure-Go SQLite engine, embedded fonts/packs/audio, Argon2id/x-crypto code and the embedded widget/WASM bundle dominate. Not chased further because a CGO SQLite build would win ~3 MB at the cost of CGO and cross-compilation. |
 | Idle RAM < 30 MB | **22.2 MB RSS** right after startup and seeding (154 assets; v2 measurement) | Met (earlier measurement). PoW verification is bounded to 4 concurrent requests (each up to 256 MiB at difficulty 12). |
-| Widget JS < 35 KB gzipped | **26.42 KiB gzipped** (94.79 KiB / 97,069 bytes raw) + lazy `widget-pq.wasm` 12.32 KB raw / 4.61 KiB gzip | Met. Includes six locales, embedded CSS, Argon2id wasm loader/worker, floating trigger, animations, privacy fingerprint/behavior summaries and the popup flow. |
+| Widget JS < 35 KB gzipped | **26.42 KiB gzipped** (94.77 KiB / 97,049 bytes raw) + lazy `widget-pq.wasm` 12.32 KB raw / 4.61 KiB gzip | Met. Includes six locales, embedded CSS, Argon2id wasm loader/worker, floating trigger, animations, privacy fingerprint/behavior summaries and the popup flow. |
 | Config API p95 < 20 ms | **0.35 ms/op** sequential in-process benchmark (v3 remeasure) | Met with >50× margin. |
 | Local token verification p95 < 10 ms | **0.90 ms/op** isolated `siteverify` benchmark (v3); **17 ms p50 / 61 ms p95** at 50 concurrent workers (earlier load run) | Met sequentially; under saturation the queue dominates (see load test). |
 | Challenge creation p95 < 30 ms | **1.88–2.10 ms/op** sequential (v3); **30 ms p50 / 74 ms p95** at 50 concurrent workers (~817 flows/s, earlier load run) | Met sequentially; under saturation latency is throughput-bound. |
@@ -105,7 +105,7 @@ Result: 524 → 804–817 flows/s (+53–56 %), challenge p95 133 → 72–74 ms
 
 | Artifact | Raw | Gzip |
 |---|---|---|
-| `web/widget/dist/widget.js` | 94.79 KiB (97,069 bytes) | **26.42 KiB |
+| `web/widget/dist/widget.js` | 94.77 KiB (97,049 bytes) | **26.42 KiB |
 | `web/widget/dist/widget.css` | 648 B | 0.35 KiB |
 | `web/widget/dist/widget-pq.wasm` | 12.32 KB (12,612 bytes) | **4.61 KiB** (4,723 bytes) |
 | `web/dashboard/dist/app.js` | 295.0 KiB (302,125 bytes) | 91.43 KiB (93,620 bytes) |

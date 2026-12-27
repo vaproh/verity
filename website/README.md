@@ -1,6 +1,6 @@
 # Verity showcase website
 
-The static marketing site served at <https://vaproh.github.io/verity/>. The
+The static marketing site served at <https://vaproh.github.io/verity/> for Verity v3 (post-quantum-first, policy rules, operator platform). The
 MkDocs documentation is built separately and served under `/docs/`
 (<https://vaproh.github.io/verity/docs/>).
 
@@ -105,7 +105,7 @@ default risk policy:
   20–39 monitor, 40–69 challenge, 70–89 strong, 90–100 block, matching
   `domain.DefaultSiteConfig().Risk.Thresholds`.
 - The bench models the risk band only. The page and `site.js` say so, and the
-  passive band copy explains that production v2 keeps passive approval off by
+  passive band copy explains that production v3 keeps passive approval off by
   default: a new client pays a single-use ticket PoW and then a strong
   challenge (unlabeled odd-one-out on `mixed` image sites), while verified
   returning clients get a silent PoW within 3 tokens/min and 10/hour per client
@@ -148,13 +148,14 @@ Every number and feature claim comes from the repository: `README.md`,
 `docs/SECURITY.md`, `docs/API.md`, `docs/ATTACK_LAB.md`, `docs/PAGE_GATE.md`,
 `docs/PERFORMANCE.md`, `packs/README.md` and the code it describes.
 
-- **Binary size:** 17.38 MB / 16.57 MiB (17,379,488 bytes) for the v2.0.0
+- **Binary size:** 17.92 MB / 17.09 MiB (17,920,160 bytes) for the v3.0.0
   linux/amd64 build with
-  `CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.Version=v2.0.0"` —
-  about 16% over the 15 MB goal (mirrored in `README.md` and
+  `CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.Version=v3.0.0"` —
+  about 19% over the 15 MB goal (mirrored in `README.md` and
   `docs/PERFORMANCE.md`). Latency and throughput figures are still the v1
   measurements on the Intel Xeon E3-1240 V2 host and the page says so in the
   performance section.
+- **Crypto copy:** v3 uses SHA3-512, HMAC-SHA3-512, Argon2id passwords and memory-bound Argon2id proof of work (`argon2id-memory-bound-v1`, lazy `widget-pq.wasm`); strict `pq-strict` TLS (ML-KEM-1024/ML-DSA) vs explicit non-PQ `compat`. Never claim "quantum-proof" or zero linked classical code; link `docs/PQC.md`, `docs/MIGRATION_V3.md`, `docs/POLICY_RULES.md` and `docs/PLATFORM.md`. The widget is 26.42 KiB gzipped JS + lazy 12.32 KB / 4.61 KiB gzip wasm.
 - **Arena measured table:** sourced from `docs/ATTACK_LAB.md`; do not replace
   it with fabricated figures. Lightpanda/Moli "other" outcomes mean they loaded
   the admin shell, not that they were challenged.

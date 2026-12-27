@@ -70,8 +70,9 @@
   /* --------------------------------------------------------- Decision bench
      Effective points are round(points × confidence × weight), weight 1.0.
      The calibration cases reproduce internal/risk/engine/engine_test.go.
-     This models the risk band only; production v2 adds the agent-hardened
-     action policy on top (ticket + strong first visit, quota'd PoW after). */
+     This models the risk band only; production v3 adds the agent-hardened
+     action policy and optional ordered site policies on top (Argon2id ticket
+     PoW + strong first visit, quota'd Argon2id PoW after; risk block band wins). */
   var SIGNALS = {
     uaAutomation: { name: "ua.automation", value: "headlesschrome", conf: 0.9, pts: 36, dispo: "suspicious", why: "User-Agent contains automation identifier headlesschrome" },
     uaHttpPython: { name: "ua.http_library", value: "python-requests", conf: 0.9, pts: 27, dispo: "suspicious", why: "User-Agent identifies an HTTP library or CLI client: python-requests" },
@@ -101,8 +102,8 @@
     },
     {
       key: "monitor", name: "Monitor", low: 20, high: 39, action: "monitor", state: "monitor",
-      desc: "Return a silent proof-of-work, solved invisibly in a Web Worker.",
-      note: "The widget reads “Checking your browser…” while a 18-bit SHA-256 proof-of-work runs in a Web Worker. The visitor waits a moment and does nothing."
+      desc: "Return a silent Argon2id memory-bound proof-of-work, solved invisibly in a Web Worker via lazy widget-pq.wasm.",
+      note: "The widget reads “Checking your browser…” while a memory-bound Argon2id proof-of-work (difficulty 8 = 16 MiB, 2 passes) runs in a Web Worker through lazy widget-pq.wasm. The visitor waits a moment and does nothing. If WebAssembly is unavailable it shows a localized error instead of falling back."
     },
     {
       key: "challenge", name: "Challenge", low: 40, high: 69, action: "challenge", state: "challenge",
@@ -490,4 +491,61 @@
   } else {
     $$(".shot-btn").forEach(function (btn) { btn.disabled = true; });
   }
+
+  /* ------------------------------------------------------ Scroll & entrance
+     Progressive enhancement: content stays visible without JS, when the user
+     prefers reduced motion, or if IntersectionObserver is unavailable. */
+  var reduceMotion = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  var motionAllowed = function () { return !(reduceMotion && reduceMotion.matches); };
+  if ("IntersectionObserver" in window && docEl.classList) {
+    if (motionAllowed()) docEl.classList.add("reveal-motion");
+    if (reduceMotion && reduceMotion.addEventListener) {
+      reduceMotion.addEventListener("change", function () {
+        docEl.classList.toggle("reveal-motion", motionAllowed());
+      });
+    }
+    var revealTargets = $$(".claim, .hard-card, .sec-item, .provider, .stat, .shot, .fact, .pack, .arena-game, .arena-note, .arena-measured, .arena-live, .crypto-grid .sec-item");
+    if (revealTargets.length) {
+      docEl.classList.add("reveal-ready");
+      revealTargets.forEach(function (el, i) {
+        el.classList.add("reveal-item");
+        el.style.setProperty("--reveal-delay", ((i % 6) * 55) + "ms");
+      });
+      var revealObs = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+            revealObs.unobserve(entry.target);
+          }
+        });
+      }, { rootMargin: "0px 0px -8% 0px", threshold: 0.05 });
+      revealTargets.forEach(function (el) {
+        if (!motionAllowed() || (el.getBoundingClientRect && el.getBoundingClientRect().top < window.innerHeight * 0.92)) {
+          el.classList.add("is-visible");
+        } else {
+          revealObs.observe(el);
+        }
+      });
+      if (reduceMotion && reduceMotion.addEventListener) {
+        reduceMotion.addEventListener("change", function () {
+          if (reduceMotion.matches) revealTargets.forEach(function (el) { el.classList.add("is-visible"); });
+        });
+      }
+    }
+  }
+  /* Subtle score pulse when the bench result changes. */
+  var scoreEl = document.getElementById("score");
+  if (scoreEl && scoreEl.animate && motionAllowed && !docEl.classList.contains("no-motion")) {
+    var lastScore = scoreEl.textContent;
+    var scoreObserver = new MutationObserver(function () {
+      if (scoreEl.textContent === lastScore) return;
+      lastScore = scoreEl.textContent;
+      if (!motionAllowed()) return;
+      scoreEl.classList.remove("is-pulsing");
+      void scoreEl.offsetWidth;
+      scoreEl.classList.add("is-pulsing");
+    });
+    scoreObserver.observe(scoreEl, { childList: true, characterData: true, subtree: true });
+  }
+
 })();

@@ -53,7 +53,7 @@ Once `BeginChallengeVerify` commits, the rest of verification runs on a detached
 
 | Provider | Type | Answer | Notes |
 |---|---|---|---|
-| Proof of work | `pow` | nonce | SHA-256 leading-zero-bits Hashcash construction bound to challenge, session and expiry; solved in a Web Worker |
+| Proof of work | `pow` | decimal proof | Memory-bound Argon2id (`argon2id-memory-bound-v1`), bound to `verity-pow-v3:<challenge>:<session>:<expires_at>` with binding `<challenge>:<session>`, SHAKE256 salt, 2 passes, difficulty = memory exponent 4–12 (default 8, +1 strong); solved in a Web Worker through lazy `widget-pq.wasm`; server verifier semaphore max 4; no fallback when WebAssembly is unavailable |
 | Arithmetic | `arithmetic` | integer | add/sub/mul, configurable difficulty, keyboard input |
 | Image selection | `image` | tile ids | modes `select_category`, `odd_one_out`, `pairs` over built-in and per-site assets (154 original PNG illustrations + uploads) |
 | Text recognition | `text` | string | PNG rendered server-side with embedded Go fonts, noise and lines; never exposes the code in the payload |
@@ -77,14 +77,13 @@ SQLite (pure-Go `modernc.org/sqlite`, WAL, foreign keys, busy timeout, bounded c
 
 ## Security model (summary)
 
-- Verification tokens: `vfy_` + 32 random bytes (base64url), stored only as SHA-256 hashes, 120 s lifetime, bound to site, session, action and hostname, consumed with one atomic conditional `UPDATE`.
-- Site secret keys (`vsk_`) are stored as SHA-256 hashes and shown once at creation/rotation.
-- Sessions use a random opaque token; only its hash is stored.
-- Admin authentication uses a PBKDF2-SHA256 password hash, an in-memory session store and a per-session CSRF token.
-- Client IPs come from `RemoteAddr` unless the peer is inside a configured trusted-proxy CIDR. IPs are stored only as HMAC hashes with a per-installation secret.
-- Uploads are validated by content sniffing and full decode; ZIP imports are bounded and reject traversal.
+- Verification tokens: `vfy_` + 48 random bytes (384-bit, base64url), stored only as SHA3-512 hashes, 120 s lifetime, bound to site, session, action and hostname, consumed with one atomic conditional `UPDATE`. Secret site keys (`vsk_`) are 64 random bytes (512-bit) stored as SHA3-512 hashes and shown once at creation/rotation. Widget session tokens are 36-byte random values stored hashed with SHA3-512.
+- Admin authentication uses an Argon2id PHC password hash (`$argon2id$v=19$m=65536,t=3,p=2$...`), an in-memory session store and a per-session CSRF token; cookies are HMAC-SHA3-512 authenticated.
+- All first-party cryptography lives in `internal/pq`: SHA3-512 hashing/ETags/manifests, HMAC-SHA3-512 MACs and `verity/v3/<label>` key derivation from a 64-byte install secret, SHAKE256 salts, Argon2id passwords and memory-bound Argon2id PoW, ML-DSA PKI, ML-KEM-1024 strict TLS. See [PQC.md](PQC.md) and [POLICY_RULES.md](POLICY_RULES.md) for the policy engine and honest first-party vs external-toolchain boundaries.
+- Client IPs come from `RemoteAddr` unless the peer is inside a configured trusted-proxy CIDR. IPs are stored only as HMAC-SHA3-512 hashes with a per-installation secret.
+- Uploads are validated by content sniffing and full decode; ZIP imports are bounded and reject traversal; asset content digests are SHA3-512 (`digest` column).
 
-See [SECURITY.md](SECURITY.md) for the full model and operational guidance.
+See [SECURITY.md](SECURITY.md) for the full model and operational guidance, [PQC.md](PQC.md) for v3 cryptography, [MIGRATION_V3.md](MIGRATION_V3.md) for the breaking cutover, and [PLATFORM.md](PLATFORM.md) for operator APIs (scoped keys, webhooks, exports, accounts, form proxy, edge tokens/MCP).
 
 ## Performance and write path
 
@@ -97,6 +96,21 @@ The hot path uses three write patterns:
 3. **Redeem (`siteverify`)** — `ConsumeToken` is a single conditional `UPDATE`.
 
 Non-critical audit rows (risk decisions, challenge events, token events) are queued and written by a background goroutine in batches (up to 128 rows or every 20 ms) off the request path. If the queue is full the write happens synchronously instead of dropping data. Admin audit entries and rate-limit/abuse events are written synchronously. `Engine.Close` drains the queue during graceful shutdown.
+
+## Policy rules and platform extensions (v3)
+
+Per-site configuration includes a `policies` document evaluated by
+`internal/policy` (ordered first-match rules; actions `allow`, `challenge`,
+`block`, `flag`, `harder`, `limited`, `maze`, `weigh`; expression fields
+`req.*`, string methods, `cidr(...)` and `in_list(...)`; shared lists, weights
+and presets `balanced`/`strict`/`privacy`/`permissive`). The risk block band
+still wins before policy evaluation. Admin preview endpoints
+(`POST /api/v1/admin/sites/{id}/policies/evaluate`,
+`GET /api/v1/admin/policies/presets`) are read-only. Full reference:
+[POLICY_RULES.md](POLICY_RULES.md). Operator platform features (scoped `vak_`
+admin API keys, webhooks, share links/exports, accounts, form proxy, ML-DSA-65
+edge tokens, `verity-mcp`, health probes) are documented in
+[PLATFORM.md](PLATFORM.md). v3 crypto details live in [PQC.md](PQC.md).
 
 ## Known limitations
 
@@ -153,7 +167,7 @@ Public endpoints stay neutral (`/api/v1/challenges`, `/api/v1/siteverify`,
 
 ## Per-install seed derivation and route alias
 
-`internal/installseed` wraps the per-installation master secret stored in SQLite `meta` (`server_secret`; 32 random bytes generated on first start) and derives domain-separated subkeys with `HMAC-SHA256(master, "verity/v2/" + label)`. Derivation is deterministic and stable across restarts, not a CSPRNG: unpredictable values (tokens, IDs, keys) still come from `crypto/rand`. Labels are versioned (`v1`) so a construction can be rotated by adding a new label.
+`internal/installseed` wraps the per-installation master secret stored in SQLite `meta` (`server_secret`; 64 random bytes generated on first v3 start, `crypto_version=3`) and derives domain-separated subkeys with `HMAC-SHA3-512(master, "verity/v3/" + label)`. Derivation is deterministic and stable across restarts, not a CSPRNG: unpredictable values (tokens, IDs, keys) still come from `crypto/rand`. Labels are versioned (`v1`) so a construction can be rotated by adding a new label. See [PQC.md](PQC.md) and [MIGRATION_V3.md](MIGRATION_V3.md).
 
 The engine uses purpose-separated subkeys instead of the raw master for IP hashing (`ip-hash/v1`), fingerprint hashing (`fingerprint/v1`), client-id signatures (`client-id/v1`), ticket signatures (`ticket/v1`) and remote-IP binding (`remoteip-bind/v1`); wire formats and the `server_secret` storage key are unchanged. From the same seed it derives a 12-character lowercase base32 `InstallAlias()` (`route-alias/v1`) and an 8-character `StorageTag()` (`storage/v1`).
 

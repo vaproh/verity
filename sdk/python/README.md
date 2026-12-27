@@ -344,3 +344,12 @@ python3 -m pytest sdk/python/tests -q
 Framework tests skip automatically when Flask/Django/FastAPI are not
 installed. All tests use a local `http.server` stub and require no external
 Verity server.
+## Verity v3 protocol notes
+
+Server-side verification is unchanged (`POST /api/v1/siteverify` with `secret`,
+`response`, optional `action`/`remoteip`). The browser widget now handles
+memory-bound Argon2id proof of work (`argon2id-memory-bound-v1`, lazy
+`widget-pq.wasm`) and single-use tickets with decimal `ticket_nonce`; this SDK
+passes `assurance`, `access` and `agent` verdicts through so applications can
+enforce floors. No SDK code change is needed for v3 servers beyond using v3
+site keys (`vsk_` is now 512-bit, still prefixed `vsk_`).

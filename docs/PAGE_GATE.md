@@ -53,10 +53,10 @@ Browser ──▶ Caddy / TLS terminator ──▶ verity-gate :8080 ──▶ a
 5. page reloads           ──▶ GET /dashboard + cookie  ──▶ proxied upstream HTML
 ```
 
-The cookie value is `<expiry-unix-seconds>.<hex HMAC-SHA3-512(secret, expiry)>`
-via `pq.MAC`. It contains no session data and expires after
-`VERITY_GATE_TTL_SECONDS` (default 300 s). `Secure` is set when the request
-arrived over TLS or carries `X-Forwarded-Proto: https`.
+The cookie value is `<expiry-unix-seconds>.<hex HMAC-SHA3-512(secret, expiry)>` (v3; see [PQC.md](PQC.md)).
+It contains no session data and expires after `VERITY_GATE_TTL_SECONDS`
+(default 300 s). `Secure` is set when the request arrived over TLS or carries
+`X-Forwarded-Proto: https`.
 
 ## Configuration
 
@@ -317,7 +317,7 @@ VERITY_GATE_COOKIE_SECRET="$(openssl rand -hex 32)" \
 ```
 
 Create a site in Verity with your public app origin in its `origins` allowlist
-and use its `pub_…` / `vsk_…` pair. The widget `action` and the gate's
+and use its `pub_…` / 512-bit `vsk_…` pair. Keep the widget and `verity-gate` on v3; `widget.js` lazily fetches sibling `widget-pq.wasm` from the Verity origin for Argon2id PoW/tickets, so CSP must allow `worker-src blob:` and `'wasm-unsafe-eval'` (see [MIGRATION_V3.md](MIGRATION_V3.md)). The widget `action` and the gate's
 `VERITY_GATE_ACTION` must match what your site/action policy expects.
 
 ## Caddy deployment
@@ -482,9 +482,9 @@ the app port or hostname.
   gate/maze/deception features inspired by iocaine, Anubis and Cap, but it is
   not a drop-in replacement for them and not wire-compatible with their
   configs/APIs. It accepts only `vg_session_v3` cookies signed with
-  HMAC-SHA3-512; old v2 `vg_session` / HMAC-SHA256 cookies and signatures are
-  rejected, and external verifiers expecting SHA-256 will not validate the new
-  signatures. Maze content is deterministic decoy HTML, not localized pages or
+  HMAC-SHA3-512; old v2 `vg_session` / legacy HMAC cookies and signatures are
+  rejected, and external verifiers expecting the legacy hash will not validate
+  the new signatures. Maze content is deterministic decoy HTML, not localized pages or
   a full CMS, and does not modify `robots.txt` or `sitemap.xml`.
 - **Policy and robots scope.** Policy actions are evaluated per request from
   static startup config; there is no hot reload for the policy file. The AI

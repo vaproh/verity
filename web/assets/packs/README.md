@@ -24,8 +24,10 @@ Categories: `animals`, `vehicles`, `food`, `nature`, `objects`,
 { "id": "ast_<16 hex>", "file": "animals/cat.png", "label": "Cat", "category": "animals", "width": 256, "height": 256 }
 ```
 
-`id` is `ast_` plus the first 16 hex characters of `sha256("<pack>/<slug>")`, so
-it is stable across regenerations. `file` is relative to this directory.
+`id` is `ast_` plus a deterministic 16-hex-character digest of `<pack>/<slug>`
+derived by the generator, so it is stable across regenerations. `file` is
+relative to this directory. Asset content digests in v3 storage/metadata use
+SHA3-512 (`digest` field).
 
 ## Regenerating
 

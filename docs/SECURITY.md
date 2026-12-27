@@ -10,11 +10,11 @@ Open a private security advisory on GitHub (`Security → Report a vulnerability
 |---|---|
 | Challenge answer extraction | Answers live only in the server-side challenge row (`payload`); public payloads contain only what the challenge needs. No endpoint returns secret payloads. |
 | Token replay | Tokens are single-use and consumed with an atomic conditional `UPDATE`. Only one concurrent redemption can succeed. |
-| Token theft / cross-site use | 256-bit random opaque tokens, stored hashed, short-lived (120 s default), bound to site, session, action and hostname. Siteverify requires the matching site secret. |
+| Token theft / cross-site use | 384-bit random opaque tokens, stored as SHA3-512 hashes, short-lived (120 s default), bound to site, session, action and hostname. Siteverify requires the matching 512-bit site secret (stored as a SHA3-512 hash). |
 | Challenge replay / concurrent verify | State machine guarded by conditional updates; a challenge issues at most one token (`UNIQUE(challenge_id)`). |
 | Brute force on answers | Attempt limits enforced server-side, short expiry, rate limits, behavior signals. |
 | Client-forged approval | Risk is computed from server-observed data (user agent, headers, session, behavior, optional network feeds). The browser telemetry object is an unverified claim that can only add friction when missing or implausible; it never overrides server-observed risk and cannot move a request whose server-observed score is 20 or more into the passive band. |
-| Secret leakage | Secret keys are stored as SHA-256 hashes and only returned once (creation/rotation). Admin endpoints never return hashes, secrets or challenge answers. |
+| Secret leakage | Secret keys are stored as SHA3-512 hashes and only returned once (creation/rotation). Admin endpoints never return hashes, secrets or challenge answers. |
 | Admin CSRF | SameSite=Strict cookie plus per-session CSRF token required on every mutating request. |
 | Admin brute force | Per-minute login rate limit plus IP-hash lockout (10 consecutive failures → 15 minute lockout with `Retry-After`), constant-time compare of password verifier, generic error messages, throttled `auth.login_locked` audit. |
 | XSS in dashboard/widget | Shadow DOM for the widget; dashboard escapes all data (no `innerHTML` with server data); strict CSP on dashboard responses; only raster images accepted as uploads. |
@@ -22,7 +22,7 @@ Open a private security advisory on GitHub (`Security → Report a vulnerability
 | Spoofed client IP | `X-Forwarded-For` is only honoured when the direct peer is inside `trusted_proxies`; right-most untrusted address is used. |
 | SQL injection | Prepared statements with bound parameters everywhere. |
 | DoS | Per-IP verify limiting happens before any lookup or abuse-event write; rate-limited and abuse events are throttled; body limits, rate limits, bounded worker/connection limits, HTTP timeouts, PoW difficulty cap, request deadlines; verification attempts are finished on a detached context so a disconnect cannot wedge a challenge. |
-| Path traversal | Asset storage keys are server-generated from random IDs and SHA-256 hashes; upload filenames are never used as paths. |
+| Path traversal | Asset storage keys are server-generated from random IDs and SHA3-512 digests; upload filenames are never used as paths. |
 
 ## Production safety
 
@@ -46,7 +46,7 @@ Development mode (`env: development`) prints a warning and allows plain HTTP on 
 
 ## Admin account protection
 
-- **Password policy:** 12–200 characters (runes), at least two of four character classes (lower case, upper case, digits, symbols/other), must not contain the admin username (case-insensitive, when the username is ≥3 characters), and must not be a common/placeholder password. Enforced for production config plaintext passwords/env overrides and for `POST /api/v1/admin/password`; the dashboard Security form mirrors the same checks and shows server errors. Login request bodies are capped (`4 KiB`) and passwords over 200 characters are rejected as `401 invalid_credentials` before PBKDF2 runs.
+- **Password policy:** 12–200 characters (runes), at least two of four character classes (lower case, upper case, digits, symbols/other), must not contain the admin username (case-insensitive, when the username is ≥3 characters), and must not be a common/placeholder password. Enforced for production config plaintext passwords/env overrides and for `POST /api/v1/admin/password`; the dashboard Security form mirrors the same checks and shows server errors. Login request bodies are capped (`4 KiB`) and passwords over 200 characters are rejected as `401 invalid_credentials` before Argon2id runs. Admin passwords are stored only as Argon2id PHC strings (`$argon2id$v=19$m=65536,t=3,p=2$...`) in config or SQLite `meta`; v2 hashes are rejected at startup.
 - **Lockout:** after 10 consecutive failed password attempts from the same trusted-proxy-aware client IP hash, sign-in for that IP is locked for 15 minutes. While locked, login returns `429 rate_limited` with `Retry-After`; the lock event is audited as `auth.login_locked` at most once per minute per IP so repeated attempts cannot flood the audit log. A successful sign-in resets the failure counter. The per-minute login rate limiter stays in place. State is in memory (bounded, pruned) and resets on restart.
 - **Idle sessions:** admin sessions have a 12 hour absolute lifetime and a sliding 30 minute inactivity timeout. Every authenticated request refreshes the idle deadline; expired or idle sessions return `401 unauthorized` and are removed.
 - **Optional Verity challenge on admin sign-in:** opt-in (disabled by default), toggled from Security → Sign-in protection. When enabled, the login form renders the real Verity widget for a hidden internal site and requires a valid `admin_login` verification token **before** the password is checked. The token is bound server-side to the internal site and action, stored hashed, single-use and consumed atomically; missing/invalid/expired/replayed/wrong-site/wrong-action tokens return `403 challenge_required` / `403 invalid_challenge` and never issue a cookie. A wrong password after a valid token still consumes that token (the next attempt needs a fresh challenge). The hidden internal site is pinned to a stricter risk policy (`thresholds: {passive_approve: 1, monitor: 2, challenge: 9, strong: 90}`, empty origins so the same-origin dashboard works) and inherits the agent-hardened profile: a first-time sign-in (new client identity) pays the ticket PoW and clears a strong interactive challenge, a verified returning browser follows the action policy (quota-limited PoW), and 90+ is blocked. The internal site is excluded from site listings, analytics totals, audit views, asset routes and normal admin site routes (`404`); only its public key is exposed via `GET /api/v1/admin/login/config` for the widget. The challenge is not a substitute for a strong password, per-IP rate limiting, lockout and TLS. The setting applies to the next sign-in.
@@ -55,15 +55,17 @@ Development mode (`env: development`) prints a warning and allows plain HTTP on 
 
 | Value | Construction | Stored as |
 |---|---|---|
-| Verification token | `vfy_` + 32 bytes CSPRNG (base64url) | SHA-256 hex |
-| Public site key | `pub_` + 16 bytes CSPRNG | plaintext (not secret) |
-| Secret site key | `vsk_` + 32 bytes CSPRNG | SHA-256 hex |
-| Session token | `ses_` + 24 bytes CSPRNG | SHA-256 hex |
+| Verification token | `vfy_` + 48 bytes CSPRNG (384-bit, base64url) | SHA3-512 hex |
+| Public site key | `pub_` + 20 bytes CSPRNG | plaintext (not secret) |
+| Secret site key | `vsk_` + 64 bytes CSPRNG (512-bit) | SHA3-512 hex |
+| Session token | `ses_` + 36 bytes CSPRNG | SHA3-512 hex |
 | Challenge ID | `chl_` + 16 bytes CSPRNG | plaintext |
-| Asset ID | `ast_` + 16 bytes CSPRNG (uploads) | plaintext |
-| Admin password | PBKDF2-HMAC-SHA256, 600 000 iterations, 16-byte salt | salt + hash in config or `meta` table |
-| Admin cookie | HMAC-SHA256 signed opaque session ID | in-memory session record |
-| IP address | HMAC-SHA256 with per-installation secret | hex hash only |
+| Asset ID | `ast_` + 16 bytes CSPRNG (uploads) | plaintext (metadata `digest` = SHA3-512 content hash) |
+| Admin password | Argon2id PHC (`v=19`, m=65536 KiB, t=3, p=2, 16-byte salt, 32-byte key) | PHC string in config or `meta` table |
+| Admin cookie | HMAC-SHA3-512 signed opaque session ID | in-memory session record |
+| IP address | HMAC-SHA3-512 with per-installation secret | hex hash only |
+| Proof of work / tickets | Argon2id memory-bound (`argon2id-memory-bound-v1`); difficulty = memory exponent 4–12 (default 8 = 16 MiB, 2 passes, 1 lane); SHAKE256 salt; decimal first-8-bytes proof; server semaphore max 4 | not stored raw; challenge/ticket rows store binding data only |
+| TLS strict default | ML-KEM-1024 key exchange, ML-DSA-87 CA / ML-DSA-65 leaf, `TLS_AES_256_GCM_SHA384` via `deployments/pq-tls` OpenSSL terminator (`tls.profile: pq-strict`); Go direct pins ML-KEM-1024/ML-DSA certs but cannot pin cipher | certificates on disk/config |
 
 All randomness comes from `crypto/rand`. Verification tokens live 120 seconds by default and are never written to logs. Raw tokens are not stored anywhere.
 
@@ -88,8 +90,8 @@ All randomness comes from `crypto/rand`. Verification tokens live 120 seconds by
 8. Monitor `rate_limited`, `risk_blocked` and `token_reuse` events in the dashboard audit log.
 9. Rotate site keys from the dashboard if a secret key leaks. Old keys are revoked immediately.
 10. Send `trusted_proxies` only the reverse proxy addresses; otherwise clients can spoof their IP for rate limiting and risk analysis.
-11. Keep the admin password in `VERITY_ADMIN_PASSWORD` or `VERITY_ADMIN_PASSWORD_HASH`, or change it from the dashboard (stored as a PBKDF2 hash in the database).
-12. Consider enabling **Security → Sign-in protection** so admin sign-in also requires a Verity verification challenge; sign out to test the next sign-in. Watch `auth.login_locked` and `admin.login_challenge_updated` in the audit log. A CAPTCHA is a cost-raiser, not a bot-proof gate: determined attackers can solve image/text challenges with OCR or vision models, so keep the password strong and rate limits/lockout in place. For higher assurance put `/admin/` and `/api/v1/admin/*` behind Cloudflare Access, mTLS or a VPN, or add passkeys/WebAuthn as a second factor.
+11. Keep the admin password in `VERITY_ADMIN_PASSWORD` or a strong `VERITY_ADMIN_PASSWORD_HASH` Argon2id PHC string (generate with `verity hash-password`), or change it from the dashboard (stored as an Argon2id hash in the database).
+12. Consider enabling **Security → Sign-in protection** so admin sign-in also requires a Verity verification challenge; sign out to test the next sign-in. Watch `auth.login_locked` and `admin.login_challenge_updated` in the audit log. A CAPTCHA is a cost-raiser, not a bot-proof gate: determined attackers can solve image/text challenges with OCR or vision models, so keep the password strong and rate limits/lockout in place. For higher assurance put `/admin/` and `/api/v1/admin/*` behind Cloudflare Access, mTLS or a VPN; ECC-based hardware/passkey flows are excluded in v3 — the post-quantum [`examples/step-up`](https://github.com/vaproh/verity/tree/main/examples/step-up) uses a one-time code plus ML-DSA-65 token instead.
 13. Set `admin.host` (or `VERITY_ADMIN_HOST`) to the hostname that should serve the console when the instance is reachable on multiple names; the other names redirect admin pages and hide the admin API.
 14. Leave `health` responses as the minimal `{"status":"ok"}`; monitor the binary version through your deployment tooling instead of a public endpoint.
 
@@ -100,6 +102,32 @@ All randomness comes from `crypto/rand`. Verification tokens live 120 seconds by
 - Third-party reputation lookups that phone home by default.
 - Malware scanning of uploaded images beyond content validation and full decode.
 - Protection against an attacker who controls the victim's browser or network.
+
+## Post-quantum cryptography and policy rules (v3)
+
+All first-party cryptography goes through `internal/pq`: SHA3-512 hashes,
+ETags and manifests; HMAC-SHA3-512 MACs, cookies and versioned key derivation;
+SHAKE256 salts; Argon2id PHC admin passwords; and memory-bound Argon2id proof
+of work (`argon2id-memory-bound-v1`) with lazy `widget-pq.wasm`, a 4-way
+server verification semaphore and a localized error (never a legacy fallback)
+when WebAssembly is unavailable. v3 has no legacy hash, password KDF or ECC/RSA
+primitive in first-party code. Honest boundaries are in [PQC.md](PQC.md):
+external toolchains (`go.sum`, Git/OCI digests, GitHub/CDN infrastructure, Go
+linked standard library code paths) remain; the strict `pq-strict` TLS profile
+is ML-KEM-1024 + ML-DSA + `TLS_AES_256_GCM_SHA384` via `deployments/pq-tls`,
+while `tls.profile: compat` is an explicit **non-quantum-safe** opt-in for
+mainstream browsers, CDNs and GitHub Pages. The breaking v2→v3 cutover and
+rollback are in [MIGRATION_V3.md](MIGRATION_V3.md).
+
+Per-site `policies` rules (`internal/policy`, [POLICY_RULES.md](POLICY_RULES.md))
+add ordered first-match allow/challenge/block/flag/harder/limited/maze/weigh
+actions with a small CEL-like expression language, shared lists, weighted
+rules and presets (`balanced`, `strict`, `privacy`, `permissive`). Rules are
+validated before save; preview/evaluate endpoints are authenticated read-only
+and never drive enforcement. The risk block band always wins before policy
+evaluation; client-supplied risk or unvalidated drafts can never bypass live
+gating. Operator platform features (scoped admin API keys, webhooks, exports,
+accounts, form proxy, edge tokens/MCP) are documented in [PLATFORM.md](PLATFORM.md).
 
 ## Threats considered (agent-hardened profile)
 
@@ -204,7 +232,7 @@ economics and policy, not by hiding the code.
 
 ### Per-install alias and derived keys
 
-The `/v/<alias>/...` route prefix and widget `storage_tag` are derived from the per-install `server_secret` stored in SQLite `meta` (not an external KMS). They are deterministic identifiers, not secrets: the alias appears in script URLs and public API paths, while the master secret stays only in the database on the server. Derivation uses versioned domain-separated labels (`ip-hash/v1`, `fingerprint/v1`, `client-id/v1`, `ticket/v1`, `remoteip-bind/v1`, `route-alias/v1`, `storage/v1`) and the raw secret still loads from `server_secret`. The alias is an obscurity and namespacing convenience for white-label embeds, never an access-control boundary; root routes remain available for compatibility, and all protection still comes from per-install keyed signatures, hashes, budgets, rate limits and tokens. Back up and protect the database file accordingly; anyone who obtains `server_secret` can reproduce the derived values and signatures.
+The `/v/<alias>/...` route prefix and widget `storage_tag` are derived from the per-install `server_secret` stored in SQLite `meta` (not an external KMS). They are deterministic identifiers, not secrets: the alias appears in script URLs and public API paths, while the master secret stays only in the database on the server. Derivation uses HMAC-SHA3-512 with versioned domain-separated labels (`verity/v3/<label>`, including `ip-hash/v1`, `fingerprint/v1`, `client-id/v1`, `ticket/v1`, `remoteip-bind/v1`, `route-alias/v1`, `storage/v1`) from the 64-byte `server_secret` (`crypto_version=3`). The alias is an obscurity and namespacing convenience for white-label embeds, never an access-control boundary; root routes remain available for compatibility, and all protection still comes from per-install keyed signatures, hashes, budgets, rate limits and tokens. Back up and protect the database file accordingly; anyone who obtains `server_secret` can reproduce the derived values and signatures.
 
 ### Honest limits
 
@@ -213,10 +241,11 @@ The `/v/<alias>/...` route prefix and widget `storage_tag` are derived from the 
   hardening blocked HTTP-only scripts (`browser_required`) and showed a
   multimodal agent driving real Chromium still passed one unlabeled
   odd-one-out image challenge in ~70 s (see `docs/ATTACK_LAB.md`). High-value
-  actions should still require account authentication/passkeys and business
-  rate limits; use SDK `WithRequireAssurance` / `RequireAssurance` /
-  `allow_limited=false` so `limited` or low-assurance tokens cannot perform
-  writes.
+  actions should still require account authentication, business rate limits and
+  a post-quantum step-up (one-time code + ML-DSA-65 token, see
+  `examples/step-up`); ECC-based passkey flows are excluded in v3. Use SDK
+  `WithRequireAssurance` / `RequireAssurance` / `allow_limited=false` so
+  `limited` or low-assurance tokens cannot perform writes.
 - Residential/mobile proxies defeat datacenter feeds; subnet/ASN/site budgets,
   tickets and canaries carry that tier.
 - Simple image/text CAPTCHAs are solvable by OCR/LLM solvers; treat them as

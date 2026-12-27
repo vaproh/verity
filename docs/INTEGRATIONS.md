@@ -49,15 +49,20 @@ verified until your backend has redeemed it.
 existing sites after upgrade. For most integrations the widget handles the
 whole browser side; you only need to verify the token on your backend.
 
-**Handled automatically by the widget (v2):**
+**Handled automatically by the widget (v3):**
 
 - **Tickets and client identity.** When the server answers `ticket_required`,
-  the widget solves the single-use ticket PoW (Web Worker) and retries with
-  `ticket` / `ticket_nonce`. It stores the signed client id (`vcid_...`,
-  returned as `client_id`) in `localStorage` under a per-install storage tag
-  and sends it on later requests and `verify` (`client_id`). No integration
-  change is needed. Keep using a current `widget.js`; legacy widgets are
-  treated as untrusted and must complete the first-visit tier.
+  the widget lazily loads `widget-pq.wasm` (served beside `widget.js` at
+  `/widget-pq.wasm` or `/v/<alias>/widget-pq.wasm`) and solves the single-use
+  `argon2id-memory-bound-v1` ticket PoW (difficulty = memory-cost exponent
+  4–12, default 8 = 16 MiB, 2 passes) with `verity-ticket-v3:<ticket>` /
+  binding `ticket:<ticket>`; `ticket_nonce` is the decimal first 8 bytes of
+  the Argon2id output. It retries with `ticket` / `ticket_nonce` and stores the
+  signed client id (`vcid_...`, returned as `client_id`) in `localStorage`
+  under a per-install storage tag, sending it on later requests and `verify`.
+  Use the v3 widget bundle and its `widget-pq.wasm`; if WebAssembly is
+  unavailable the widget shows a localized error and never falls back to a
+  legacy primitive.
 - **Browser evidence.** The widget sends the `browser` report and
   `fingerprint` vector that the hardened gate expects. A bare HTTP call to
   `/api/v1/challenges` without that shape returns `403 browser_required` —
@@ -78,7 +83,8 @@ whole browser side; you only need to verify the token on your backend.
   `/v/<alias>/...`. Load `https://<verity>/v/<alias>/widget.js` (or omit
   `apiBase` when the script came from there) and the widget derives the alias
   API base itself. Your CSP only needs to allow the same Verity origin in
-  `script-src` and `connect-src` (plus `blob:` workers for PoW/tickets).
+  `script-src` and `connect-src` (plus `blob:` workers and `'wasm-unsafe-eval'`)
+  for PoW/tickets; the wasm module is fetched from the same script origin.
 
 **What your backend should do:**
 
@@ -122,9 +128,15 @@ whole browser side; you only need to verify the token on your backend.
 
 Agent policy, traffic modes, canaries and the honest cost ceiling are described
 in [SECURITY.md](SECURITY.md), [API.md](API.md#agent-hardened-protocol) and
-[ATTACK_LAB.md](ATTACK_LAB.md). A real browser driven by a vision-capable agent
-can still solve one visual challenge in roughly 70–120 s; use backend assurance
-floors, account auth and passkeys for high-value actions.
+[ATTACK_LAB.md](ATTACK_LAB.md). Site policy rules (`policies`, ordered
+allow/challenge/block/flag/harder/limited/maze/weigh actions) are documented in
+[POLICY_RULES.md](POLICY_RULES.md); the risk block band still wins before
+policy evaluation. A real browser driven by a vision-capable agent can still
+solve one visual challenge in roughly 70–120 s; use backend assurance floors,
+account auth and a post-quantum step-up (one-time code + ML-DSA-65 token, see
+`examples/step-up`) for high-value actions. ECC-based hardware/passkey flows
+are excluded in v3. v3 cryptographic cutover steps are in
+[MIGRATION_V3.md](MIGRATION_V3.md).
 
 ## Plain HTML (script tag)
 
@@ -159,7 +171,8 @@ floors, account auth and passkeys for high-value actions.
   `widget.getResponse()` (current token or `""`), `widget.destroy()`.
 - Global helpers: `Verity.reset(target)`, `Verity.destroy(target)`,
   `Verity.getResponse(target)`.
-- All render options (`sitekey`, `action`, `theme`, `size`, `colors`, `radius`,
+- All render options (`sitekey`, `action`, `theme`, `size`, `colors`, `accent`,
+  `trigger`, `density`, `shape`, `position`, `success_animation`, `radius`,
   `font`, `logo`, `background`, `branding`, `locale`, `apiBase`,
   `preferredType`, `verificationMode`, `reducedMotion`, `callback`, `expired`,
   `error`) are listed in [API.md](API.md#widget-javascript-api).

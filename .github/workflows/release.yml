@@ -144,7 +144,7 @@ jobs:
 
             - **SHA3-512** token/key/session/asset hashes and ETags, **HMAC-SHA3-512** cookies/keyed hashes, SHAKE256 salts, **Argon2id** PHC admin passwords (12-200 char policy) and **Argon2id memory-bound proof of work** (`argon2id-memory-bound-v1`, lazy 12 KB `widget-pq.wasm`, difficulty exponent 4..12, desk/mobile friendly).
             - **ML-DSA-65/87** for `verity pki init` TLS certificates, signed edge tokens and release signatures; ML-KEM-1024 for the strict TLS profile.
-            - **TLS profiles:** strict default (`pq-strict`: ML-KEM-1024 + ML-DSA + AES-256-GCM-SHA384 via `deployments/pq-tls/OpenSSL` terminator); explicit **non-PQ `compat` opt-in** for Caddy/CDN/GitHub Pages/mainstream browsers. No first-party SHA-256, ECC or RSA.
+            - **TLS profiles:** strict default (`pq-strict`: ML-KEM-1024 + ML-DSA + AES-256-GCM-SHA384 via `deployments/pq-tls/OpenSSL` terminator); explicit **non-PQ `compat` opt-in** for Caddy/CDN/GitHub Pages/mainstream browsers. No legacy hash, classic elliptic-curve or RSA primitives in first-party code.
             - **v2 → v3 migration is breaking:** v3 rotates the install secret, revokes all old site keys, clears sessions/tokens/tickets/client states and requires a new Argon2id admin password hash, a new widget bundle + wasm, and explicit key rotation. Read the runbook: https://vaproh.github.io/verity/docs/MIGRATION_V3/
 
             ### Policy, gate and platform

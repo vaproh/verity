@@ -32,7 +32,7 @@ guide covers setup, standards, tests, licensing and review.
 
 ## Development setup
 
-Requirements: **Go 1.26+** and **Node.js 24+** with npm (CI uses Node 24).
+Requirements: **Go 1.27+** and **Node.js 24+** with npm (CI uses Node 24).
 Optional when regenerating bundled data: `rsvg-convert` + ImageMagick 7 for
 illustrations, `espeak-ng` + `ffmpeg` for audio, Pillow for docs screenshots.
 
@@ -46,6 +46,7 @@ make check        # gofmt, go vet, typecheck and unit tests (CI parity)
 make web          # rebuild widget + dashboard bundles (npm run build)
 make packs        # validate packs under packs/ (go run ./scripts/checkpacks)
 make docs-serve   # preview the docs site with a local mkdocs install
+go run ./scripts/checkpq   # v3 crypto policy scan (must pass; migration notes allowed only in PQC.md/MIGRATION_V3.md)
 ```
 
 `make check` is the quickest pre-push gate; also run the relevant e2e suite when
@@ -56,12 +57,13 @@ fuzzing, benchmark and regeneration commands.
 
 | Path | Contents |
 |---|---|
-| `cmd/verity` | entry point (`serve`, `backup`, `hash-password`, `version`) |
+| `cmd/verity` | entry point (`serve`, `backup`, Argon2id `hash-password`, `config show`, `pki init|sign|verify`, `version`) |
 | `internal/engine` | challenge lifecycle, verification, token issuing |
 | `internal/providers` | `Provider` contract and `pow`, `arithmetic`, `image`, `text`, `audio` |
 | `internal/risk` | signal collectors and deterministic scoring policies |
 | `internal/assets`, `internal/storage` | image validation, uploads, packs; `Store`, SQLite, embedded migrations |
-| `internal/api` | public/admin HTTP handlers, middleware, embedded dashboard |
+| `internal/api` | public/admin HTTP handlers, middleware, embedded dashboard, platform endpoints |
+| `internal/pq`, `internal/policy` | v3 post-quantum crypto facade (`docs/PQC.md`) and ordered policy rules engine (`docs/POLICY_RULES.md`) |
 | `sdk/go/verity`, `sdk/python`, `sdk/rust` | Go, Python and Rust server SDKs (clients + framework middleware) |
 | `web/widget`, `web/dashboard` | TypeScript widget (Shadow DOM) and admin console |
 | `website/`, `mkdocs.yml` | showcase landing page (GitHub Pages root) and the MkDocs Material docs site (`/docs/`) |
@@ -74,6 +76,13 @@ fuzzing, benchmark and regeneration commands.
 - **Go**: run `gofmt` and `go vet`; standard library first, justify new
   dependencies. Use shared JSON errors, propagate contexts, bound parameters,
   atomic conditional updates and `crypto/rand` for security-sensitive code.
+  All first-party crypto goes through `internal/pq` (SHA3-512/HMAC-SHA3-512/
+  SHAKE256/Argon2id/ML-DSA/ML-KEM); never add legacy hashes, legacy password
+  KDFs or classical ECC/RSA primitives; run `go run ./scripts/checkpq`.
+- **Docs honesty:** no unsupported "quantum-proof" claims; strict default TLS is
+  `pq-strict`, `compat` is explicitly non-PQ on the wire; record first-party vs
+  external-toolchain boundaries in `docs/PQC.md`; breaking migration steps stay
+  in `docs/MIGRATION_V3.md`; policy docs note the risk block band still wins.
 - **Secure defaults**: keep startup checks, limits, origin/hostname checks, CSRF,
   CSP and attempts intact. Never log, return or store raw tokens, secret keys,
   session tokens, passwords or answers; answers live only in the server-side
@@ -131,9 +140,10 @@ Run `make packs` (`go run ./scripts/checkpacks`) before opening a PR; it checks
 ## Documentation
 
 Docs live in `docs/` and are published as a MkDocs Material site at
-<https://vaproh.github.io/verity/>. When behaviour, config defaults, API shapes,
-limits or setup steps change, update the matching page (`API.md`,
-`ARCHITECTURE.md`, `SECURITY.md`, `INTEGRATIONS.md`, `PERFORMANCE.md`,
+<https://vaproh.github.io/verity/docs/>. When behaviour, config defaults, API
+shapes, limits or setup steps change, update the matching page (`API.md`,
+`ARCHITECTURE.md`, `SECURITY.md`, `PQC.md`, `MIGRATION_V3.md`,
+`POLICY_RULES.md`, `PLATFORM.md`, `INTEGRATIONS.md`, `PERFORMANCE.md`,
 `DEVELOPMENT.md`) and `docs/index.md` if it affects the landing page.
 
 - Use sibling Markdown links (`[API](API.md)`) and `assets/...` images so links

@@ -94,7 +94,7 @@ func cognitiveSecretSteps(t *testing.T, a *apiTest, challengeID string) []map[st
 func TestCognitiveOrderCountChoiceRoundTrip(t *testing.T) {
 	a := newAPITestWithProviders(t, func(c *config.Config) { c.Env = "development" }, cognitive.New())
 	csrf := a.login()
-	for _, fam := range []string{"click_order", "dot_count", "block_fit", "slider_fit"} {
+	for _, fam := range []string{"click_order", "dot_count", "block_fit", "slider_fit", "sequence_recall"} {
 		t.Run(fam, func(t *testing.T) {
 			site := a.createSite(csrf, "cognitive-"+fam, map[string]any{
 				"challenge": map[string]any{
@@ -123,7 +123,7 @@ func TestCognitiveOrderCountChoiceRoundTrip(t *testing.T) {
 			}
 			for key := range pm.Steps[0] {
 				switch key {
-				case "family", "kind", "prompt", "image", "reference", "piece", "piece_width", "piece_height", "width", "height", "options":
+				case "family", "kind", "prompt", "image", "reference", "piece", "piece_width", "piece_height", "width", "height", "options", "grid_rows", "grid_cols", "sequence_length", "duration_ms":
 				default:
 					t.Fatalf("public payload has unexpected key %q", key)
 				}
@@ -154,6 +154,12 @@ func TestCognitiveOrderCountChoiceRoundTrip(t *testing.T) {
 					t.Fatalf("bad slider target: %v", st["target"])
 				}
 				stepAnswer = map[string]any{"x": target[0].(float64) / st["width"].(float64)}
+			case "sequence_recall":
+				seq, ok := st["sequence"].([]any)
+				if !ok || len(seq) < 3 {
+					t.Fatalf("bad sequence: %v", st["sequence"])
+				}
+				stepAnswer = map[string]any{"sequence": seq}
 			}
 			session := m["session"].(string)
 			resp, data = a.json("POST", "/api/v1/challenges/"+ch["id"].(string)+"/verify", map[string]any{"answer": map[string]any{"steps": []any{stepAnswer}}, "session": session}, map[string]string{"X-Verity-Session": session})

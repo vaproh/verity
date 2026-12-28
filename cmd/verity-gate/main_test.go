@@ -362,7 +362,7 @@ func TestUnauthenticatedHTMLShowsWall(t *testing.T) {
 		t.Errorf("Cache-Control = %q, want no-store", got)
 	}
 	csp := rec.Header().Get("Content-Security-Policy")
-	for _, want := range []string{"default-src 'none'", "script-src", env.verity.server.URL, "connect-src", env.verity.server.URL, "nonce-", "style-src 'self' 'unsafe-inline'", "worker-src blob:"} {
+	for _, want := range []string{"default-src 'none'", "script-src 'self' 'wasm-unsafe-eval'", env.verity.server.URL, "connect-src", env.verity.server.URL, "nonce-", "style-src 'self' 'unsafe-inline'", "worker-src blob:"} {
 		if !strings.Contains(csp, want) {
 			t.Errorf("CSP %q missing %q", csp, want)
 		}
@@ -1182,7 +1182,7 @@ func TestCustomWidgetAliasAndAction(t *testing.T) {
 		t.Error("wall still uses default widget URL")
 	}
 	csp := rec.Header().Get("Content-Security-Policy")
-	if !strings.Contains(csp, "script-src 'self' https://alias.example.com") ||
+	if !strings.Contains(csp, "script-src 'self' 'wasm-unsafe-eval' https://alias.example.com") ||
 		!strings.Contains(csp, "connect-src 'self' https://alias.example.com") {
 		t.Errorf("CSP does not use alias origin: %q", csp)
 	}

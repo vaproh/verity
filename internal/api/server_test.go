@@ -512,7 +512,8 @@ func TestHealthAndEmbeddedAssets(t *testing.T) {
 		resp, data := a.do("GET", p, "", nil, nil)
 		expectStatus(t, resp, data, 200)
 		csp := resp.Header.Get("Content-Security-Policy")
-		if !strings.Contains(csp, "default-src 'self'") || !strings.Contains(csp, "frame-ancestors 'none'") {
+		if !strings.Contains(csp, "default-src 'self'") || !strings.Contains(csp, "frame-ancestors 'none'") ||
+			!strings.Contains(csp, "script-src 'self' 'wasm-unsafe-eval'") {
 			t.Fatalf("%s: missing CSP header: %q", p, csp)
 		}
 		if !strings.Contains(resp.Header.Get("Content-Type"), "text/html") {

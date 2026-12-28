@@ -140,6 +140,10 @@ jobs:
 
             Post-quantum verification gateway and agent-economics gateway: one Go binary + SQLite with an explainable risk engine, memory-bound proof of work, ordered policy rules, an embeddable Shadow DOM widget, admin dashboard, Go/Python/Rust SDKs, React/Vue/Svelte wrappers and a reference page gate.
 
+            ### Fixes
+
+            - **CSP fix (v3.2.2):** the admin console and `verity-gate` wall `Content-Security-Policy` now include `'wasm-unsafe-eval'` in `script-src`, so the embedded widget's `widget-pq.wasm` compiles for the admin sign-in challenge and gate wall verification instead of failing with "Something went wrong". Regression tests cover both CSPs.
+
             ### Post-quantum cryptography (v3, breaking)
 
             - **SHA3-512** token/key/session/asset hashes and ETags, **HMAC-SHA3-512** cookies/keyed hashes, SHAKE256 salts, **Argon2id** PHC admin passwords (12-200 char policy) and **Argon2id memory-bound proof of work** (`argon2id-memory-bound-v1`, lazy 12 KB `widget-pq.wasm`, difficulty exponent 4..12, desk/mobile friendly).

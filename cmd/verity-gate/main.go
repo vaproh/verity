@@ -1153,7 +1153,7 @@ func (g *gate) serveWall(w http.ResponseWriter, r *http.Request) {
 func buildWallCSP(nonce, widgetURL, apiBase string) string {
 	scriptOrigin := originOf(widgetURL)
 	apiOrigin := originOf(apiBase)
-	scriptSrc := "'self'"
+	scriptSrc := "'self' 'wasm-unsafe-eval'"
 	if scriptOrigin != "" {
 		scriptSrc += " " + scriptOrigin
 	}

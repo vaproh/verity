@@ -17,7 +17,7 @@ Open a private security advisory on GitHub (`Security → Report a vulnerability
 | Secret leakage | Secret keys are stored as SHA3-512 hashes and only returned once (creation/rotation). Admin endpoints never return hashes, secrets or challenge answers. |
 | Admin CSRF | SameSite=Strict cookie plus per-session CSRF token required on every mutating request. |
 | Admin brute force | Per-minute login rate limit plus IP-hash lockout (10 consecutive failures → 15 minute lockout with `Retry-After`), constant-time compare of password verifier, generic error messages, throttled `auth.login_locked` audit. |
-| XSS in dashboard/widget | Shadow DOM for the widget; dashboard escapes all data (no `innerHTML` with server data); strict CSP on dashboard responses; only raster images accepted as uploads. |
+| XSS in dashboard/widget | Shadow DOM for the widget; dashboard escapes all data (no `innerHTML` with server data); strict CSP on dashboard responses (with `'wasm-unsafe-eval'` for the sign-in challenge widget's WebAssembly PoW); only raster images accepted as uploads. |
 | Malicious uploads | Content-based MIME detection, full decode, no SVG/executables, size and dimension limits, ZIP bombs bounded by entry count and decompressed byte caps, traversal/symlink/encryption rejection. |
 | Spoofed client IP | `X-Forwarded-For` is only honoured when the direct peer is inside `trusted_proxies`; right-most untrusted address is used. |
 | SQL injection | Prepared statements with bound parameters everywhere. |
@@ -41,7 +41,7 @@ Development mode (`env: development`) prints a warning and allows plain HTTP on 
 - **Admin host pinning:** the optional `admin.host` setting (or `VERITY_ADMIN_HOST`) confines `/admin` and `/api/v1/admin/*` to one canonical hostname. Requests for admin pages on an alias host get a redirect to the canonical host; admin API requests on other hosts return `404`. Public endpoints keep working on aliases.
 - **CORS:** the widget endpoints (`/api/v1/sites/{key}/config`, `/api/v1/challenges`, `/api/v1/challenges/{id}/verify`) reflect allowed origins without `Access-Control-Allow-Credentials` and never use cookies. `/api/v1/siteverify` is server-to-server and has no CORS preflight or CORS headers. `GET /api/v1/arena/stats` is public read-only with wildcard CORS (`Access-Control-Allow-Origin: *`), no credentials and no cookies.
 - **Public Arena stats:** `GET /api/v1/arena/stats` returns only coarse 24-hour aggregate counters (challenge, token, block, agent-policy and canary-hit totals) with no site, user, session or IP identifiers, excludes the internal admin sign-in site, is cached for 30 seconds and is computed with SQL `COUNT` queries rather than returning audit rows. It reveals only approximate platform-wide activity levels; operators who consider even those totals sensitive can avoid advertising the endpoint.
-- **Console assets:** `/admin/` is `no-cache` with a strict CSP; its JS/CSS URLs are content-versioned (`?v=<hash>`) and cached immutably so a deploy can never mix old assets with a new console.
+- **Console assets:** `/admin/` is `no-cache` with a strict CSP (`script-src 'self' 'wasm-unsafe-eval'` so the sign-in challenge can compile `widget-pq.wasm`); its JS/CSS URLs are content-versioned (`?v=<hash>`) and cached immutably so a deploy can never mix old assets with a new console.
 - **Responsible disclosure:** `/.well-known/security.txt` points to the private advisory channel and the security docs.
 
 ## Admin account protection

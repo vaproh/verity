@@ -143,9 +143,21 @@ jobs:
             ### Post-quantum cryptography (v3, breaking)
 
             - **SHA3-512** token/key/session/asset hashes and ETags, **HMAC-SHA3-512** cookies/keyed hashes, SHAKE256 salts, **Argon2id** PHC admin passwords (12-200 char policy) and **Argon2id memory-bound proof of work** (`argon2id-memory-bound-v1`, lazy 12 KB `widget-pq.wasm`, difficulty exponent 4..12, desk/mobile friendly).
-            - **ML-DSA-65/87** for `verity pki init` TLS certificates, signed edge tokens and release signatures; ML-KEM-1024 for the strict TLS profile.
+            - **ML-DSA-65/87** for `verity pki init` TLS certificates and signed edge tokens; ML-KEM-1024 for the strict TLS profile.
             - **TLS profiles:** strict default (`pq-strict`: ML-KEM-1024 + ML-DSA + AES-256-GCM-SHA384 via `deployments/pq-tls/OpenSSL` terminator); explicit **non-PQ `compat` opt-in** for Caddy/CDN/GitHub Pages/mainstream browsers. No legacy hash, classic elliptic-curve or RSA primitives in first-party code.
             - **v2 → v3 migration is breaking:** v3 rotates the install secret, revokes all old site keys, clears sessions/tokens/tickets/client states and requires a new Argon2id admin password hash, a new widget bundle + wasm, and explicit key rotation. Read the runbook: https://vaproh.github.io/verity/docs/MIGRATION_V3/
+
+            ### Cognitive challenges (v3.1)
+
+            - **Seven randomized procedural families** with camouflage/noisy backgrounds: `hidden_clicks`, `path_trace`, `rotate_match`, `click_order`, `dot_count`, `block_fit` and `slider_fit`, rendered as PNGs with server-only answers.
+            - Adaptive 2-step chains, strict per-step verification, accessible audio alternative, and widget interactions for every family (ordered pins, count input, choose tiles, rotation slider, slide-to-fit slider; keyboard-first, reduced-motion aware).
+            - Attack lab + isolated browsing-agent trials show generic multimodal agents now take minutes per token and fail/expire on many instances (housekeeping detail: targeted CV solvers can still beat individual geometric families — see the attack-lab notes).
+
+            ### Operator, gate and device onboarding
+
+            - **Devices page + device passports:** manual enrollment for apps that cannot use a browser flow. URL mode `/d/<token>/` or `X-Verity-Device` header, audited create/list/revoke via `/api/v1/admin/devices`, local gate HMAC-SHA3-512 validation plus revocation checks.
+            - **Gate app profiles:** `generic`, `jellyfin` and `gitea`, protecting onboarding paths only (login, signup/install, Jellyfin Quick Connect approval) with no captcha on media/API traffic; optional same-IP network window; `VERITY_GATE_APPS_FILE` multi-host routing.
+            - Dashboard cognitive challenge controls, Devices page, Integrations/Accounts/Policy builder, refreshed screenshots, documentation site and an interactive **demo captcha page** on the showcase website.
 
             ### Policy, gate and platform
 
@@ -158,7 +170,7 @@ jobs:
 
             - Checkbox/popup verification with inline or **floating** trigger; per-site accent/shape/density/position/logo/colors/locale/success animation; richer reduced-motion-aware animations.
             - Dashboard: dark/light/accent themes, density control, policy rule editor + live preview, platform/integrations/accounts pages, richer analytics, CSV export, refreshed motion polish.
-            - Go, Python and Rust SDKs, React/Vue/Svelte wrappers with new widget options, WordPress plugin and Laravel middleware examples, PQ step-up example (no ECC passkeys).
+            - Go, Python and Rust SDKs (now including admin device enrollment helpers), React/Vue/Svelte wrappers with new widget options, WordPress plugin and Laravel middleware examples, PQ step-up example (no ECC passkeys).
 
             ### Container image
 
@@ -177,9 +189,9 @@ jobs:
             ### Artifacts and verification
 
             - Standalone binaries (linux/darwin amd64+arm64, windows amd64) plus `photos-cc0.zip`, `kenney-cc0.zip` and **`checksums.txt` (SHA3-512)**.
-            - Verify: `scripts/sha3sum.sh` output is checked by recomputing `openssl dgst -sha3-512 -r <file>` per line. Optional detached ML-DSA release signature uses `verity pki verify --cert release-signing.crt --in checksums.txt --sig checksums.sig`.
+            - Verify: `scripts/sha3sum.sh` output is checked by recomputing `openssl dgst -sha3-512 -r <file>` per line.
 
-            [Documentation](https://vaproh.github.io/verity/docs/) · [PQC](https://vaproh.github.io/verity/docs/PQC/) · [Migration](https://vaproh.github.io/verity/docs/MIGRATION_V3/) · [Website](https://vaproh.github.io/verity/) · [Runbook](https://vaproh.github.io/verity/docs/RELEASING/)
+            [Documentation](https://vaproh.github.io/verity/docs/) · [Demo](https://vaproh.github.io/verity/demo.html) · [PQC](https://vaproh.github.io/verity/docs/PQC/) · [Migration](https://vaproh.github.io/verity/docs/MIGRATION_V3/) · [Website](https://vaproh.github.io/verity/) · [Runbook](https://vaproh.github.io/verity/docs/RELEASING/)
           files: |
             dist/*.tar.gz
             dist/*.zip

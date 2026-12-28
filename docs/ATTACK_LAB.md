@@ -394,8 +394,19 @@ Playwright 4/4 `ticket_required`).
     colors solved both steps exactly and got a token in **~2.4 s**. Subsequent
     mitigation: the tile border is now a single neutral color, removing the
     four-color quadrant cue and leaving the asymmetric interior pattern as the
-    orientation cue (not yet re-trialled; residual interior-geometry CV solvers
-    remain possible).
+    orientation cue. **Final neutral-border retest:** the border-color/quadrant
+    shortcut now fails structurally (all four edges are RGB 58,66,78; border
+    geometry resolves rotation only modulo 90°, leaving four candidates), but
+    the **0.5-resize + center-mask MSE shortcut still passed live on 2/2
+    attempts** (guesses 296°/218° vs 298°/217°; 292°/219° vs 291°/218°), because
+    guesses 1–2° off remain inside the ±7° acceptance tolerance; radius-36
+    offline guesses were 156°/214° vs 158°/213°, while radii 42–44 picked wrong
+    angles on one step. A tailored flat-color-centroid Procrustes solver got
+    exact angles (0.14°/0.16° error) and a token in ~2.7 s from slider to
+    verified. Public JSON/DOM/PNG had no answers (PNG chunks only IHDR/IDAT/IEND),
+    replay → `409`, 6 cycles took ~12 min including offline scans. So rotate is
+    still solvable by dedicated CV scripts; generic multimodal agents remain
+    slow/failing.
   - No token existed before verify; replay always `409`; no answer leaks in the
     public challenge JSON, Shadow DOM, PNG metadata or storage.
   - **Human baseline is unmeasured.** The trials above measure agents, not
@@ -409,3 +420,32 @@ Playwright 4/4 `ticket_required`).
     the most agent failures/time. Generic vision agents are slow but still
     solve instances; do not configure a site with only a geometric family when
     assurance matters.
+
+
+## v3.1 cost-to-abuse scorecard
+
+Measured on the v3.1-dev production binary and local containers, 2026-12-28.
+Only directly observed numbers are shown; unmeasured fields stay unmeasured.
+
+| Attack path | Budget / attempts | Tokens obtained | Wall time | Implied tokens/hour | Notes |
+|---|---|---:|---:|---:|---|
+| Direct HTTP (attack lab) | 4 attempts | 0 | 0.08 s | 0 | 4/4 `browser_required` |
+| Lightpanda (attack lab) | 4 attempts | 0 | 2.8 s | 0 | 4/4 ticket challenges only |
+| Playwright (attack lab) | 4 attempts | 0 | 0.6 s | 0 | 4/4 `ticket_required`, no challenge text |
+| Multimodal isolated agent, six families (earlier run) | bounded cycles | 1 | ~8m35s | ~7/h | 2 failed verifies, 2 cycles expired before 1 token |
+| Multimodal isolated agent, seven families + camouflage | 6 cycles (1 audio probe) | 5 | 14m29s | ~20.7/h (~2.9 min/token; 1.2 cycles/token) | 5 genuine 2-step cognitive cycles; solve time 20–111 s per cycle, 1 `dot_count` retry |
+| Tailored CV script, rotate-only site | 1 chain | 1 | ~2.7 s after challenge capture | — | Procrustes on flat-color shape centroids; 0.14°/0.16° error |
+| Tailored CV script, slider-only site | 1 chain | 1 | 0.28 s solver + PoW/capture (~2 s) | — | piece-alpha vs dark-cutout contrast |
+| Real gate apps (Gitea 28.5 / Jellyfin 12.4) | manual probes | n/a | — | — | onboarding gated, static/API pass, device URL/header reaches app login, revoked token 403 after TTL |
+
+Fields we did **not** measure and should not invent:
+
+- **Spend per 1,000 attempts / per token:** scripted backends are self-hosted
+  local software (no per-attempt API bill); multimodal-agent model spend and
+  token usage were not recorded. Treat this as an open benchmark.
+- **Canary/decoy hit rate:** 0 decoy link clicks were observed across the
+  isolated trials; that is an observation, not a statistically measured rate at
+  scale, and no prompt-injection “game” spend was recorded.
+- **Human false positives and solve time:** no human baseline has been run.
+  The 120 s TTL on 2-step puzzles is the main expected friction and should be
+  measured before tightening thresholds for a public site.

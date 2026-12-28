@@ -430,13 +430,11 @@ Playwright 4/4 `ticket_required`).
     frames are still decodable by a dedicated script (see design notes below).
 
 
-## Sequence recall (v3.2.1): design notes (trial results appended separately)
+## Sequence recall (v3.2.1): design notes and measured trial
 
-> **Status:** These are design notes for the eighth cognitive family shipped in
-> v3.2.1. Measured attack-lab and isolated-agent trial results for the 8-family
-> set / a `sequence_recall`-only site have not yet been run against this build;
-> append them separately when available. Do not read the seven-family trials
-> above as measurements of `sequence_recall`.
+> **Status:** Design notes plus the measured v3.2.1-dev attack-lab and isolated
+> `sequence_recall`-only trial results below. Earlier seven-family trials above
+> did not include this family.
 
 **Temporal design (observe → remember → reproduce).** `sequence_recall` renders
 a one-shot animated 420×300 GIF (`LoopCount:-1`, no Netscape loop extension,
@@ -475,6 +473,39 @@ TTLs, per-action assurance, the audio/text alternative and human
 false-positive measurement before tightening a site; do not make it the sole
 family for assurance-critical flows.
 
+## v3.2.1 sequence_recall measured trial
+
+Local production-mode `v3.2.1-dev` binary, 127.0.0.1, 2026-12-28; site configured
+for `sequence_recall` only (the engine issued a two-step sequence chain).
+
+- **Attack lab:** direct 4/4 `browser_required`; Lightpanda 4/4 ticket
+  challenges only; Playwright 4/4 `ticket_required`; **0/12 tokens**.
+- **Public payload observed:** settled challenge JSON exposed only
+  `family:"sequence_recall"`, `kind:"sequence"`, prompt, GIF data URI,
+  `width:420`, `height:300`, `grid_rows:3`, `grid_cols:3`, `sequence_length`
+  and `duration_ms`. No true ordered sequence in JSON, DOM, Shadow DOM,
+  localStorage/sessionStorage/cookies or GIF metadata (no comments/application
+  extensions). GIFs observed **19,368–26,279 bytes**, 7 or 11 frames; GCE delays
+  summed exactly to `duration_ms` (3,280–5,010 ms).
+- **Generic screenshot-only agent** (no GIF decoding; periodic browser
+  screenshots inspected visually): **74 screenshots** (~125 ms spacing; 31 for
+  step 0, 43 for step 1), solved both steps in **46.15 s** from issue to verify
+  click, 1 verify attempt, got a 68-char `vfy_` token. The overlay stayed locked
+  for 3.6 s / 5.3 s as expected; Release was not needed because all highlights
+  were captured before the GIF ended.
+- **Tailored GIF-frame decoder** (local Python GIF block parser + Pillow
+  compositing, compared 3×3 cell-center patches to the blank frame): recovered
+  both orders in **246 ms**; total issue-to-verified **11.58 s** including an
+  intentional wrong-order submission (`failed`, `attempts_left:2`), Clear and
+  retry. Replay of an exact successful verify → `409 already_verified`.
+  Duplicate and extra tile clicks were ignored; picks survived the failed verify.
+- **Honest read:** the screenshot loop pays a large cost compared with a
+  one-screenshot puzzle (74 captures and ~46 s per token), while a tailored
+  frame-extraction script bypasses the temporal-memory intent in seconds. Both
+  paths still need ticket PoW + 2-step solving. Replay button, one-step
+  sequence-only challenges and server-side lock bypasses were not tested in
+  this run.
+
 ## v3.1 cost-to-abuse scorecard
 
 Measured on the v3.1-dev production binary and local containers, 2026-12-28.
@@ -490,9 +521,8 @@ Only directly observed numbers are shown; unmeasured fields stay unmeasured.
 | Tailored CV script, rotate-only site | 1 chain | 1 | ~2.7 s after challenge capture | — | Procrustes on flat-color shape centroids; 0.14°/0.16° error |
 | Tailored CV script, slider-only site | 1 chain | 1 | 0.28 s solver + PoW/capture (~2 s) | — | piece-alpha vs dark-cutout contrast |
 | Real gate apps (Gitea 28.5 / Jellyfin 12.4) | manual probes | n/a | — | — | onboarding gated, static/API pass, device URL/header reaches app login, revoked token 403 after TTL |
-
-`sequence_recall` (v3.2.1) is intentionally absent from the measured table
-above; see its design notes and append measured trial rows separately once run.
+| **sequence_recall (v3.2.1), generic screenshot-only agent** | 2-step chain | 1 | 46.15 s | single sample | 74 screenshots, 1 verify attempt |
+| **sequence_recall (v3.2.1), tailored GIF-frame decoder** | 2-step chain (+1 wrong retry) | 1 | 11.58 s | single sample | 0.25 s decode; extracted via Pillow frames |
 
 Fields we did **not** measure and should not invent:
 

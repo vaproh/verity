@@ -147,11 +147,11 @@ jobs:
             - **TLS profiles:** strict default (`pq-strict`: ML-KEM-1024 + ML-DSA + AES-256-GCM-SHA384 via `deployments/pq-tls/OpenSSL` terminator); explicit **non-PQ `compat` opt-in** for Caddy/CDN/GitHub Pages/mainstream browsers. No legacy hash, classic elliptic-curve or RSA primitives in first-party code.
             - **v2 → v3 migration is breaking:** v3 rotates the install secret, revokes all old site keys, clears sessions/tokens/tickets/client states and requires a new Argon2id admin password hash, a new widget bundle + wasm, and explicit key rotation. Read the runbook: https://vaproh.github.io/verity/docs/MIGRATION_V3/
 
-            ### Cognitive challenges (v3.1)
+            ### Cognitive challenges (v3.2.1)
 
-            - **Seven randomized procedural families** with camouflage/noisy backgrounds: `hidden_clicks`, `path_trace`, `rotate_match`, `click_order`, `dot_count`, `block_fit` and `slider_fit`, rendered as PNGs with server-only answers.
-            - Adaptive 2-step chains, strict per-step verification, accessible audio alternative, and widget interactions for every family (ordered pins, count input, choose tiles, rotation slider, slide-to-fit slider; keyboard-first, reduced-motion aware).
-            - Attack lab + isolated browsing-agent trials show generic multimodal agents now take minutes per token and fail/expire on many instances (housekeeping detail: targeted CV solvers can still beat individual geometric families — see the attack-lab notes).
+            - **Eight randomized procedural families** with camouflage/noisy backgrounds: `hidden_clicks`, `path_trace`, `rotate_match`, `click_order`, `dot_count`, `block_fit`, `slider_fit` and the new temporal **`sequence_recall`** (a one-shot animated GIF lights 3–5 tiles in order on a 3×3 grid; reproduce the order).
+            - Adaptive 2-step chains, strict per-step verification, accessible audio alternative, and widget interactions for every family (ordered pins, count input, choose tiles, rotation slider, slide-to-fit slider, animated sequence grid with numbered pins/Clear/Replay; keyboard-first, reduced-motion aware).
+            - Attack lab + isolated browsing-agent trials show generic multimodal agents now take minutes per token and fail/expire on many instances (housekeeping detail: targeted CV/GIF-frame scripts can still beat individual geometric or animated families — see the attack-lab notes).
 
             ### Operator, gate and device onboarding
 

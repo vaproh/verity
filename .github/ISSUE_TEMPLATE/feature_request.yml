@@ -47,4 +47,4 @@ body:
       options:
         - label: I have read the "How Verity compares (open-source, self-hosted only)" section in README.md
         - label: This stays self-hostable with no required third-party SaaS or phone-home
-        - label: This does not rely on classic elliptic-curve/RSA/SHA-256 primitives in first-party code
+        - label: This does not rely on classic elliptic-curve, RSA or legacy SHA-2 primitives in first-party code

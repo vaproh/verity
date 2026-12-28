@@ -35,9 +35,13 @@ const (
 	puzzleL
 	puzzleArrow
 	puzzleStar
+	puzzleCross
+	puzzleT
 )
 
-var puzzleShapes = []puzzleShapeKind{puzzleKnob, puzzleL, puzzleArrow, puzzleStar}
+var puzzleShapes = []puzzleShapeKind{
+	puzzleKnob, puzzleL, puzzleArrow, puzzleStar, puzzleCross, puzzleT,
+}
 
 // puzzleShapePolys returns the silhouette as a union of convex polygons in
 // local coordinates centred on the origin.
@@ -59,7 +63,17 @@ func puzzleShapePolys(kind puzzleShapeKind) [][][2]float64 {
 			{{-34, -9}, {8, -9}, {8, 9}, {-34, 9}},
 			{{8, -24}, {38, 0}, {8, 24}},
 		}
-	default:
+	case puzzleCross:
+		return [][][2]float64{{
+			{-12, -38}, {12, -38}, {12, -12}, {38, -12}, {38, 12}, {12, 12},
+			{12, 38}, {-12, 38}, {-12, 12}, {-38, 12}, {-38, -12}, {-12, -12},
+		}}
+	case puzzleT:
+		return [][][2]float64{{
+			{-34, -32}, {34, -32}, {34, -16}, {12, -16},
+			{12, 38}, {-12, 38}, {-12, -16}, {-34, -16},
+		}}
+	case puzzleStar:
 		pts := make([][2]float64, 10)
 		for i := 0; i < 10; i++ {
 			r := 40.0
@@ -71,6 +85,7 @@ func puzzleShapePolys(kind puzzleShapeKind) [][][2]float64 {
 		}
 		return [][][2]float64{pts}
 	}
+	return nil
 }
 
 func transformPolys(polys [][][2]float64, cx, cy, scale, rot float64) [][][2]float64 {
@@ -132,6 +147,14 @@ func pointInPolys(polys [][][2]float64, x, y float64) bool {
 // paintSilhouette rasterizes the union of polys at supersampled resolution,
 // painting a fill and an inward border of bwHi hi-res pixels.
 func paintSilhouette(c *canvas, polys [][][2]float64, bwHi int, fill func(px, py int) color.RGBA, border color.RGBA) {
+	paintSilhouetteStyled(c, polys, bwHi, fill, func(px, py int, _ color.RGBA) (color.RGBA, bool) {
+		return border, true
+	})
+}
+
+// paintSilhouetteStyled is paintSilhouette with a per-pixel edge decision so
+// slider gaps can use broken, muted outlines that mix into the background.
+func paintSilhouetteStyled(c *canvas, polys [][][2]float64, bwHi int, fill func(px, py int) color.RGBA, edgeColor func(px, py int, fillCol color.RGBA) (color.RGBA, bool)) {
 	minX, minY, maxX, maxY := polysBounds(polys)
 	s := float64(supersample)
 	maxPX := c.w*supersample - 1
@@ -187,11 +210,132 @@ func paintSilhouette(c *canvas, polys [][][2]float64, bwHi int, fill func(px, py
 			}
 			col := fill(px, py)
 			if edge {
-				col = border
+				if ec, ok := edgeColor(px, py, col); ok {
+					col = ec
+				}
 			}
 			c.setHi(px, py, col)
 		}
 	}
+}
+
+func camoHash(x, y, seed int) uint32 {
+	h := uint32(x)*374761393 + uint32(y)*668265263 + uint32(seed)*2246822519
+	h = (h ^ (h >> 13)) * 1274126177
+	h ^= h >> 16
+	return h
+}
+
+type sliderGapStyle struct {
+	dark, texture, edge color.RGBA
+	pattern             int
+	period              int
+	seed                int
+	dashLen             int
+	phase               int
+	density             int
+	edgeWidth           int
+}
+
+func randomGapStyle(tint color.RGBA) (sliderGapStyle, error) {
+	var st sliderGapStyle
+	darkFactor, err := randFloat(0.34, 0.48)
+	if err != nil {
+		return st, err
+	}
+	st.dark, err = jitterColor(shade(tint, darkFactor), 4)
+	if err != nil {
+		return st, err
+	}
+	texFactor, err := randFloat(darkFactor+0.10, darkFactor+0.26)
+	if err != nil {
+		return st, err
+	}
+	st.texture, err = jitterColor(shade(tint, texFactor), 5)
+	if err != nil {
+		return st, err
+	}
+	edgeFactor, err := randFloat(1.55, 1.95)
+	if err != nil {
+		return st, err
+	}
+	st.edge, err = jitterColor(shade(tint, edgeFactor), 7)
+	if err != nil {
+		return st, err
+	}
+	st.pattern, err = randIntn(4)
+	if err != nil {
+		return st, err
+	}
+	periodRange, err := randIntn(6)
+	if err != nil {
+		return st, err
+	}
+	st.period = 4 + periodRange // logical px
+	st.seed, err = randIntn(1 << 20)
+	if err != nil {
+		return st, err
+	}
+	dashRange, err := randIntn(5)
+	if err != nil {
+		return st, err
+	}
+	st.dashLen = 4 + dashRange
+	st.phase, err = randIntn(2)
+	if err != nil {
+		return st, err
+	}
+	densityRange, err := randIntn(35)
+	if err != nil {
+		return st, err
+	}
+	st.density = 45 + densityRange
+	widthRange, err := randIntn(2)
+	if err != nil {
+		return st, err
+	}
+	st.edgeWidth = 2 + widthRange // 1..1.5 logical px
+	return st, nil
+}
+
+func gapFillColor(st sliderGapStyle, px, py int) color.RGBA {
+	lx, ly := px/2, py/2
+	switch st.pattern {
+	case 0:
+		if ((lx+ly)/st.period+st.phase)%2 == 0 {
+			return st.texture
+		}
+	case 1:
+		if ((lx/st.period)+st.phase)%2 == 0 {
+			return st.texture
+		}
+	case 2:
+		if ((lx/st.period)+(ly/st.period)+st.phase)%2 == 0 {
+			return st.texture
+		}
+	default:
+		if camoHash(lx/3, ly/3, st.seed)%5 == 0 {
+			return st.texture
+		}
+	}
+	return st.dark
+}
+
+func gapEdgeColor(st sliderGapStyle, px, py int, fillCol color.RGBA) (color.RGBA, bool) {
+	lx, ly := px/2, py/2
+	if int(camoHash(lx, ly, st.seed)%100) >= st.density {
+		return fillCol, false
+	}
+	dashA := ((lx+ly)/st.dashLen+st.phase)&1 == 0
+	dashB := (((lx-ly)/st.dashLen+st.phase)%2+2)%2 == 0
+	if !(dashA || dashB) {
+		return fillCol, false
+	}
+	// Break up the border into noisy chunks rather than a uniform outline.
+	if int(camoHash(lx/2, ly/2, st.seed+17)%100) < 25 {
+		return st.texture, true
+	}
+	return st.edge, true
 }
 
 type sliderGap struct {
@@ -279,13 +423,16 @@ func generateSliderFit() (publicStep, secretStep, error) {
 		layoutOK := true
 		for i := 0; i < nDecoys; i++ {
 			kind := puzzleShapes[others[i]]
-			decRot, err := randFloat(-0.38, 0.38)
+			decRot, err := randFloat(-0.5, 0.5)
 			if err != nil {
 				return publicStep{}, secretStep{}, err
 			}
-			decScale, err := randFloat(0.62, 0.82)
+			decScale, err := randFloat(0.62, 0.90)
 			if err != nil {
 				return publicStep{}, secretStep{}, err
+			}
+			if math.Abs(decScale-targetScale) < 0.06 {
+				decScale = targetScale - 0.08
 			}
 			r := gapRadius(kind, decScale)
 			placed := false
@@ -326,28 +473,28 @@ func generateSliderFit() (publicStep, secretStep, error) {
 		}
 
 		bg := newCanvas(sliderFitWidth, sliderFitHeight, rgb(0x3E, 0x46, 0x52))
-		if err := drawCamoBackground(bg, false); err != nil {
-			return publicStep{}, secretStep{}, err
-		}
-		gapTint, err := jitterColor(rgb(0x26, 0x2A, 0x34), 6)
+		tint, _, err := drawCamoBackgroundPalette(bg, false)
 		if err != nil {
 			return publicStep{}, secretStep{}, err
 		}
-		gapDark := gapTint
-		gapDark2 := shade(gapTint, 1.35)
-		gapBorder, err := jitterColor(rgb(0xF4, 0xF6, 0xFA), 8)
-		if err != nil {
-			return publicStep{}, secretStep{}, err
-		}
-		gapFill := func(px, py int) color.RGBA {
-			if ((px+py)/10)%2 == 0 {
-				return gapDark2
+		styles := make([]sliderGapStyle, len(gaps))
+		for i := range gaps {
+			st, err := randomGapStyle(tint)
+			if err != nil {
+				return publicStep{}, secretStep{}, err
 			}
-			return gapDark
+			styles[i] = st
 		}
-		for _, g := range gaps {
+		for i, g := range gaps {
+			st := styles[i]
 			polys := transformPolys(puzzleShapePolys(g.kind), g.cx, g.cy, g.scale, g.rot)
-			paintSilhouette(bg, polys, 4, gapFill, gapBorder)
+			fill := func(px, py int) color.RGBA {
+				return gapFillColor(st, px, py)
+			}
+			edge := func(px, py int, fillCol color.RGBA) (color.RGBA, bool) {
+				return gapEdgeColor(st, px, py, fillCol)
+			}
+			paintSilhouetteStyled(bg, polys, st.edgeWidth, fill, edge)
 		}
 		img, err := pngDataURI(bg.image())
 		if err != nil {

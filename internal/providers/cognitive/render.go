@@ -502,30 +502,37 @@ func camoPalette(light bool) (color.RGBA, []color.RGBA, []color.RGBA, error) {
 // and low-contrast so vivid foreground targets remain legible; the dark theme
 // is a medium-dark abstract scene for slider_fit.
 func drawCamoBackground(c *canvas, light bool) error {
-	_, pal, accents, err := camoPalette(light)
+	_, _, err := drawCamoBackgroundPalette(c, light)
+	return err
+}
+
+// drawCamoBackgroundPalette paints the camouflage background and returns the
+// chosen background tint and mosaic palette for matching foreground styling.
+func drawCamoBackgroundPalette(c *canvas, light bool) (color.RGBA, []color.RGBA, error) {
+	tint, pal, accents, err := camoPalette(light)
 	if err != nil {
-		return err
+		return color.RGBA{}, nil, err
 	}
 	variant, err := randIntn(4)
 	if err != nil {
-		return err
+		return color.RGBA{}, nil, err
 	}
 	cellRange, err := randIntn(18)
 	if err != nil {
-		return err
+		return color.RGBA{}, nil, err
 	}
 	cell := 18 + cellRange // 18..35 logical px
 	seedA, err := randIntn(97)
 	if err != nil {
-		return err
+		return color.RGBA{}, nil, err
 	}
 	seedB, err := randIntn(len(pal))
 	if err != nil {
-		return err
+		return color.RGBA{}, nil, err
 	}
 	seedC, err := randIntn(29)
 	if err != nil {
-		return err
+		return color.RGBA{}, nil, err
 	}
 	hi := c.hi
 	w, h := c.w, c.h
@@ -571,75 +578,75 @@ func drawCamoBackground(c *canvas, light bool) error {
 	// Low-contrast geometric noise: rings, blocks and stripe clusters.
 	nNoise, err := randIntn(4)
 	if err != nil {
-		return err
+		return color.RGBA{}, nil, err
 	}
 	for i := 0; i < nNoise+4; i++ {
 		kind, err := randIntn(3)
 		if err != nil {
-			return err
+			return color.RGBA{}, nil, err
 		}
 		col := accents[i%len(accents)]
 		switch kind {
 		case 0:
 			cx, err := randFloat(15, float64(w)-15)
 			if err != nil {
-				return err
+				return color.RGBA{}, nil, err
 			}
 			cy, err := randFloat(15, float64(h)-15)
 			if err != nil {
-				return err
+				return color.RGBA{}, nil, err
 			}
 			outer, err := randFloat(20, 62)
 			if err != nil {
-				return err
+				return color.RGBA{}, nil, err
 			}
 			inner, err := randFloat(outer*0.62, outer*0.88)
 			if err != nil {
-				return err
+				return color.RGBA{}, nil, err
 			}
 			c.ring(cx, cy, outer, inner, col)
 		case 1:
 			bw, err := randFloat(22, 86)
 			if err != nil {
-				return err
+				return color.RGBA{}, nil, err
 			}
 			bh, err := randFloat(14, 54)
 			if err != nil {
-				return err
+				return color.RGBA{}, nil, err
 			}
 			x0, err := randFloat(0, math.Max(1, float64(w)-bw))
 			if err != nil {
-				return err
+				return color.RGBA{}, nil, err
 			}
 			y0, err := randFloat(0, math.Max(1, float64(h)-bh))
 			if err != nil {
-				return err
+				return color.RGBA{}, nil, err
 			}
 			c.rect(x0, y0, x0+bw, y0+bh, col)
 		default:
 			horizontal, err := randIntn(2)
 			if err != nil {
-				return err
+				return color.RGBA{}, nil, err
 			}
 			n, err := randIntn(4)
 			if err != nil {
-				return err
+				return color.RGBA{}, nil, err
 			}
 			spacing, err := randFloat(7, 15)
 			if err != nil {
-				return err
+				return color.RGBA{}, nil, err
 			}
 			width, err := randFloat(2.5, 5)
 			if err != nil {
-				return err
+				return color.RGBA{}, nil, err
 			}
 			bx, err := randFloat(8, float64(w)-8)
 			if err != nil {
-				return err
+				return color.RGBA{}, nil, err
 			}
 			by, err := randFloat(8, float64(h)-8)
 			if err != nil {
-				return err
+				return color.RGBA{}, nil, err
 			}
 			for j := 0; j <= n; j++ {
 				off := float64(j) * spacing
@@ -650,11 +657,11 @@ func drawCamoBackground(c *canvas, light bool) error {
 					}
 					x0, err := randFloat(0, float64(w)*0.35)
 					if err != nil {
-						return err
+						return color.RGBA{}, nil, err
 					}
 					x1, err := randFloat(float64(w)*0.65, float64(w))
 					if err != nil {
-						return err
+						return color.RGBA{}, nil, err
 					}
 					c.segment(x0, y, x1, y, width, col)
 				} else {
@@ -664,11 +671,11 @@ func drawCamoBackground(c *canvas, light bool) error {
 					}
 					y0, err := randFloat(0, float64(h)*0.35)
 					if err != nil {
-						return err
+						return color.RGBA{}, nil, err
 					}
 					y1, err := randFloat(float64(h)*0.65, float64(h))
 					if err != nil {
-						return err
+						return color.RGBA{}, nil, err
 					}
 					c.segment(x, y0, x, y1, width, col)
 				}
@@ -680,24 +687,24 @@ func drawCamoBackground(c *canvas, light bool) error {
 	// countable puzzle shapes.
 	nSpeck, err := randIntn(60)
 	if err != nil {
-		return err
+		return color.RGBA{}, nil, err
 	}
 	for i := 0; i < nSpeck+80; i++ {
 		x, err := randFloat(0, float64(w))
 		if err != nil {
-			return err
+			return color.RGBA{}, nil, err
 		}
 		y, err := randFloat(0, float64(h))
 		if err != nil {
-			return err
+			return color.RGBA{}, nil, err
 		}
 		r, err := randFloat(0.7, 1.8)
 		if err != nil {
-			return err
+			return color.RGBA{}, nil, err
 		}
 		idx, err := randIntn(len(accents) + 1)
 		if err != nil {
-			return err
+			return color.RGBA{}, nil, err
 		}
 		col := accents[0]
 		if idx >= len(accents) {
@@ -707,5 +714,5 @@ func drawCamoBackground(c *canvas, light bool) error {
 		}
 		c.ellipse(x, y, r, r, col)
 	}
-	return nil
+	return tint, pal, nil
 }

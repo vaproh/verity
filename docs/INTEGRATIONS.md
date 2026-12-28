@@ -14,6 +14,7 @@ accepts only verified requests":
 - [Action and hostname checks](#action-and-hostname-checks)
 - [Replay and expiry semantics](#replay-and-expiry-semantics)
 - [Integrity-marker HTML injection (Go, Python, Rust)](#integrity-marker-html-injection-go-python-rust)
+- [Native apps, TV and mobile clients](#native-apps-tv-and-mobile-clients)
 - [Testing locally](#testing-locally)
 - [Troubleshooting](#troubleshooting)
 
@@ -68,17 +69,23 @@ whole browser side; you only need to verify the token on your backend.
   `/api/v1/challenges` without that shape returns `403 browser_required` —
   this is a schema/friction check, not a proof of humanity.
 - **First-visit tier and quota.** A new signed client pays a ticket PoW and
-  then clears a strong challenge (`assurance: 3`; on `mixed` image sites an
-  unlabeled odd-one-out). The server tracks client state per site (unknown →
-  `new` → `verified`); only a challenge bound to that client id promotes it.
-  Verified returning humans follow the site's `action_policy` (default
-  `min_assurance: pow`, silent PoW) within a cheap-token quota of 3/min and
-  10/hour per client; beyond it they must clear another strong challenge.
+  then clears a strong challenge (`assurance: 3`; the default `strong_order`
+  leads with procedural cognitive puzzles and falls back to image/text, or an
+  unlabeled odd-one-out when only mixed image is configured). The server tracks
+  client state per site (unknown → `new` → `verified`); only a challenge bound
+  to that client id promotes it. Verified returning humans follow the site's
+  `action_policy` (default `min_assurance: pow`, silent PoW) within a
+  cheap-token quota of 3/min and 10/hour per client; beyond it they must clear
+  another strong challenge. Two-step cognitive chains are issued under
+  strong/suspicious conditions and can be switched off per site.
 - **Challenge presentation.** The default `verification_mode: "checkbox"`
   shows an "I'm not a bot" checkbox and opens every real challenge in a popup
   (a passive approval completes inline). Set `widget.verification_mode:
   "inline"` or pass the `verificationMode` render option/wrapper prop for the
-  auto-start inline panel.
+  auto-start inline panel. Cognitive puzzles render inside the same popup:
+  click markers with removable pins, ordered click pins, a numeric count input,
+  option tiles, a 0–359° rotation slider and a slide-to-fit slider; two-step
+  chains show a Next button and submit `{"steps":[...]}`.
 - **Per-install alias and CSP.** The public API is also served under
   `/v/<alias>/...`. Load `https://<verity>/v/<alias>/widget.js` (or omit
   `apiBase` when the script came from there) and the widget derives the alias
@@ -911,6 +918,23 @@ def siteverify(token: str, remoteip: str | None = None, expected_action: str = "
   protected action, or redeem it before granting anything; once redeemed it
   cannot be used again.
 
+## Native apps, TV and mobile clients
+
+Browser pages can embed `widget.js`. Native/mobile/TV apps that cannot run the
+widget use `verity-gate` in front of the app with one of the built-in app
+profiles (`generic`, `jellyfin`, `gitea`) so login/onboarding endpoints require
+a device passport, a gate cookie or the opt-in same-IP network window. Enroll
+each client in the dashboard **Devices** page (admin API
+`GET/POST/DELETE /api/v1/admin/devices`), then configure the app with its
+device URL (`https://<app-host>/d/vd_.../`) or send the token as
+`X-Verity-Device`. Revocation is enforced locally by the gate and through
+`POST /api/v1/gate/device-check` within the check-cache TTL. The device
+passport only gets the client past Verity's login protection — the app still
+authenticates its own users. Full gate configuration, profiles, multi-app
+routing (`VERITY_GATE_APPS_FILE`) and caveats are in
+[PAGE_GATE.md](PAGE_GATE.md); admin endpoints are in
+[PLATFORM.md](PLATFORM.md) and [API.md](API.md).
+
 ## Testing locally
 
 1. Run Verity in development mode (default `http://localhost:8080`; see
@@ -963,7 +987,7 @@ Content-Security-Policy:
 | `script-src <verity origin>` | Loads `widget.js`. |
 | `connect-src <verity origin>` | `GET /api/v1/sites/{key}/config`, `POST /api/v1/challenges`, `POST /api/v1/challenges/{id}/verify`. |
 | `style-src 'unsafe-inline'` | The widget injects its own stylesheet and inline CSS variables inside the Shadow DOM; the appearance settings (colors, radius, background) are inline styles. Without it the widget renders unstyled or invisible. |
-| `img-src ... data: <verity origin>` | Text challenges use `data:image/png`; image tiles and uploaded logos load from the Verity origin (or the logo host you configure). |
+| `img-src ... data: <verity origin>` | Text challenges and cognitive puzzles use `data:image/png`; image tiles and uploaded logos load from the Verity origin (or the logo host you configure). |
 | `media-src data: <verity origin>` | Audio challenges play a `data:audio/wav` sample. |
 | `worker-src blob: 'self'` | Proof-of-work and pre-challenge ticket PoW run Blob Web Workers. If workers are blocked the widget still works but cannot keep PoW/tickets silent; allowing `blob:` keeps the hardened flow fast. |
 

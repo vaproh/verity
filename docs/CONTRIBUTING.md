@@ -21,8 +21,7 @@ guide covers setup, standards, tests, licensing and review.
   cross-site identifiers and no third-party calls.
 - **Dashboard and widget** — strict TypeScript, no framework or runtime deps;
   keep the widget Shadow DOM isolated, accessible, tested and under budget.
-- **Docs and screenshots** — fixes to `docs/*.md`, `docs/index.md` and screenshots
-  in `docs/assets/` (see [Documentation](#documentation)).
+- **Docs and screenshots** — fixes to `docs/*.md`, `docs/index.md`, the showcase demo (`website/demo.html`) and screenshots in `docs/assets/` (see [Documentation](#documentation)).
 - **Asset packs** — packs under `packs/` are validated by `make packs`; read the
   [asset and licensing policy](#assets-and-licensing) first.
 - **SDKs, wrappers, examples** — Go SDK (`sdk/go/verity`), Python SDK
@@ -51,7 +50,9 @@ go run ./scripts/checkpq   # v3 crypto policy scan (must pass; migration notes a
 
 `make check` is the quickest pre-push gate; also run the relevant e2e suite when
 touching UI or flows. [DEVELOPMENT.md](DEVELOPMENT.md) lists the full test,
-fuzzing, benchmark and regeneration commands.
+fuzzing, benchmark and regeneration commands. The showcase demo has a headless
+check (`node website/tests/demo-check.mjs`) that exercises all seven cognitive
+families, the opt-in live-widget loader, mobile overflow and axe-core.
 
 ## Project layout
 
@@ -59,17 +60,18 @@ fuzzing, benchmark and regeneration commands.
 |---|---|
 | `cmd/verity` | entry point (`serve`, `backup`, Argon2id `hash-password`, `config show`, `pki init|sign|verify`, `version`) |
 | `internal/engine` | challenge lifecycle, verification, token issuing |
-| `internal/providers` | `Provider` contract and `pow`, `arithmetic`, `image`, `text`, `audio` |
+| `internal/providers` | `Provider` contract and `pow`, `arithmetic`, `image`, `text`, `audio`, procedural `cognitive` |
 | `internal/risk` | signal collectors and deterministic scoring policies |
 | `internal/assets`, `internal/storage` | image validation, uploads, packs; `Store`, SQLite, embedded migrations |
+| `internal/gatedevice` | signed `vd_` verity-gate device passport helpers |
 | `internal/api` | public/admin HTTP handlers, middleware, embedded dashboard, platform endpoints |
 | `internal/pq`, `internal/policy` | v3 post-quantum crypto facade (`docs/PQC.md`) and ordered policy rules engine (`docs/POLICY_RULES.md`) |
 | `sdk/go/verity`, `sdk/python`, `sdk/rust` | Go, Python and Rust server SDKs (clients + framework middleware) |
 | `web/widget`, `web/dashboard` | TypeScript widget (Shadow DOM) and admin console |
-| `website/`, `mkdocs.yml` | showcase landing page (GitHub Pages root) and the MkDocs Material docs site (`/docs/`) |
+| `website/`, `mkdocs.yml` | showcase landing page and interactive cognitive demo at the GitHub Pages root and the MkDocs Material docs site (`/docs/`) |
 | `web/assets/packs`, `packs/` | built-in MIT illustrations; optional CC0 add-on packs (`photos-cc0`, `kenney-cc0`) with `pack.json` manifests |
 | `integrations/`, `examples/` | React/Vue/Svelte wrappers; HTML, Go and framework examples |
-| `scripts/`, `deployments/`, `docs/` | generators, checkers, load test; deploy examples; docs source |
+| `scripts/`, `deployments/`, `docs/` | generators (including `gen-demo-assets`), checkers, load test; deploy examples; docs source |
 
 ## Coding standards
 
@@ -149,7 +151,9 @@ shapes, limits or setup steps change, update the matching page (`API.md`,
 - Use sibling Markdown links (`[API](API.md)`) and `assets/...` images so links
   work on GitHub and the docs site; link files outside `docs/` with GitHub URLs.
 - Preview with `mkdocs serve`; `mkdocs build --strict` must pass (Pages treats
-  warnings as errors).
+  warnings as errors). The interactive cognitive demo is `website/demo.html`
+  (checked by `node website/tests/demo-check.mjs`); regenerate its samples with
+  `go run ./scripts/gen-demo-assets`.
 
 ## Commits, pull requests and review
 

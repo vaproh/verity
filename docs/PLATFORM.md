@@ -1,9 +1,9 @@
 # Operator & distribution platform
 
 Verity v3 ships operator/distribution features on top of the existing admin
-API and SQLite store. All hashing, MACs, randomness, password hashing and
-post-quantum signatures go through `internal/pq` (SHA3-512, HMAC-SHA3-512,
-Argon2id, ML-DSA-65).
+API and SQLite store, including v3.1 device passports for `verity-gate`. All
+hashing, MACs, randomness, password hashing and post-quantum signatures go
+through `internal/pq` (SHA3-512, HMAC-SHA3-512, Argon2id, ML-DSA-65).
 
 ## Scoped admin API keys
 
@@ -94,6 +94,29 @@ score == 2 → `challenge`, otherwise `allow` (no flags gives `reasons:
 ["no_risk_flags"]`). Reports upsert the account's `last_seen_at` and latest
 flags. Verdicts are advisory only: accounts are never auto-locked. Audit
 `account.reported` stores the hash, verdict, score and IP hash.
+
+## Devices (gate passports)
+
+Global admin-issued device enrollments for `verity-gate` protect native,
+mobile, TV and app clients without changing the app. They require the shared
+32–512-character `gate.device_secret` (`VERITY_GATE_DEVICE_SECRET`, no
+whitespace, not a placeholder) on the Verity server and the same secret on the
+gate; without it enrollment returns `503`. Device management is cookie-session
+or `full`-scope bearer only (`401`/`403` otherwise).
+
+- `GET /api/v1/admin/devices` — list devices; `credential` is blank for
+  revoked/expired entries.
+- `POST /api/v1/admin/devices` — `{label, host, mode: "url"|"header", expires_days: 1..3650}` → `201 {device:{id,label,host,mode,credential,created_at,expires_at,revoked_at,last_seen_at}}`. `url` mode returns `https://<host>/d/<token>/`; `header` mode returns the raw `vd_...` token for `X-Verity-Device`.
+- `DELETE /api/v1/admin/devices/{id}` — revoke immediately (returns the device with `credential:""`).
+
+`credential` is shown only while active; treat it like a password and use
+HTTPS. The gate validates the HMAC-SHA3-512 signature, host, mode and expiry
+locally and confirms revocation through `POST /api/v1/gate/device-check` (no
+cookies/CORS, `{"token":"vd_..."}` → `{"active":true|false}`, cached by token
+hash for a short TTL). Device passports only bypass the gate's login/onboarding
+protection — the app still authenticates its own credentials. Setup, profiles,
+URL rewriting and caveats are in [PAGE_GATE.md](PAGE_GATE.md); request/response
+shapes are in [API.md](API.md).
 
 ## Form proxy
 

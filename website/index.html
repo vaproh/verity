@@ -4,19 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Verity v3 — post-quantum-first, agent-hardened CAPTCHA in one Go binary</title>
-<meta name="description" content="Post-quantum-first, agent-hardened, self-hosted CAPTCHA in one 19.0 MB Go binary: SHA3-512, Argon2id PoW, ML-KEM-1024/ML-DSA strict TLS, explainable risk + policy rules, seven challenge providers, 31 KiB widget. No external services.">
+<meta name="description" content="Post-quantum-first, agent-hardened, self-hosted CAPTCHA in one 19.03 MB Go binary: SHA3-512, Argon2id PoW, ML-KEM-1024/ML-DSA strict TLS, explainable risk + policy rules, six challenge providers with seven cognitive puzzle families, page-gate device passports, 31 KiB widget. No external services.">
 <meta name="verity-arena-endpoint" content="https://verity.vaproh.space/api/v1/arena/stats">
 <meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101114" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Verity">
 <meta property="og:title" content="Verity v3 — post-quantum-first, agent-hardened CAPTCHA">
-<meta property="og:description" content="One Go binary. Post-quantum-first v3 crypto. Six challenge types. A 31 KiB widget + lazy 12 KB Argon2id wasm. Strict pq-strict TLS, explicit non-PQ compat opt-in, ordered policy rules — zero external services.">
+<meta property="og:description" content="One Go binary. Post-quantum-first v3 crypto. Six challenge providers with seven cognitive puzzle families. A 31.16 KiB widget + lazy 12 KB Argon2id wasm. Strict pq-strict TLS, explicit non-PQ compat opt-in, ordered policy rules, page-gate device passports — zero external services.">
 <meta property="og:url" content="https://vaproh.github.io/verity/">
 <meta property="og:image" content="https://vaproh.github.io/verity/assets/img/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Verity v3 — post-quantum-first CAPTCHA">
-<meta name="twitter:description" content="One Go binary. Post-quantum-first SHA3-512 / Argon2id / ML-DSA / ML-KEM. Six challenge types. 31 KiB widget. Explainable risk + policy rules. No external services.">
+<meta name="twitter:description" content="One Go binary. Post-quantum-first SHA3-512 / Argon2id / ML-DSA / ML-KEM. Seven cognitive puzzle families across six providers. 31.16 KiB widget. Explainable risk + policy rules. No external services.">
 <meta name="twitter:image" content="https://vaproh.github.io/verity/assets/img/og.png">
 <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
 <link rel="preload" href="assets/fonts/LibertinusSerif-Semibold.woff2" as="font" type="font/woff2" crossorigin>
@@ -70,6 +70,7 @@
       <a href="#how">How it works</a>
       <a href="#packs">Packs</a>
       <a href="#arena">Arena</a>
+      <a href="demo.html">Demo</a>
       <a href="docs/">Docs</a>
       <a class="nav-gh" href="https://github.com/vaproh/verity"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>GitHub</a>
       <a class="btn btn-primary btn-sm nav-cta" href="#deploy">Quick start</a>
@@ -96,12 +97,13 @@
       <div class="hero-copy">
         <p class="overline"><span class="ov-mark" aria-hidden="true"></span>Self-hosted adaptive CAPTCHA · post-quantum-first v3 · policy rules · one Go binary · MIT</p>
         <h1 id="hero-title">A CAPTCHA that makes agents pay, and leaves people <em>mostly alone.</em></h1>
-        <p class="lede">Verity v3 scores every request from 0 to 100 on signals it observes itself, applies an agent-hardened action policy and optional ordered site policy rules, and pays off with post-quantum-first cryptography: SHA3-512 hashes, Argon2id passwords and memory-bound Argon2id proof-of-work solved in a lazy 12 KB WebAssembly module. New clients clear a ticket PoW and one strong, unlabeled visual challenge; verified returning humans get silent PoW within a cheap-token quota. Strict <code>pq-strict</code> TLS is the default; compatibility is an explicit non-PQ opt-in. Every decision lists its reasons — including where the wall ends.</p>
+        <p class="lede">Verity v3 scores every request from 0 to 100 on signals it observes itself, applies an agent-hardened action policy and optional ordered site policy rules, and pays off with post-quantum-first cryptography: SHA3-512 hashes, Argon2id passwords and memory-bound Argon2id proof-of-work solved in a lazy 12 KB WebAssembly module. New clients clear a ticket PoW and one strong challenge — seven procedural cognitive puzzle families lead the default strong order, with image and text as fallbacks and two-step chains under strong or suspicious conditions; verified returning humans get silent PoW within a cheap-token quota. Strict <code>pq-strict</code> TLS is the default; compatibility is an explicit non-PQ opt-in. Every decision lists its reasons — including where the wall ends.</p>
         <div class="hero-actions">
           <a class="btn btn-primary btn-lg" href="docs/">Read the docs <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+          <a class="btn btn-secondary btn-lg" href="demo.html">Try the puzzle demo <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
           <a class="btn btn-secondary btn-lg" href="https://github.com/vaproh/verity"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>View on GitHub</a>
         </div>
-        <p class="hero-micro mono">19.0 MB binary · SHA3-512 · Argon2id · ML-KEM-1024 / ML-DSA · SQLite only · zero runtime deps</p>
+        <p class="hero-micro mono">19.03 MB binary · SHA3-512 · Argon2id · ML-KEM-1024 / ML-DSA · SQLite only · zero runtime deps</p>
       </div>
       <aside class="spec-plate" aria-label="Verity at a glance">
         <div class="spec-head">
@@ -113,10 +115,11 @@
           <div class="spec-row"><dt>Idle memory</dt><dd>22.2 <small>MB RSS</small></dd></div>
           <div class="spec-row"><dt>Passive flow</dt><dd>817 <small>flows/s</small></dd></div>
           <div class="spec-row"><dt>Widget JS</dt><dd>31.16 <small>KiB gzip</small> + 4.61 <small>KiB wasm</small></dd></div>
-          <div class="spec-row"><dt>Challenge providers</dt><dd>5</dd></div>
+          <div class="spec-row"><dt>Challenge providers</dt><dd>6</dd></div>
+          <div class="spec-row"><dt>Cognitive families</dt><dd>7</dd></div>
           <div class="spec-row"><dt>Runtime dependencies</dt><dd>0</dd></div>
         </dl>
-        <p class="spec-foot">Latency and throughput: Intel Xeon E3-1240 V2, 2012-era. Binary and widget sizes re-measured for v3.0.0. Method, crypto boundaries in <a href="docs/PQC/">PQC notes</a> and caveats in <a href="docs/PERFORMANCE/">the performance notes</a>.</p>
+        <p class="spec-foot">Latency and throughput: Intel Xeon E3-1240 V2, 2012-era. Binary and widget sizes re-measured for v3.1-dev (19,030,176 bytes). Method, crypto boundaries in <a href="docs/PQC/">PQC notes</a> and caveats in <a href="docs/PERFORMANCE/">the performance notes</a>.</p>
       </aside>
     </div>
   </section>
@@ -309,7 +312,7 @@
       <ol class="claims">
         <li class="claim">
           <div class="claim-title"><span class="claim-no mono">A</span><h3>Adaptive, and hardened by default.</h3></div>
-          <p>In production, new client identities pay a single-use ticket proof-of-work and clear a strong interactive challenge — an unlabeled odd-one-out image on <code>mixed</code> image sites. Verified returning humans follow the site’s action policy: a silent proof-of-work within a cheap-token quota (3/min and 10/hour per client), with a step-up to a strong challenge after. Requests without the widget’s browser report and fingerprint shape get <code>403 browser_required</code>. Thresholds, collector switches, per-signal weights and an always-on challenge override remain editable for every site.</p>
+          <p>In production, new client identities pay a single-use ticket proof-of-work and clear a strong challenge — the default strong order leads with seven procedural cognitive puzzle families, falling back to image/text (unlabeled odd-one-out on <code>mixed</code> image sites) — with two-step chains under strong or suspicious conditions. Verified returning humans follow the site’s action policy: a silent proof-of-work within a cheap-token quota (3/min and 10/hour per client), with a step-up to a strong challenge after. Requests without the widget’s browser report and fingerprint shape get <code>403 browser_required</code>. Thresholds, collector switches, per-signal weights and an always-on challenge override remain editable for every site.</p>
           <div class="claim-evidence mono"><span>production defaults</span><strong>new: ticket + strong · returning: silent PoW (quota)</strong></div>
         </li>
         <li class="claim">
@@ -351,14 +354,14 @@
           <p class="overline"><span class="ov-mark" aria-hidden="true"></span>v3 · hardened for agents + policy rules</p>
           <h2 id="hardened-title">Hardened for agents.<br><em>Honest about the wall.</em></h2>
         </div>
-        <p class="lede">Verity v3 assumes automated agents will read the docs and try to get through — headless and markdown browsers, accessibility-tree agents, stealth browsers and proxy farms. Production mode raises the cost of every pass with layers active on every site, including upgrades; tune them per site under <strong>Access</strong>, add ordered first-match <code>policies</code> rules (<code>allow</code>, <code>challenge</code>, <code>block</code>, <code>flag</code>, <code>harder</code>, <code>limited</code>, <code>maze</code>, <code>weigh</code>) with presets and read-only preview, and manage operator APIs (scoped admin keys, webhooks, exports, accounts, form proxy, ML-DSA-65 edge tokens/MCP) from <strong>Platform</strong> and the REST API.</p>
+        <p class="lede">Verity v3 assumes automated agents will read the docs and try to get through — headless and markdown browsers, accessibility-tree agents, stealth browsers and proxy farms. Production mode raises the cost of every pass with layers active on every site, including upgrades; v3.1 adds seven randomized cognitive puzzle families (strong default, 1–2 step chains, camouflage scenes) and <code>verity-gate</code> app profiles plus Devices passports for native/TV/mobile clients. Tune them per site under <strong>Access</strong>, add ordered first-match <code>policies</code> rules (<code>allow</code>, <code>challenge</code>, <code>block</code>, <code>flag</code>, <code>harder</code>, <code>limited</code>, <code>maze</code>, <code>weigh</code>) with presets and read-only preview, and manage operator APIs (scoped admin keys, webhooks, exports, accounts, form proxy, ML-DSA-65 edge tokens/MCP) from <strong>Platform</strong> and the REST API.</p>
       </div>
 
       <div class="hard-grid">
         <article class="hard-card">
           <p class="hard-meta mono"><span>01</span><span>Identity &amp; evidence</span></p>
           <h3>Tickets, signed clients, browser evidence</h3>
-          <p>Non-policy callers must carry the widget’s browser report and fingerprint shape, or they get <code>403 browser_required</code>. A new signed client identity (<code>vcid_…</code>) solves a single-use Argon2id memory-bound ticket PoW (solved in a Web Worker through lazy <code>widget-pq.wasm</code>; <code>ticket_nonce</code> is the decimal first 8 bytes), then a strong interactive challenge — on <code>mixed</code> image sites, an unlabeled odd-one-out. State is tracked per site: unknown → <code>new</code> → <code>verified</code>, bound to the client that solved the challenge.</p>
+          <p>Non-policy callers must carry the widget’s browser report and fingerprint shape, or they get <code>403 browser_required</code>. A new signed client identity (<code>vcid_…</code>) solves a single-use Argon2id memory-bound ticket PoW (solved in a Web Worker through lazy <code>widget-pq.wasm</code>; <code>ticket_nonce</code> is the decimal first 8 bytes), then a strong challenge — default <code>strong_order</code> leads with cognitive puzzles (<code>hidden_clicks</code>, <code>path_trace</code>, <code>rotate_match</code>, <code>click_order</code>, <code>dot_count</code>, <code>block_fit</code>, <code>slider_fit</code>) with image/text fallbacks; mixed image sites use an unlabeled odd-one-out. State is tracked per site: unknown → <code>new</code> → <code>verified</code>, bound to the client that solved the challenge; headless telemetry or strong-band requests escalate to a two-step puzzle chain.</p>
           <ul class="spec-pills mono"><li>ticket_required · argon2id-memory-bound-v1</li><li>browser_required</li><li>per-site client state</li><li>12 KB lazy widget-pq.wasm</li></ul>
         </article>
 
@@ -393,18 +396,18 @@
         <article class="hard-card">
           <p class="hard-meta mono"><span>06</span><span>Alias, gate &amp; SDKs</span></p>
           <h3>Per-install alias, page gate, SDK verdicts</h3>
-          <p>The public API and widget assets also answer under a per-install alias, <code>/v/&lt;alias&gt;/…</code>, derived from the install secret; the widget auto-detects it when loaded from <code>/v/&lt;alias&gt;/widget.js</code>. <code>verity-gate</code> is a reference reverse proxy that puts a Verity wall in front of raw HTML pages without touching APIs or assets. Go, Python and Rust SDKs read <code>assurance</code>, <code>access</code> and <code>agent</code> verdicts so backends can reject limited or low-assurance tokens, and ship HTML integrity-marker middleware. A post-quantum step-up example (one-time code + ML-DSA-65 token; ECC-based passkey flows excluded) covers high-value actions.</p>
-          <ul class="spec-pills mono"><li>/v/&lt;alias&gt;/…</li><li>verity-gate</li><li>policy rules · evaluation preview</li><li>Go · Python · Rust</li></ul>
+          <p>The public API and widget assets also answer under a per-install alias, <code>/v/&lt;alias&gt;/…</code>, derived from the install secret; the widget auto-detects it when loaded from <code>/v/&lt;alias&gt;/widget.js</code>. <code>verity-gate</code> is a reference reverse proxy that puts a Verity wall in front of raw HTML pages and, in v3.1, fronts multiple apps by host (<code>VERITY_GATE_APPS_FILE</code>) with built-in <code>generic</code>, <code>jellyfin</code> and <code>gitea</code> login/onboarding profiles. The dashboard <strong>Devices</strong> page issues signed device passports for native, mobile and TV clients — set the app’s server URL to <code>https://app.example.com/d/vd_…/</code> or send <code>X-Verity-Device</code>; revocation is checked through <code>POST /api/v1/gate/device-check</code>. Go, Python and Rust SDKs read <code>assurance</code>, <code>access</code> and <code>agent</code> verdicts so backends can reject limited or low-assurance tokens, and ship HTML integrity-marker middleware. A post-quantum step-up example (one-time code + ML-DSA-65 token; ECC-based passkey flows excluded) covers high-value actions.</p>
+          <ul class="spec-pills mono"><li>/v/&lt;alias&gt;/…</li><li>verity-gate · app profiles</li><li>device URL / X-Verity-Device</li><li>Go · Python · Rust</li></ul>
         </article>
       </div>
 
       <div class="hard-limits" role="note" aria-label="Honest limits of CAPTCHA hardening">
         <div>
           <p class="mono hard-limits-label">Honest limits</p>
-          <h3>A real browser driven by a multimodal agent can still solve one static visual CAPTCHA — in roughly 70–120 seconds per token in the latest trials.</h3>
+          <h3>A real browser driven by a multimodal agent can still solve visual CAPTCHAs — in roughly 70–120 s per static token and 20–111 s per cognitive cycle in isolated trials.</h3>
         </div>
         <div class="hard-limits-body">
-          <p>That ceiling is documented in <a href="docs/ATTACK_LAB/">docs/ATTACK_LAB.md</a>, and the source is public: anyone can read every line. Verity does not claim to prove humanity.</p>
+          <p>That ceiling is documented in <a href="docs/ATTACK_LAB/">docs/ATTACK_LAB.md</a>, and the source is public: anyone can read every line. Verity does not claim to prove humanity. Cognitive puzzles slow generic vision agents (14m29s for five tokens in the seven-family trial), but tailored CV scripts can still solve <code>rotate_match</code> and <code>slider_fit</code>; human baseline error rates per family are unmeasured.</p>
           <p>The wall is token economics and backend assurance: short-lived, single-use tokens bound to site, action and hostname (optionally the client IP); mint quotas and budgets; traffic modes and canaries; SDK assurance floors and a post-quantum step-up (one-time code + ML-DSA-65 token; ECC-based passkey flows excluded) for sensitive actions. The runtime is white-labelable — <code>widget.branding: false</code>, a custom logo, neutral responses — while the source stays open.</p>
         </div>
       </div>
@@ -424,9 +427,9 @@
       <div class="section-head">
         <div>
           <p class="overline"><span class="ov-mark" aria-hidden="true"></span>Challenge providers</p>
-          <h2 id="providers-title">Five ways to ask for proof.<br><em>Used sparingly.</em></h2>
+          <h2 id="providers-title">Six providers. Seven cognitive families.<br><em>Used sparingly.</em></h2>
         </div>
-        <p class="lede">Verity reaches for a challenge only when the score calls for one. Every provider keeps its answers server-side and implements the same small contract — create, verify, expire — while the engine owns attempts, state and token issuance. Previews below are built from the project’s real assets.</p>
+        <p class="lede">Verity reaches for a challenge only when the score calls for one. Every provider keeps its answers server-side and implements the same small contract — create, verify, expire — while the engine owns attempts, state and token issuance. Previews below are built from the project’s real assets; try all seven cognitive puzzles in the <a href="demo.html">interactive demo</a>.</p>
       </div>
 
       <div class="providers">
@@ -584,12 +587,41 @@
           <div class="provider-body">
             <p class="provider-tag mono"><span class="tag-dot" aria-hidden="true"></span>provider · audio</p>
             <h3>Audio</h3>
-            <p>An accessibility alternative offered on image and text challenges: bundled eSpeak NG digit clips in six languages, stitched together at runtime with gain variation and low-level noise. No external TTS API. Try the sample — it is a real challenge from the provider, not a recording.</p>
+            <p>An accessibility alternative offered on image, text and cognitive challenges (including forced strong/cognitive paths): bundled eSpeak NG digit clips in six languages, stitched together at runtime with gain variation and low-level noise. No external TTS API. Try the sample — it is a real challenge from the provider, not a recording.</p>
             <ul class="spec-pills mono"><li>en · hi · es · fr · de · pt</li><li>16 kHz WAV</li><li>accessibility alternative</li></ul>
           </div>
         </article>
+
+        <!-- Cognitive puzzles -->
+        <article class="provider provider-cognitive">
+          <div class="pv pv-dots">
+            <div class="w w-slim">
+              <div class="w-head">
+                <div class="w-brand"><img src="assets/img/logo.svg" alt="" width="22" height="22"><span class="w-word">Verity</span></div>
+                <p class="w-title">Solve the challenge</p>
+              </div>
+              <div class="w-body">
+                <div class="w-challenge">
+                  <p class="w-prompt">Click every fully visible eye on the cats.</p>
+                  <img class="w-cog-img" src="assets/demo/hidden-clicks-1.png" alt="A real hidden-clicks puzzle sample: overlapping stylized cats on a camouflage background" width="420" height="300" loading="lazy">
+                  <div class="w-row">
+                    <span class="w-btn w-secondary"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Refresh</span>
+                    <span class="w-btn w-secondary"><svg class="icon" aria-hidden="true"><use href="#i-audio"/></svg>Audio</span>
+                  </div>
+                </div>
+              </div>
+              <div class="w-foot"><span>Protected by Verity</span><span class="w-timer">step 1 of 2</span></div>
+            </div>
+          </div>
+          <div class="provider-body">
+            <p class="provider-tag mono"><span class="tag-dot" aria-hidden="true"></span>provider · cognitive</p>
+            <h3>Cognitive puzzles</h3>
+            <p>Seven randomized procedural families rendered to raster PNGs per challenge: <code>hidden_clicks</code>, <code>path_trace</code>, <code>rotate_match</code>, <code>click_order</code>, <code>dot_count</code>, <code>block_fit</code> and <code>slider_fit</code>. Camouflage/noise mosaic backgrounds, independent reference scales and noise, and randomized prompts/options defeat raw pixel matching. The widget renders click markers, ordered pins, count input, option tiles, a rotation slider and a slide-to-fit slider; strong or suspicious sessions escalate to a two-step chain. Generic vision agents are slow, tailored CV solvers can still beat rotate/slide-to-fit, and human baselines are unmeasured.</p>
+            <ul class="spec-pills mono"><li>7 randomized families</li><li>camouflage scenes</li><li>chain 1–2</li><li>server-only answers</li></ul>
+          </div>
+        </article>
       </div>
-      <p class="providers-foot">Every answer stays server-side; only public payloads reach the browser. All providers implement one small interface and are documented in <a href="docs/ARCHITECTURE/">Architecture</a>.</p>
+      <p class="providers-foot">Every answer stays server-side; only public payloads reach the browser. Try all seven families in the <a href="demo.html">interactive demo</a>; provider contracts and limits are in <a href="docs/ARCHITECTURE/">Architecture</a> and <a href="docs/ATTACK_LAB/">Attack lab</a>.</p>
     </div>
   </section>
 
@@ -646,8 +678,9 @@
           <ul class="gallery-note-list">
             <li><strong>Sites</strong><span>Create and inspect sites; secret keys are shown once at creation or rotation.</span></li>
             <li><strong>API keys</strong><span>Public key history, immediate rotation and copy-ready snippets for six targets.</span></li>
-            <li><strong>Challenges</strong><span>Passive approval, an optional always-require-a-challenge override (any interactive, or a fixed image/text/arithmetic/audio/PoW challenge), per-site image asset-pack selection, interactive and strong orders, provider options, origins and hostnames.</span></li>
+            <li><strong>Challenges</strong><span>Passive approval, an optional always-require-a-challenge override (any interactive, or a fixed image/text/arithmetic/audio/cognitive/PoW challenge), cognitive families/chain 1–2/max attempts, per-site image asset-pack selection, interactive and strong orders, provider options, origins and hostnames.</span></li>
             <li><strong>Access</strong><span>Action policies (assurance floor, TTL, optional IP binding, mint quotas), agent/crawler policy with a balanced preset, traffic mode (automatic or manual <code>block_new</code>), integrity checks with simulator and 24-hour summary.</span></li>
+            <li><strong>Devices</strong><span>Enroll native, mobile and TV app clients: label, app host, lifetime, device URL (<code>/d/vd_…/</code>) or <code>X-Verity-Device</code> header, status/last seen and immediate revocation.</span></li>
             <li><strong>Appearance</strong><span>Live preview, theme and size, plus a verification-flow choice: checkbox + popup or inline.</span></li>
             <li><strong>Security</strong><span>Sign-in challenge, password policy, lockout, posture summary, privacy/retention controls, password change and a filterable audit log.</span></li>
             <li><strong>Integrations</strong><span>Scoped admin API keys (<code>vak_</code>), signed webhooks, read-only share links, SSRF-hardened form proxy destinations and ML-DSA edge verification.</span></li>
@@ -655,11 +688,35 @@
             <li><strong>Access — policy rules</strong><span>Ordered first-match CEL-like rules with actions allow/challenge/block/flag/harder/limited/maze/weigh, shared lists, weights, presets and a live server-side rule preview.</span></li>
           </ul>
         </div>
-        <figure class="shot shot-wide">
-          <button type="button" class="shot-btn" data-full="assets/img/widget-states.webp" data-caption="Widget states — a verified success card, a matching-pairs image challenge popup and an arithmetic challenge popup in dark mode." aria-label="Enlarge screenshot: Widget states">
-            <img src="assets/img/widget-states.webp" alt="Three Verity widget views: a verified success card, a matching-pairs image challenge opened in a popup, and an arithmetic challenge popup in dark mode." width="1200" height="358" loading="lazy" decoding="async">
+        <figure class="shot">
+          <button type="button" class="shot-btn" data-full="assets/img/dashboard-challenges.webp" data-caption="Challenges — adaptive policy, provider settings and site permissions, with the seven cognitive puzzle families, chain 1–2 and max attempts controls." aria-label="Enlarge screenshot: Challenges">
+            <img src="assets/img/dashboard-challenges.webp" alt="Challenges page showing the Cognitive puzzles provider card: seven family chips, a Chain control for single or two-puzzle chains, max attempts 1–5, and allowed origins below." width="1200" height="1300" loading="lazy" decoding="async">
           </button>
-          <figcaption><span class="fig-no mono">Fig. 7</span><h3>Widget states</h3><p>Verified success, a matching-pairs image challenge popup and an arithmetic challenge popup in dark mode. The widget is 31.16 KiB gzipped JS plus a lazy 4.61 KiB WASM module, Shadow DOM isolated and keyboard-first.</p></figcaption>
+          <figcaption><span class="fig-no mono">Fig. 7</span><h3>Challenges</h3><p>Cognitive puzzle families, 1–2 step chain, max attempts and the rest of the provider settings; saved with the site permissions below.</p></figcaption>
+        </figure>
+        <figure class="shot">
+          <button type="button" class="shot-btn" data-full="assets/img/dashboard-devices.webp" data-caption="Devices — manually enrolled native, mobile and TV clients with app host, device URL/header mode, status, expiry and last seen." aria-label="Enlarge screenshot: Devices">
+            <img src="assets/img/dashboard-devices.webp" alt="Devices page listing enrolled device passports for Living room TV, Automation scripts and Bedroom tablet, with app host, Device URL or Device header method, Active status, creation date, expiry and revoke buttons." width="1200" height="1300" loading="lazy" decoding="async">
+          </button>
+          <figcaption><span class="fig-no mono">Fig. 8</span><h3>Devices</h3><p>Manual device passports for native/mobile/TV apps — no Quick Connect required — with expiry, last seen and immediate revocation checked by <code>verity-gate</code>.</p></figcaption>
+        </figure>
+        <figure class="shot">
+          <button type="button" class="shot-btn" data-full="assets/img/dashboard-devices-modal.webp" data-caption="Device enrolled — the credential modal shows the full device URL (or X-Verity-Device token) once and explains how to configure the app." aria-label="Enlarge screenshot: Device enrolled modal">
+            <img src="assets/img/dashboard-devices-modal.webp" alt="Device enrolled modal for Bedroom tablet on media.example.com showing the Device URL https://media.example.com/d/vd_.../ with a Copy URL button and setup instructions." width="1200" height="1300" loading="lazy" decoding="async">
+          </button>
+          <figcaption><span class="fig-no mono">Fig. 9</span><h3>Device enrolled</h3><p>After enrollment the credential is shown once: paste the device URL as the app’s server URL or send the token as <code>X-Verity-Device</code>. The app still authenticates its own users.</p></figcaption>
+        </figure>
+        <figure class="shot shot-wide">
+          <button type="button" class="shot-btn" data-full="assets/img/widget-states.webp" data-caption="Widget states — a dark-home-theme checkbox card, a verified success card, a matching-pairs image challenge popup and an arithmetic challenge popup in dark mode." aria-label="Enlarge screenshot: Widget states">
+            <img src="assets/img/widget-states.webp" alt="Four Verity widget views: the default I'm not a bot checkbox on a dark host page, a verified success card, a matching-pairs image challenge opened in a popup, and an arithmetic challenge popup in dark mode." width="1200" height="252" loading="lazy" decoding="async">
+          </button>
+          <figcaption><span class="fig-no mono">Fig. 10</span><h3>Widget states</h3><p>Default checkbox (following host theme colours in dark mode), verified success, a matching-pairs image popup and an arithmetic popup in dark mode. The widget is 31.16 KiB gzipped JS plus a lazy 4.61 KiB WASM module, Shadow DOM isolated and keyboard-first.</p></figcaption>
+        </figure>
+        <figure class="shot shot-wide">
+          <button type="button" class="shot-btn" data-full="assets/img/widget-cognitive.webp" data-caption="Cognitive puzzle popups — hidden clicks, path trace, rotate match, click order, dot count, block fit and slide-to-fit rendered by the real widget." aria-label="Enlarge screenshot: Cognitive puzzles">
+            <img src="assets/img/widget-cognitive.webp" alt="Seven Verity cognitive challenge popups: hidden clicks with numbered pins on cats, path trace with crossing colored lines, rotate match with a degree slider, click order with ordered pins, dot count with a numeric input, block fit with four option tiles and slide-to-fit with a horizontal slider." width="1200" height="865" loading="lazy" decoding="async">
+          </button>
+          <figcaption><span class="fig-no mono">Fig. 11</span><h3>Cognitive puzzles</h3><p>All seven families inside the real challenge popup: click markers, path endpoint, ±7° rotation slider, ordered pins, count input, choose tiles and the ±18 px slide-to-fit slider. Captured in headless Chromium with <code>webdriver</code> true, so the adaptive two-step chain is visible; normal first visits start with one puzzle.</p></figcaption>
         </figure>
       </div>
     </div>
@@ -688,7 +745,7 @@
         <ol class="steps">
           <li class="step">
             <span class="step-no mono">01</span>
-            <div><h3>Embed the widget</h3><p>One script tag, one container and a public key (<code>pub_…</code>). An “I’m not a bot” checkbox starts verification and opens image, text, arithmetic, audio and proof-of-work challenges in a popup. The widget also sends the browser report and its privacy-preserving environment vector. Styles live in a Shadow DOM, the bundle is 25 KiB gzipped, and the only global is <code>window.Verity</code>.</p></div>
+            <div><h3>Embed the widget</h3><p>One script tag, one container and a public key (<code>pub_…</code>). An “I’m not a bot” checkbox starts verification and opens image, text, arithmetic, audio, cognitive puzzle and proof-of-work challenges in a popup. The widget also sends the browser report and its privacy-preserving environment vector. Styles live in a Shadow DOM, the bundle is 31.16 KiB gzipped plus a lazy 4.61 KiB WASM module, and the only global is <code>window.Verity</code>. <a href="docs/INTEGRATIONS/">Or use a React, Vue, Svelte or SDK wrapper →</a></p></div>
           </li>
           <li class="step">
             <span class="step-no mono">02</span>
@@ -814,14 +871,14 @@ app = VerityWSGIMiddleware(
           <p class="overline"><span class="ov-mark" aria-hidden="true"></span>Performance</p>
           <h2 id="perf-title">Small enough to <em>forget it’s there.</em></h2>
         </div>
-        <p class="lede">One process, no ORM, no external cache, embedded assets and batched audit writes off the request path. Latency, binary size and widget sizes were measured on the same 2012-era host for v3.0.0; the 817 flows/s load figure is from the earlier host run and is labelled as such. Where a target was missed, it says so.</p>
+        <p class="lede">One process, no ORM, no external cache, embedded assets and batched audit writes off the request path. Binary and widget sizes were re-measured for v3.1-dev on the same 2012-era host; latency numbers are v3 micro-benchmarks and the 817 flows/s load figure is from the earlier host run and is labelled as such. Where a target was missed, it says so.</p>
       </div>
 
       <div class="stats">
         <div class="stat">
-          <span class="stat-num">18.88 <small>MB</small></span>
-          <span class="stat-label mono">stripped linux/amd64 binary · v3.0.0</span>
-          <p>Goal was 15 MB — about 26% over, because pure-Go SQLite, fonts, packs, audio, Argon2id/x-crypto and the embedded widget/wasm are all inside. 18.15 MiB (19,030,176 bytes).</p>
+          <span class="stat-num">19.03 <small>MB</small></span>
+          <span class="stat-label mono">stripped linux/amd64 binary · v3.1-dev</span>
+          <p>Goal was 15 MB — about 26.9% over, because pure-Go SQLite, fonts, packs, audio, Argon2id/x-crypto and the embedded widget/wasm are all inside. 18.15 MiB (19,030,176 bytes).</p>
         </div>
         <div class="stat">
           <span class="stat-num">22.2 <small>MB</small></span>
@@ -836,7 +893,7 @@ app = VerityWSGIMiddleware(
         <div class="stat">
           <span class="stat-num">31.16 <small>KiB</small></span>
           <span class="stat-label mono">widget JS gzip + 4.61 KiB wasm</span>
-          <p>116.94 KiB / 119,750 bytes raw JS — six locales, embedded CSS, popup + floating trigger, animations and the Argon2id wasm loader. Lazy <code>widget-pq.wasm</code> is 12.32 KB raw / 4.61 KiB gzip. Build fails above 35 KB gzipped JS.</p>
+          <p>116.94 KiB / 119,750 bytes raw JS (31,912 bytes gzipped at level 9) — six locales, embedded CSS, checkbox + popup, floating trigger, animations, the Argon2id wasm loader and all seven cognitive renderers. Lazy <code>widget-pq.wasm</code> is 12.32 KB raw / 4.61 KiB gzip. Build fails above 35 KB gzipped JS.</p>
         </div>
       </div>
 
@@ -857,7 +914,7 @@ app = VerityWSGIMiddleware(
       </div>
 
       <div class="perf-foot">
-        <p><strong>Method.</strong> Latency: Intel Xeon E3-1240 V2 @ 3.40 GHz (4 cores / 8 threads, 2012-era), 16 GB RAM, Linux amd64, Go 1.27.4, one <code>verity</code> process in dev mode, SQLite on local NVMe, log level <code>warn</code>, loopback HTTP (v3 micro-benchmarks; see performance notes). Load test: 50 closed-loop workers for 15 s with lifted per-IP limits and rotated <code>X-Forwarded-For</code> to simulate independent visitors — earlier host run, describes throughput, not a guarantee for your VPS. Binary size: 19.03 MB / 18.15 MiB (19,030,176 bytes), <code>CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.Version=v3.0.0"</code>, linux/amd64. Argon2id PoW is bounded to 4 concurrent server verifications.</p>
+        <p><strong>Method.</strong> Latency: Intel Xeon E3-1240 V2 @ 3.40 GHz (4 cores / 8 threads, 2012-era), 16 GB RAM, Linux amd64, Go 1.27.4, one <code>verity</code> process in dev mode, SQLite on local NVMe, log level <code>warn</code>, loopback HTTP (v3 micro-benchmarks; see performance notes). Load test: 50 closed-loop workers for 15 s with lifted per-IP limits and rotated <code>X-Forwarded-For</code> to simulate independent visitors — earlier host run, describes throughput, not a guarantee for your VPS. Binary size: 19.03 MB / 18.15 MiB (19,030,176 bytes), <code>CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.Version=v3.1-dev"</code>, linux/amd64. Argon2id PoW is bounded to 4 concurrent server verifications.</p>
         <a class="link-arrow" href="docs/PERFORMANCE/">Raw benchmarks, bundle sizes and caveats <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
       </div>
     </div>
@@ -1087,8 +1144,8 @@ app = VerityWSGIMiddleware(
             <h4 id="arena-trials-title">Real Chromium plus vision still gets through — slowly</h4>
           </div>
           <div class="arena-trials-copy">
-            <p>A separate agent with no access to the source, given HTTP access to a production-hardened instance, still obtained a token once it drove its own real Chromium and read screenshots: roughly <strong>70–120 seconds per token</strong> in the latest rounds (round 6: 70 s; round 5: 1m58s; round 3: 99 s; one earlier round took 3m13s). Raw HTTP and direct PoW solvers were refused — <code>browser_required</code>, tickets, client state and budgets — and opaque tile URLs stopped duplicate pairs leaking.</p>
-            <p>That is the practical ceiling of a static CAPTCHA against a vision-capable agent. Residual protection is token economics and backend assurance: short-lived single-use tokens, mint quotas, traffic modes and SDK floors — plus account auth and a post-quantum step-up (one-time code + ML-DSA-65 token; ECC-based passkey flows excluded) for high-value actions. <a href="docs/ATTACK_LAB/">Read the trials and caveats</a>.</p>
+            <p>A separate agent with no access to the source, given HTTP access to a production-hardened instance, still obtained tokens once it drove its own real Chromium and read screenshots: <strong>70–120 s per static image token</strong> in the earlier rounds, then with seven cognitive families and camouflage <strong>20–111 s per puzzle cycle and 14m29s for five tokens</strong> across five genuine cognitive cycles. Raw HTTP and direct PoW solvers were refused — <code>browser_required</code>, tickets, client state and budgets — and opaque tile URLs stopped duplicate pairs leaking.</p>
+            <p>That is the practical ceiling against a vision-capable agent. Tailored CV scripts can solve <code>rotate_match</code> and <code>slider_fit</code> in seconds, generic agents are much slower, and human baseline error rates per family are unmeasured. Residual protection is token economics and backend assurance: short-lived single-use tokens, mint quotas, traffic modes and SDK floors — plus account auth and a post-quantum step-up (one-time code + ML-DSA-65 token; ECC-based passkey flows excluded) for high-value actions. <a href="docs/ATTACK_LAB/">Read the trials and caveats</a>.</p>
           </div>
         </div>
       </article>
@@ -1124,7 +1181,7 @@ app = VerityWSGIMiddleware(
         <article class="sec-item">
           <p class="mono sec-key">agents</p>
           <h3>Hardened first visits</h3>
-          <p>In production a new signed client identity pays a single-use Argon2id memory-bound ticket PoW (solved through lazy <code>widget-pq.wasm</code>) and clears a strong challenge (an unlabeled odd-one-out on <code>mixed</code> image sites) before it becomes <code>verified</code>. Verified returning humans get a silent Argon2id PoW within 3 tokens/min and 10/hour per client, then step up. Browser evidence is required (<code>browser_required</code>) and passive approval is off by default. WebAssembly unavailable means a localized error, never a legacy fallback.</p>
+          <p>In production a new signed client identity pays a single-use Argon2id memory-bound ticket PoW (solved through lazy <code>widget-pq.wasm</code>) and clears a strong challenge — cognitive puzzles lead the default strong order, with image/text fallbacks and a two-step chain under strong or suspicious conditions — before it becomes <code>verified</code>. Verified returning humans get a silent Argon2id PoW within 3 tokens/min and 10/hour per client, then step up. Browser evidence is required (<code>browser_required</code>) and passive approval is off by default. WebAssembly unavailable means a localized error, never a legacy fallback.</p>
         </article>
         <article class="sec-item">
           <p class="mono sec-key">privacy</p>
@@ -1298,8 +1355,8 @@ WantedBy=multi-user.target</code></pre>
             <p>Set <code>widget.branding: false</code> and a custom <code>widget.logo</code> for a neutral wall. The public API and widget also answer under <code>/v/&lt;alias&gt;/widget.js</code> and <code>/v/&lt;alias&gt;/widget-pq.wasm</code>; the widget derives its API base automatically. The alias is namespacing, not an access boundary. New widget options: trigger (inline/floating), density, shape, position, accent, success animation and reduced-motion-aware micro-interactions.</p>
           </div>
           <div class="fact">
-            <p class="mono fact-key">Page gate &amp; canaries</p>
-            <p><code>cmd/verity-gate</code> puts a Verity wall in front of raw HTML page navigations while passing APIs and assets through; v3 gate cookies are HMAC-SHA3-512. Create integrity markers in <strong>Access → Integrity checks</strong>, or plant repo markers with <code>verity-canary init</code> or the GitHub Action. Operator platform: scoped <code>vak_</code> admin keys, webhooks, share links/exports, accounts, form proxy, ML-DSA-65 edge tokens and <code>verity-mcp</code> (<a href="docs/PLATFORM/">docs/PLATFORM.md</a>).</p>
+            <p class="mono fact-key">Page gate, app profiles &amp; devices</p>
+            <p><code>cmd/verity-gate</code> puts a Verity wall in front of raw HTML page navigations while passing APIs and assets through; v3 gate cookies are HMAC-SHA3-512. v3.1 adds multi-app host routing (<code>VERITY_GATE_APPS_FILE</code>), <code>generic</code>/<code>jellyfin</code>/<code>gitea</code> login protection profiles and signed device passports issued from dashboard <strong>Devices</strong> — use the device URL <code>/d/vd_…/</code> or <code>X-Verity-Device</code>, with revocation via <code>POST /api/v1/gate/device-check</code>. Create integrity markers in <strong>Access → Integrity checks</strong>, or plant repo markers with <code>verity-canary init</code> or the GitHub Action. Operator platform: scoped <code>vak_</code> admin keys, webhooks, share links/exports, accounts, form proxy, ML-DSA-65 edge tokens and <code>verity-mcp</code> (<a href="docs/PLATFORM/">docs/PLATFORM.md</a>).</p>
             <a class="link-arrow" href="docs/PAGE_GATE/">Page gate guide <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
           </div>
           <div class="fact fact-warn">
@@ -1345,7 +1402,7 @@ WantedBy=multi-user.target</code></pre>
           <span class="sr-only">— back to top</span>
         </a>
         <h2 id="footer-title" class="sr-only">About Verity</h2>
-        <p>Lightweight, self-hostable, agent-hardened adaptive CAPTCHA platform. One small Go binary, seven challenge types, an explainable risk engine, privacy-preserving fingerprints and zero external services.</p>
+        <p>Lightweight, self-hostable, agent-hardened adaptive CAPTCHA platform. One small Go binary, six challenge providers with seven cognitive puzzle families, an explainable risk engine, privacy-preserving fingerprints and zero external services.</p>
         <p class="mono footer-license">MIT © 2026 Utkarsh (vaproh)</p>
       </div>
       <nav class="footer-col" aria-label="Product">
@@ -1355,6 +1412,7 @@ WantedBy=multi-user.target</code></pre>
           <li><a href="#hardened">Hardened for agents</a></li>
           <li><a href="#decision">The decision bench</a></li>
           <li><a href="#providers">Challenge providers</a></li>
+          <li><a href="demo.html">Interactive demo</a></li>
           <li><a href="#console">Inside the console</a></li>
           <li><a href="#packs">Image packs</a></li>
           <li><a href="#arena">Arena</a></li>

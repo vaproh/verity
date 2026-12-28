@@ -5,7 +5,7 @@
 <h1 align="center">Verity</h1>
 
 <p align="center"><strong>Lightweight, self-hostable, adaptive CAPTCHA platform.</strong><br>
-One small Go binary. Post-quantum-first cryptography. Six challenge types. An explainable risk engine and policy rules. Zero external services.</p>
+One small Go binary. Post-quantum-first cryptography. Six challenge providers, seven cognitive puzzle families. An explainable risk engine and policy rules. Zero external services.</p>
 
 <p align="center">
   <a href="https://github.com/vaproh/verity/actions/workflows/ci.yml"><img src="https://github.com/vaproh/verity/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -57,7 +57,7 @@ No Redis. No Postgres. No third-party verification APIs. No telemetry phoning ho
 - **One binary, ~18.15 MiB (19.03 MB).** Server, widget (plus the lazy 12 KB Argon2id WASM module), dashboard, migrations, fonts, 154 built-in illustrations, audio samples and tests are compiled in. SQLite (pure Go) is the only datastore.
 - **Adaptive, not annoying.** A deterministic risk score chooses between passive approval, a silent proof-of-work, an interactive challenge, a stronger challenge, or a block. Production's agent-hardened profile adds a single-use ticket PoW and a strong first-visit challenge for new client identities, then silent PoW within a small per-client quota for verified humans; `curl`, scripts and unverified agents get tickets, strong visual challenges or blocks.
 - **Explainable by design.** Every decision lists its signals — name, category, value, confidence, availability, disposition, points and a plain-English explanation. No opaque "risk: 0.73".
-- **Six challenge providers.** Memory-bound Argon2id proof of work (web worker + lazy `widget-pq.wasm`), arithmetic, image selection (3 modes), text recognition, an accessibility audio challenge, and **procedural cognitive puzzles** (`hidden_clicks`, `path_trace`, `rotate_match`, `click_order`, `dot_count`, `block_fit`, `slider_fit`) with adaptive 1–2 step chains for strong/risky traffic. All answers, coordinates and angles stay server-side.
+- **Six challenge providers, seven cognitive puzzle families.** Memory-bound Argon2id proof of work (web worker + lazy `widget-pq.wasm`), arithmetic, image selection (3 modes), text recognition, an accessibility audio challenge, and **procedural cognitive puzzles** (all seven randomized families: `hidden_clicks`, `path_trace`, `rotate_match`, `click_order`, `dot_count`, `block_fit`, `slider_fit`) with camouflage/noise scenes, adaptive 1–2 step chains and audio fallback for strong/risky traffic. All answers, coordinates, angles and slider targets stay server-side. Try the seven families in the [interactive demo](https://vaproh.github.io/verity/demo.html).
 - **Beautiful, accessible, customizable widget.** 31.16 KiB gzipped JS plus a lazy 12.32 KB `widget-pq.wasm` (4.61 KiB gzipped), Shadow DOM isolated, light/dark/auto themes, inline or floating trigger, four corners, density/shape presets, accent alias, success animation/micro-interactions, six languages, keyboard-first, reduced-motion aware, audio alternative. Passes axe with zero violations. The checkbox bar follows host theme colors in dark mode; chained cognitive puzzles render click markers, ordered pins, count input, option tiles, a rotation slider and a slide-to-fit puzzle.
 - **Privacy-first.** The widget sends a bounded environment vector (timezone, languages, screen/hardware buckets, `webdriver`, hashed canvas/WebGL digests) and aggregate interaction summaries; the server stores only a salted per-install keyed hash, never raw values. No cross-site device IDs, no audio/font probing, no accessibility gating, no cookies on the public API, no external runtime requests. IPs and user agents are stored only as keyed hashes (IPv6 grouped by /64).
 - **Serious about tokens.** 384-bit opaque verification tokens, stored only as SHA3-512 hashes, site/action/session/hostname-bound, single-use, atomically consumed in SQLite. Secret site keys are 512-bit and sessions 36 bytes. A replay test with 40 concurrent requests yields exactly one winner.
@@ -172,7 +172,7 @@ Release archives include `verity`, `verity.yaml.example`, README and LICENSE for
 | `action` | `"default"` | Bound into the token; your backend checks it. `[A-Za-z0-9_.:-]{1,64}` |
 | `theme` | `"auto"` | `auto` follows `prefers-color-scheme`, including live changes. |
 | `size` | `"normal"` | `compact` pill, `normal` card (360 px), `expanded` card (420 px). |
-| `verificationMode` | `"checkbox"` | `checkbox` (default, also `widget.verification_mode` in site config): visitor clicks **I'm not a bot**, then every challenge (image, text, arithmetic, audio, proof of work) opens in a modal popup. `inline`: starts automatically and renders the challenge inside the widget. |
+| `verificationMode` | `"checkbox"` | `checkbox` (default, also `widget.verification_mode` in site config): visitor clicks **I'm not a bot**, then every challenge (image, text, arithmetic, audio, cognitive puzzles, proof of work) opens in a modal popup. `inline`: starts automatically and renders the challenge inside the widget. |
 | `colors` | site defaults | Partial map of `primary`, `background`, `text`, `border`, `muted`, `success`, `error`. |
 | `radius` | `12` | Number (px) or CSS length. |
 | `font` | system UI | CSS font stack. |
@@ -196,8 +196,13 @@ Release archives include `verity`, `verity.yaml.example`, README and LICENSE for
 Styling precedence: server defaults → page CSS custom properties on the container (`#captcha { --v-primary: #0f766e; --v-radius: 16px; }`) → explicit `render()` options. Supported properties: `--v-primary`, `--v-background`, `--v-text`, `--v-border`, `--v-muted`, `--v-success`, `--v-error`, `--v-radius`, `--v-font`.
 
 <p align="center">
-  <img src="docs/assets/widget-states.png" alt="Verity widget states: verified success, matching-pairs image popup and arithmetic challenge popup in dark mode" width="900">
+  <img src="docs/assets/widget-states.png" alt="Verity widget states: default checkbox on a dark host page, verified success, matching-pairs image popup and arithmetic challenge popup in dark mode" width="900">
 </p>
+<p align="center">
+  <img src="docs/assets/widget-cognitive.png" alt="Cognitive puzzle popup states: hidden clicks, path trace, rotate match, click order, dot count, block fit and slide-to-fit" width="900">
+</p>
+
+Try all seven cognitive families in the [interactive demo](https://vaproh.github.io/verity/demo.html).
 
 ## Verify tokens on your backend
 
@@ -363,7 +368,9 @@ farms. In `production` mode every site gets:
   humanity. New signed client identities pay a single-use Argon2id memory-bound
   ticket PoW (difficulty is the memory-cost exponent 4–12, default 8 = 16 MiB,
   2 passes) solved through lazy `widget-pq.wasm` and then
-  a strong interactive challenge (unlabeled odd-one-out for mixed sites);
+  a strong challenge (the default `strong_order` leads with `cognitive` puzzles,
+  with `image` and `text` as fallbacks; a mixed `image` site uses unlabeled
+  odd-one-out when cognitive is unavailable);
   verified returning clients follow the site's action policy within a
   cheap-token quota (3/min, 10/hour per client), and state is scoped per site
   and bound to the client that solved the challenge.
@@ -416,7 +423,7 @@ cost, throughput caps and token scope.
 | **Image selection** (`image`) | Three modes: **select all matching objects**, **find the odd one out**, **match identical pairs** | Server-side randomization and answer sets; tile labels never reveal categories (`alt=""`, accessible name "Option N"). Uses built-in packs plus per-site uploads, optionally restricted to specific asset packs with `challenge.image.packs` (for example only `photos-cc0` or `kenney-cc0`). Tiles are real `<button>`s with `aria-pressed` and a visible selection badge. |
 | **Text recognition** (`text`) | Reads 4–8 unambiguous characters from a server-rendered PNG | Rendered with embedded Go fonts (sans, bold, mono, mono-bold), soft tinted backgrounds, mild per-character rotation, thin lines and dots. Case-insensitive, 4 fonts × 3 backgrounds, 3 attempts. |
 | **Audio** (`audio`) | Listens and types the digits | Bundled eSpeak NG voice samples for English, Hindi, Spanish, French, German and Portuguese; concatenated at runtime with gain variation and low-level noise into a 16 kHz WAV data URL. No external TTS API. Offered as an accessibility alternative on image and text challenges. |
-| **Cognitive puzzles** (`cognitive`) | Seven procedural families: click every visible eye on overlapping cats (`hidden_clicks`), trace the named crossing path to its endpoint (`path_trace`), rotate an asymmetric tile to match its upright reference (`rotate_match`), click matching shapes in size order (`click_order`), count visible colored shapes among hidden/decoy shapes (`dot_count`), pick the tile that completes a visual 3×3 pattern (`block_fit`), and slide a puzzle piece into its matching gap in a noisy mosaic scene (`slider_fit`) | Procedural raster PNGs generated fresh per challenge from crypto randomness; shapes, colors, positions, prompt direction, option order and answer counts vary every instance. Camouflage/noise mosaic backgrounds, speckle and textured scenes make visual segmentation harder; `rotate_match` reference/subject use different raster scales and independent backgrounds so raw pixel correlation fails. No semantic DOM, asset IDs, target counts, coordinates, choices or angles in public payloads. Up to two independent steps of mixed families are chained in one challenge; the engine raises the chain to 2 in the strong band, under suspicious telemetry, after a policy `harder` step, or when a verified client is past its cheap-token quota. Families/chain/max attempts are configurable per site; audio fallback remains available. Designed to raise vision-agent cost, not to prove humanity alone. |
+| **Cognitive puzzles** (`cognitive`) | Seven procedural families: click every **fully visible** eye on overlapping cats (`hidden_clicks`), use the color swatch at the top, follow the matching line from the left to its endpoint dot (`path_trace`), rotate an asymmetric tile to match its upright reference (`rotate_match`), click matching shapes in size order (`click_order`), count visible colored shapes among hidden/decoy shapes (`dot_count`), pick the tile that completes a visual 3×3 pattern (`block_fit`), and slide a puzzle piece into its matching gap in a noisy mosaic scene (`slider_fit`) | Procedural raster PNGs generated fresh per challenge from crypto randomness; shapes, colors, positions, prompt variants, option order and answer counts vary every instance. Camouflage/noise mosaic backgrounds, speckle and textured scenes make visual segmentation harder; `rotate_match` reference/subject use different raster scales and independent backgrounds so raw pixel correlation fails. No semantic DOM, asset IDs, target counts, coordinates, choices or angles in public payloads. Up to two independent steps of mixed families are chained in one challenge; the engine raises the chain to 2 in the strong band, under suspicious telemetry, after a policy `harder` step, or when a verified client is past its cheap-token quota. Families/chain/max attempts are configurable per site; audio fallback remains available. Designed to raise vision-agent cost, not to prove humanity alone: generic vision agents still solve instances slowly, tailored CV scripts can solve `rotate_match`/`slider_fit`, and human baseline error rates per family are unmeasured. |
 
 All providers implement one small interface (`Type()`, `Create()`, `Verify()`); the orchestrator owns expiry, attempt limits, state transitions and token issuance. See [`internal/providers`](internal/providers).
 
@@ -485,7 +492,7 @@ The **Access** page configures action policies (assurance floor, TTL, IP binding
 
 Served at `/admin/` from the same binary. Sign in with the configured admin credentials; mutations require a per-session CSRF token and a `SameSite=Strict` cookie. The console ships with **System / Light / Dark** themes and four accent schemes (**Ultramarine**, **Emerald**, **Rose**, **Slate**), persisted per browser in `localStorage`.
 
-Admin accounts are protected by default: passwords must be **12–200 characters** with at least two of upper/lower case, digits and symbols, must not contain the username or common/placeholder strings (production refuses weak or placeholder `admin.password` values at startup; `hash-password` validates the same policy); sign-in locks an IP out for **15 minutes after 10 failed attempts**, sessions expire after **30 minutes of inactivity** (12 hours absolute), and every admin sign-in can optionally require a real **Verity challenge**. Turn on *Sign-in protection* on the **Security** page: the first enable creates a hidden internal site (invisible to site lists, analytics, asset routes and site routes) pinned to a stricter risk policy and inheriting the hardened profile, so a first-time sign-in pays the ticket PoW and clears a **strong interactive challenge**; a verified returning browser gets quota-limited silent PoW and 90+ is blocked. The login form renders the real widget with action `admin_login`, and `/api/v1/admin/login` consumes the token atomically before checking the password. The option is off by default and needs no config file edits. The challenge raises the cost of automated attacks but is not bot-proof (vision models can read image/text challenges); keep a strong password, lockout and rate limits, and consider Cloudflare Access, mTLS or a VPN in front of the console for higher assurance. ECC-based hardware/passkey flows are excluded in v3; the [`examples/step-up`](examples/step-up/README.md) example shows a post-quantum one-time code + ML-DSA-65 step-up token instead.
+Admin accounts are protected by default: passwords must be **12–200 characters** with at least two of upper/lower case, digits and symbols, must not contain the username or common/placeholder strings (production refuses weak or placeholder `admin.password` values at startup; `hash-password` validates the same policy); sign-in locks an IP out for **15 minutes after 10 failed attempts**, sessions expire after **30 minutes of inactivity** (12 hours absolute), and every admin sign-in can optionally require a real **Verity challenge**. Turn on *Sign-in protection* on the **Security** page: the first enable creates a hidden internal site (invisible to site lists, analytics, asset routes and site routes) pinned to a stricter risk policy and inheriting the hardened profile, so a first-time sign-in pays the ticket PoW and clears a **strong challenge** (cognitive puzzles first by default); a verified returning browser gets quota-limited silent PoW and 90+ is blocked. The login form renders the real widget with action `admin_login`, and `/api/v1/admin/login` consumes the token atomically before checking the password. The option is off by default and needs no config file edits. The challenge raises the cost of automated attacks but is not bot-proof (vision models can read image/text challenges); keep a strong password, lockout and rate limits, and consider Cloudflare Access, mTLS or a VPN in front of the console for higher assurance. ECC-based hardware/passkey flows are excluded in v3; the [`examples/step-up`](examples/step-up/README.md) example shows a post-quantum one-time code + ML-DSA-65 step-up token instead.
 
 | Page | What it does |
 |---|---|
@@ -503,6 +510,14 @@ Admin accounts are protected by default: passwords must be **12–200 characters
 
 <p align="center">
   <img src="docs/assets/dashboard-appearance.png" alt="Appearance editor with live widget preview" width="900">
+</p>
+
+<p align="center">
+  <img src="docs/assets/dashboard-challenges.png" alt="Challenges page with the seven cognitive puzzle families, chain 1–2 and max attempts controls" width="900">
+  <img src="docs/assets/dashboard-devices.png" alt="Devices page with enrolled Device URL and Device header passports" width="900">
+</p>
+<p align="center">
+  <img src="docs/assets/dashboard-devices-modal.png" alt="Device enrolled modal showing a Device URL once with Copy URL and setup instructions" width="900">
 </p>
 
 Analytics are aggregated on demand from indexed tables (never on the verification hot path). No personal data is retained: IPs and user agents are keyed hashes; audit rows are pruned after 30 days by default.
@@ -665,6 +680,7 @@ Tests: Go race tests across providers, risk, engine, SQLite, API, assets and SDK
 - **Single replica.** Scale vertically; SQLite in WAL mode plus local uploads is deliberate for small self-hosted deployments.
 - **Binary is 19.03 MB (18.15 MiB)** on the v3.1-dev tree, over the 15 MB goal, due to the pure-Go SQLite engine, embedded assets, Argon2id/x-crypto code and the embedded widget/WASM module. The Docker image adds ~8 MB of Alpine base.
 - **Built-in art is illustration, not photography.** The 154 illustrations are clean and recognizable; if you need domain-specific imagery, upload your own collections.
+- **Cognitive puzzles raise cost; they are not a wall.** Generic vision agents still solve instances, slowly (20–111 s per cycle and several minutes per token in isolated trials); tailored CV scripts can solve `rotate_match` and `slider_fit` in seconds once tailored. Keep budgets, short token TTLs, per-action assurance, the audio/text alternative and human false-positive measurement before tightening a site — see [`docs/ATTACK_LAB.md`](docs/ATTACK_LAB.md). Human baseline error rates per family are not yet measured.
 - **Audio is a pre-generated TTS corpus**, not a studio voice; it is meant as an accessibility alternative, not a high-security challenge.
 - **Text CAPTCHA is plain Go fonts** with mild distortion; it stops casual bots, not dedicated OCR, and is rated accordingly in the default challenge order.
 - **Passive approval trusts server-side plausibility.** A bot that drives a real browser can look like a browser; adaptive policy lowers friction rather than claiming to stop all automation. The PoW monitor band and interactive tiers add cost when signals are missing.

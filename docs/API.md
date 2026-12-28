@@ -163,13 +163,13 @@ Image modes:
 - `odd_one_out`: select the one tile that does not belong with the others.
 - `pairs`: select the two tiles that show the same image.
 
-Cognitive puzzles (provider `cognitive`):
+### Cognitive puzzles (provider `cognitive`)
 
-- `hidden_clicks` (`kind: "points"`): a raster scene with overlapping stylized cat faces; click every **visible** eye. The public payload never contains target coordinates or a target count. `answer` is `{"steps":[{"points":[[x,y],…]}]}` with normalized image coordinates.
-- `path_trace` (`kind: "point"`): four crossing colored paths from START to endpoints; follow the named color and click its end dot. `points` has exactly one normalized coordinate.
+- `hidden_clicks` (`kind: "points"`): a raster scene with overlapping stylized cat faces and camouflage backgrounds; click every **fully visible** eye (prompt: “Click every fully visible eye on the cats.”). Eyes covered by later faces are excluded from targets. The public payload never contains target coordinates or a target count. `answer` is `{"steps":[{"points":[[x,y],…]}]}` with normalized image coordinates; tolerance is ±16 px with one-to-one matching.
+- `path_trace` (`kind: "point"`): crossing colored Bézier paths from left to endpoint dots with a matching color swatch at the top; follow the named color from the left and click its endpoint dot. `points` has exactly one normalized coordinate; tolerance is ±26 px.
 - `rotate_match` (`kind: "rotate"`): an asymmetric pattern pre-rotated by a random angle plus an upright `reference` data URI; drag the 0–359° slider until the subject matches. `answer` is `{"steps":[{"angle":95}]}`; tolerance is ±7°.
-- `click_order` (`kind: "order"`): scattered shapes; the prompt names a shape and direction (`smallest to largest` or reverse). Click the matching shapes in order. `answer` is `{"steps":[{"points":[[x,y],…]}]}` in click order; tolerance is 18 px per point and the count/order must be exact.
-- `dot_count` (`kind: "count"`): many colored shapes with some target shapes completely covered by opaque foreground shapes; the prompt asks how many of a named color+shape are visible. `answer` is `{"steps":[{"count":5}]}` (non-negative integer, exact).
+- `click_order` (`kind: "order"`): scattered shapes with decoys and occluders; the prompt names a shape and direction (`smallest to largest` or reverse). Click the matching shapes in order. `answer` is `{"steps":[{"points":[[x,y],…]}]}` in click order; tolerance is 18 px per point and the count/order must be exact.
+- `dot_count` (`kind: "count"`): many colored shapes with same-color shape decoys and some target shapes completely covered by opaque foreground shapes; the prompt asks how many of a named color+shape are visible. `answer` is `{"steps":[{"count":5}]}` (non-negative integer, exact).
 - `block_fit` (`kind: "choose"`): a 3×3 visual matrix with one missing cell (pattern of 3 shapes × 3 colors, Latin-square style) and four `options` image choices; click the completing tile. `answer` is `{"steps":[{"choice":2}]}` (zero-based index into `options`); public JSON never contains the correct index.
 - `slider_fit` (`kind: "slider"`): a busy noisy mosaic background with one matching gap (and decoy gaps); public step has `image`, transparent `piece` PNG, `width`/`height`, `piece_width`/`piece_height`; drag the slider to move the piece horizontally into the gap. `answer` is `{"steps":[{"x":0.62}]}` (piece center as normalized horizontal fraction); tolerance is ±18 px. Prompt variants are randomized; the target gap coordinates are never in the public payload.
 - `steps` contains 1 or 2 puzzles, mixing families freely. Adaptive chaining raises it to 2 in the strong band, under suspicious browser telemetry, after a policy `harder`/escalated traffic mode, or when a verified client is past its cheap-token quota. All steps share the challenge state and attempts; every step must be correct. Images are PNG data URIs rasterized server-side, generated fresh per challenge with crypto randomness (shapes, colors, positions, prompt direction and answer values vary every time). All scenes use procedural camouflage/noise backgrounds (mosaic patches, dots, stripes and speckle) to resist clean-visual segmentation; `rotate_match` references are rendered at a different resolution and with independent noise so raw pixel alignment does not solve them. No semantic DOM labels or asset IDs are exposed.
@@ -209,7 +209,7 @@ Failure codes: `missing-input-secret`, `invalid-input-secret`, `missing-input-re
 
 ### `POST /api/v1/gate/device-check`
 
-Server-to-server endpoint used by `verity-gate` (never CORS-preflighted). Body `{"token":"vd_..."}`; returns `200 {"active":true|false}` with `Cache-Control: no-store`. A token must carry a valid HMAC-SHA3-512 signature under `gate.device_secret`, have a matching unrevoked DB record, matching `id`/`host`/`mode`, and not be expired. Active checks update `last_seen_at`. Requires `gate.device_secret` (32–512 non-whitespace chars), otherwise 503.
+Server-to-server endpoint used by `verity-gate` (never CORS-preflighted). Body `{"token":"vd_..."}`; returns `200 {"active":true|false}` with `Cache-Control: no-store`. A token must carry a valid HMAC-SHA3-512 signature under `gate.device_secret`, have a matching unrevoked DB record, matching `id`/`host`/`mode`, and not be expired. Active checks update `last_seen_at`. Requires `gate.device_secret` (`VERITY_GATE_DEVICE_SECRET`, 32–512 non-whitespace chars, not a placeholder), otherwise 503.
 
 Device passport token format: `vd_<base64url(payload JSON)>.<base64url(HMAC-SHA3-512(secret,"verity-gate-device-v1:"+payloadB64))>` with payload `{"id","host","label","exp","mode"}` (exp in Unix seconds). Dashboard displays `https://<host>/d/<token>/` for `url` mode or the raw token for `header` mode.
 
@@ -310,7 +310,7 @@ All admin endpoints live under `/api/v1/admin`. When `admin.host` is configured,
   Requests in the block band (score at or above the strong threshold) are still blocked; forcing never bypasses a block. The `challenge.issued` audit entry includes `force_challenge` when the override was used.
 - `interactive_order` / `strong_order`: the providers allowed for that band. One of the listed providers is selected **at random** for each challenge; new sites default `strong_order` to `["cognitive","image","text"]` so procedural puzzles lead strong challenges. Forced strong paths (new clients, scripted agents, quota-exceeded verified clients) use the first registered configured strong provider, falling back to `image` when cognitive is not registered.
 - `image.packs`: optional asset-pack allowlist for image challenges (empty = every available pack and upload). Names are the built-in packs (`animals`, `vehicles`, `food`, `nature`, `objects`, `architecture`, `household`) or packs uploaded/imported to the site (for example `photos-cc0`, `kenney-cc0`, or a custom `pack` name from the Assets upload form). Up to 20 names, each 1–40 letters/digits/`-`/`_`, unique. When set, every challenge tile comes from one of the selected packs; the configured `image.categories` still applies as an additional filter. Packs must exist for that site when the config is saved (`PATCH` returns `422 validation_failed` for an unknown pack). `GET /admin/sites/{id}` returns the site's available pack names as `packs`.
-- `widget.verification_mode`: `checkbox` (default) or `inline`. `checkbox` shows an "I'm not a bot" checkbox; clicking it starts verification and every challenge (image, text, arithmetic, audio, proof of work) opens in a modal popup (`role="dialog"`, `aria-modal="true"`); passive approval completes inline without a popup. `inline` starts verification automatically when the widget loads and renders challenges inside the widget. This is the same value as the widget's `verificationMode` option, which overrides the site config per embed.
+- `widget.verification_mode`: `checkbox` (default) or `inline`. `checkbox` shows an "I'm not a bot" checkbox; clicking it starts verification and every challenge (image, text, arithmetic, audio, cognitive puzzles, proof of work) opens in a modal popup (`role="dialog"`, `aria-modal="true"`); passive approval completes inline without a popup. `inline` starts verification automatically when the widget loads and renders challenges inside the widget. This is the same value as the widget's `verificationMode` option, which overrides the site config per embed.
 - `origins`: allowed browser origins (`https://app.example.com`). Empty allows any origin for this public site key. Non-browser requests without an `Origin` header are unaffected.
 - `hostnames`: optional extra hostnames to accept when `Origin` is absent.
 - `weight_overrides`: multiplier per signal name (`0` removes a signal's contribution). Because config updates are JSON merge-patches, removing an override requires sending `null` for that key (for example `{"ua.crawler": null}`); sending an empty object keeps existing overrides.
@@ -669,8 +669,9 @@ New client identities move through server-side states in SQLite
 it `new`, and a successful challenge verification marks it `verified`. Only
 `verified` clients follow the site's normal action policy. The widget sends
 `client_id` on `/challenges/{id}/verify` so this transition happens; first
-visits in production get the strong image challenge (unlabeled odd-one-out for
-`mixed` sites) after the ticket.
+visits in production get a strong challenge from the site's `strong_order`
+(default `["cognitive","image","text"]`; image challenges use unlabeled
+odd-one-out on `mixed` image sites) after the ticket.
 
 ### Browser evidence and first-visit tier (production)
 
@@ -686,8 +687,8 @@ A brand-new client identity must:
 1. solve a signed, single-use pre-challenge ticket PoW (difficulty is raised
    for automation classes and during escalated traffic modes), then
 2. clear a strong interactive challenge (the site's `strong_order`, default
-   image then text; for `mixed` image sites the first visit uses unlabeled
-   odd-one-out) on its first token.
+   `["cognitive","image","text"]`; image challenges use unlabeled odd-one-out
+   on `mixed` image sites) on its first token.
 
 Client state is tracked per site (`client_states`): consuming a ticket marks
 the identity `new` (never downgrading `verified`), and verification promotes

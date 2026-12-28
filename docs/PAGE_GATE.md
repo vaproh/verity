@@ -6,6 +6,13 @@ It is for sites that cannot easily add the widget to every page: the gate sits
 between the browser and the upstream app, serves a verification wall for
 unverified page navigations, and proxies everything else straight through.
 
+v3.1 also lets the gate front multiple self-hosted apps by host
+(`VERITY_GATE_APPS_FILE`), protects common app login/signup/install/Quick
+Connect endpoints through built-in profiles (`generic`, `jellyfin`, `gitea`),
+and accepts admin-issued signed device passports for native, mobile and TV
+clients (`/d/vd_.../` device URLs or `X-Verity-Device` headers). See
+[Apps, device passports and native clients](#apps-device-passports-and-native-clients).
+
 The gate is a reference implementation. Read [Security notes](#security-notes)
 and [Limitations](#limitations) before exposing it to the internet.
 
@@ -28,7 +35,10 @@ Browser ──▶ Caddy / TLS terminator ──▶ verity-gate :8080 ──▶ a
   `Accept: application/json` or a non-page extension.
 - **Non-HTML requests** (CSS, JS, images, fonts, API calls returning JSON, and
   all non-GET/HEAD methods such as `POST`, `PUT`, `DELETE`) are proxied without
-  a gate check.
+  a wall check, except login/onboarding endpoints matched by the configured app
+  profile or `protected_paths`, which require a device passport, gate cookie or
+  network-window grant (see
+  [Apps, device passports and native clients](#apps-device-passports-and-native-clients)).
 - **`POST /__gate/verify`** receives the widget token from the wall, redeems it
   server-to-server at Verity `POST {verityUrl}/api/v1/siteverify` with the
   configured secret, action and client IP, and on success sets a short-lived
@@ -460,14 +470,7 @@ the app port or hostname.
 
 ## Security notes
 
-- **This gate protects HTML page loads only.** It is not an authorization or
-  bot-defense layer for APIs. `POST/PUT/PATCH/DELETE` requests, form
-  submissions, JSON/GraphQL calls, static assets and WebSocket upgrades pass
-  straight through; unauthenticated `GET`/`HEAD` requests are only blocked when
-  the response is HTML. Sensitive writes and APIs still need normal
-  authentication, CSRF protection, and Verity token verification with the
-  [Go SDK](https://github.com/vaproh/verity/blob/main/sdk/go/verity/verity.go) middleware or a server-side
-  `siteverify` call (see [INTEGRATIONS.md](INTEGRATIONS.md)).
+- **This gate protects HTML page loads and configured login/onboarding endpoints — not arbitrary APIs.** `POST/PUT/PATCH/DELETE` requests, form submissions, JSON/GraphQL calls, static assets and WebSocket upgrades pass straight through except for the login/signup/install/Quick Connect paths protected by the app profile (or `protected_paths`), which require a device passport, network-window grant or gate cookie and otherwise return generic `403 verification_required`. Unauthenticated `GET`/`HEAD` requests are blocked only when the response is HTML. Sensitive writes and APIs still need normal authentication, CSRF protection, and Verity token verification with the [Go SDK](https://github.com/vaproh/verity/blob/main/sdk/go/verity/verity.go) middleware or a server-side `siteverify` call (see [INTEGRATIONS.md](INTEGRATIONS.md)).
 - **The cookie is a short-lived proof of passing the wall**, not an identity.
   It is not encrypted, is valid for any path on the host, is not bound to IP or
   user agent, and cannot be revoked individually before expiry. Use a short
@@ -584,9 +587,12 @@ the app port or hostname.
   whose upstream `Content-Type` is `text/html` or `application/xhtml+xml` is
   replaced with the wall, so API JSON and static assets still pass through
   while HTML served at arbitrary paths or with a non-HTML `Accept` header is
-  still gated. HTML served on non-GET/HEAD methods (for example `POST`) is not
-  gated, and a `HEAD` request that is replaced with the wall still contacts the
-  upstream to read its response headers.
+  still gated. HTML served on other non-GET/HEAD methods (for example a POST
+  returning HTML) is not wall-gated unless it matches a configured app-profile
+  login/install endpoint or `protected_paths`, and a `HEAD` request that is
+  replaced with the wall still contacts the upstream to read its response
+  headers. Device passport checks apply to protected login endpoints and to
+  HTML walls; they are not a replacement for the app's own authentication.
 - **Siteverify scope:** the gate checks `success`, `assurance >= 1`, `access`
   and sends the configured `action`; it does not separately check `hostname`
   or `sitekey` in the response. Use one site key pair per protected deployment

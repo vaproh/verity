@@ -2,9 +2,10 @@
 
 **Lightweight, self-hostable, adaptive CAPTCHA platform.**
 
-One small Go binary. Post-quantum-first v3 cryptography. Six challenge types. An explainable risk engine and ordered policy rules. Zero external services.
+One small Go binary. Post-quantum-first v3 cryptography. Six challenge providers, seven cognitive puzzle families. An explainable risk engine and ordered policy rules. Zero external services.
 
-[Quick start](#quick-start){ .md-button .md-button--primary }
+[Interactive demo](https://vaproh.github.io/verity/demo.html){ .md-button .md-button--primary }
+[Quick start](#quick-start){ .md-button }
 [GitHub](https://github.com/vaproh/verity#readme){ .md-button }
 
 ![Verity dashboard overview](assets/dashboard-overview.png)
@@ -34,19 +35,22 @@ home. No Node.js in production.
 - **Explainable by design.** Every decision lists its signals — name, category,
   value, confidence, availability, disposition, points and a plain-English
   explanation. No opaque "risk: 0.73".
-- **Six challenge providers.** Memory-bound Argon2id proof of work (Web Worker
-  + lazy `widget-pq.wasm`), arithmetic, image selection (3 modes), text
-  recognition, an accessibility audio challenge and procedural **cognitive
-  puzzles** (six families: `hidden_clicks`, `path_trace`, `rotate_match`,
-  `click_order`, `dot_count`, `block_fit`, `slider_fit`) with adaptive 1–2 step chains and
-  fresh randomized instances every time. All answers, coordinates and angles
-  stay server-side.
+- **Six challenge providers, seven cognitive puzzle families.** Memory-bound
+  Argon2id proof of work (Web Worker + lazy `widget-pq.wasm`), arithmetic,
+  image selection (3 modes), text recognition, an accessibility audio challenge
+  and procedural **cognitive puzzles** (all seven randomized families:
+  `hidden_clicks`, `path_trace`, `rotate_match`, `click_order`, `dot_count`,
+  `block_fit`, `slider_fit`) with camouflage/noise scenes, adaptive 1–2 step
+  chains and audio fallback. All answers, coordinates, angles and slider
+  targets stay server-side.
 - **Accessible, customizable widget.** 31.16 KiB gzipped JS plus lazy 12.32 KB
   `widget-pq.wasm` (4.61 KiB gzipped), Shadow DOM isolated, light/dark/auto
   themes, inline/floating trigger, four corners, density/shape presets, accent
   alias, success animation/micro-interactions, CSS custom properties, six
-  languages, keyboard-first, reduced-motion aware and audio-capable. Passes axe
-  with zero violations.
+  languages, keyboard-first, reduced-motion aware and audio-capable. Default
+  checkbox mode opens every challenge in a popup; cognitive step renderers
+  cover click markers, ordered pins, count input, option tiles, a rotation
+  slider and a slide-to-fit slider. Passes axe with zero violations.
 - **Privacy-first.** Bounded environment fingerprints and interaction summaries
   are stored only as per-install salted hashes — no raw values, no cross-site
   device IDs, no cookies on the public API. IPs and user agents are stored only
@@ -75,17 +79,25 @@ home. No Node.js in production.
 
 | Area | What you get |
 |---|---|
-| Challenge providers | Proof of work, arithmetic, image selection (`select_category`, `odd_one_out`, `pairs`), text recognition, an audio alternative and **cognitive puzzles** (six families: `hidden_clicks`, `path_trace`, `rotate_match`, `click_order`, `dot_count`, `block_fit`, `slider_fit`; fresh randomized camouflage/noise raster scenes, configurable families/chain 1–2/max attempts, adaptive 2-step chains for strong/risky traffic, no answer coordinates/angles/counts/choices in public payloads). A per-site **always require a challenge** override can force any interactive challenge (or a fixed image/text/arithmetic/audio/cognitive/PoW challenge) even when the risk band would allow passive approval, and `image.packs` can restrict image challenges to specific asset packs (built-in or uploaded packs such as `photos-cc0`). |
-| Agent-hardened profile (production default) | Single-use Argon2id memory-bound ticket PoW (solved via lazy `widget-pq.wasm`) + signed site-scoped client identities; first visit and cheap-token quota step-up clear a strong unlabeled odd-one-out image challenge; verified returning humans get silent PoW within a quota (3/min, 10/hour per client). Per-action assurance floors, TTLs, optional exact/subnet IP binding and mint quotas; ordered first-match site policy rules (`policies`) with allow/challenge/block/flag/harder/limited/maze/weigh actions and preview endpoints; embedded offline hosting/proxy/crawler reputation; balanced crawler/agent policy; automatic + manual traffic modes; opaque signed image tile URLs; privacy-preserving fingerprints and behavior summaries; integrity markers/canaries including public repo markers. See [Security](SECURITY.md), [Policy rules](POLICY_RULES.md) and [Attack lab](ATTACK_LAB.md) for the honest limits (a real-browser vision agent can still solve one visual challenge in ~70–120 s). |
+| Challenge providers | Proof of work, arithmetic, image selection (`select_category`, `odd_one_out`, `pairs`), text recognition, an audio alternative and **cognitive puzzles** (seven families: `hidden_clicks`, `path_trace`, `rotate_match`, `click_order`, `dot_count`, `block_fit`, `slider_fit`; fresh randomized camouflage/noise raster scenes, configurable families/chain 1–2/max attempts, adaptive 2-step chains for strong/risky traffic, no answer coordinates/angles/counts/choices in public payloads). A per-site **always require a challenge** override can force any interactive challenge (or a fixed image/text/arithmetic/audio/cognitive/PoW challenge) even when the risk band would allow passive approval, and `image.packs` can restrict image challenges to specific asset packs (built-in or uploaded packs such as `photos-cc0`). |
+| Agent-hardened profile (production default) | Single-use Argon2id memory-bound ticket PoW (solved via lazy `widget-pq.wasm`) + signed site-scoped client identities; first visits and cheap-token quota step-ups clear a strong challenge (default `strong_order` leads with cognitive puzzles, falling back to image/text), and two-step cognitive chains escalate under strong/suspicious conditions; verified returning humans get silent PoW within a quota (3/min, 10/hour per client). Per-action assurance floors, TTLs, optional exact/subnet IP binding and mint quotas; ordered first-match site policy rules (`policies`) with allow/challenge/block/flag/harder/limited/maze/weigh actions and preview endpoints; embedded offline hosting/proxy/crawler reputation; balanced crawler/agent policy; automatic + manual traffic modes; opaque signed image tile URLs; privacy-preserving fingerprints and behavior summaries; integrity markers/canaries including public repo markers. See [Security](SECURITY.md), [Policy rules](POLICY_RULES.md) and [Attack lab](ATTACK_LAB.md) for the honest limits: generic vision agents still solve static or cognitive challenges slowly (20–111 s per cycle, minutes per token), tailored CV scripts can solve `rotate_match`/`slider_fit`, and human baseline error rates per family are unmeasured. |
 | Risk engine | Server-observed collectors (user agent, headers, session, behavior, network reputation) plus an additive browser report/fingerprint; per-signal weights and thresholds; full decision breakdown in the dashboard. |
-| Widget | Shadow DOM isolated, 31.16 KiB gzipped JS + lazy 12.32 KB `widget-pq.wasm`, themes and sizes, trigger inline/floating, density compact/comfortable/spacious, shape rounded/square/pill, position bottom-left/right/top-left/right, accent hex alias, success animation and micro-interactions, CSS custom properties, logo/background/branding, six locales, keyboard access and reduced motion. Default **checkbox mode**: an "I'm not a bot" box starts verification and opens every challenge in a popup; `widget.verification_mode: "inline"` (or `verificationMode` render option) keeps the auto-start inline panel. Customizable in Appearance. |
+| Widget | Shadow DOM isolated, 31.16 KiB gzipped JS + lazy 12.32 KB `widget-pq.wasm`, themes and sizes, trigger inline/floating, density compact/comfortable/spacious, shape rounded/square/pill, position bottom-left/right/top-left/right, accent hex alias, success animation and micro-interactions, CSS custom properties, logo/background/branding, six locales, keyboard access and reduced motion. Default **checkbox mode** (host-aware in dark themes): an "I'm not a bot" box starts verification and opens every challenge — including all seven cognitive interactions (click markers, ordered pins, count input, option tiles, rotation slider, slide-to-fit slider) and two-step chains — in a popup; `widget.verification_mode: "inline"` (or `verificationMode` render option) keeps the auto-start inline panel. Customizable in Appearance. |
 | Admin dashboard | Overview, sites, API keys and rotation, challenge configuration (including the always-require-a-challenge override, cognitive families/chain, and image asset-pack selection), **Access** (action policies, crawler/agent policy, traffic mode, integrity checks, service-check simulator and 24h summary), **Policies** (ordered site rules, presets and evaluation preview), appearance editor with live preview, browser intelligence, asset manager, analytics, **Devices** (manual signed device URLs / `X-Verity-Device` headers for native/TV/mobile apps), sign-in protection, security posture and audit log. Light/dark themes with four accent schemes. |
 | Images and assets | 154 original MIT illustrations in seven categories, per-site uploads (JPEG/PNG/WebP), validated ZIP pack imports with `pack.json` manifests, plus optional CC0 photo and Kenney sprite packs. |
 | Integrations | Plain HTML, React, Vue 3 and Svelte wrappers; Go, Python and Rust server SDKs with framework middleware; REST `siteverify` for any language; post-quantum step-up example (one-time code + ML-DSA-65 token; ECC-based passkey flows excluded); manual **Devices** passports + `verity-gate` login protection for Jellyfin, Gitea and generic apps without modifying them. |
 | Security | Argon2id PHC admin passwords (`$argon2id$v=19$m=65536,t=3,p=2$...`) with a 12–200 character policy, lockout, 30-minute idle sessions, optional Verity sign-in challenge, canonical admin host, HMAC-SHA3-512 signed cookies, per-session CSRF tokens, SHA3-512 token/key/session/asset digests, strict CSP, minimal `/health`, no CORS on `siteverify`, `security.txt`, rate limits, trusted-proxy handling and content-validated uploads. Strict default TLS `pq-strict`; explicit non-PQ `compat` opt-in. |
-| Operations | Docker/Compose/Caddy (explicit non-PQ compat edge), strict `deployments/pq-tls` OpenSSL terminator, systemd, cross-platform binaries, SQLite WAL with embedded migrations, backup command, `verity config show`, merged config directories, `verity pki init|sign|verify`, SHA3-512 checksums via `scripts/sha3sum.sh`, reverse-proxy HTML page gate with multi-app routing, login protection, signed device passports and Quick Connect profiles (`verity-gate`), canary CLI/GitHub Action and responsive default limits. |
+| Operations | Docker/Compose/Caddy (explicit non-PQ compat edge), strict `deployments/pq-tls` OpenSSL terminator, systemd, cross-platform binaries, SQLite WAL with embedded migrations, backup command, `verity config show`, merged config directories, `verity pki init|sign|verify`, SHA3-512 checksums via `scripts/sha3sum.sh`, reverse-proxy HTML page gate with multi-app routing (`VERITY_GATE_APPS_FILE`), app profiles, login protection, signed device passports (`/d/vd_.../` device URLs or `X-Verity-Device` headers) and Quick Connect support (`verity-gate`), canary CLI/GitHub Action and responsive default limits. |
 
-![Verity widget states: verified success, matching-pairs image challenge in a popup, and an arithmetic challenge popup in dark mode](assets/widget-states.png)
+![Verity widget states: default checkbox on a dark host page, verified success, matching-pairs image challenge in a popup, and an arithmetic challenge popup in dark mode](assets/widget-states.png)
+
+![Cognitive puzzle dialog states: hidden clicks, path trace, rotate match, click order, dot count, block-fit options and slide-to-fit slider](assets/widget-cognitive.png)
+
+![Challenges page with cognitive puzzle families, chain and max attempts controls](assets/dashboard-challenges.png)
+
+![Devices page with enrolled device passports](assets/dashboard-devices.png)
+
+![Devices page with the Device enrolled credential modal showing a device URL](assets/dashboard-devices-modal.png)
 
 ![Browser intelligence page with explainable risk signals](assets/dashboard-intelligence.png)
 
@@ -204,12 +216,12 @@ only their SHA3-512 hash is stored.
 | [Migrating v2 → v3](MIGRATION_V3.md) | Breaking crypto cutover, backups, Argon2id hash, key rotation, widget/wasm, TLS choice, rollback |
 | [Policy rules](POLICY_RULES.md) | Site `policies` schema, rule actions, expression language, presets, preview endpoints; risk block band still wins |
 | [Platform](PLATFORM.md) | Scoped admin API keys, webhooks, share links/exports, accounts, form proxy, edge tokens/MCP, health probes |
-| [Page gate](PAGE_GATE.md) | Reference reverse-proxy HTML page gate (`verity-gate`), deployment and security notes |
+| [Page gate](PAGE_GATE.md) | Reference reverse-proxy HTML page gate (`verity-gate`), multi-app routing, app profiles, login protection, device passports, deployment and security notes |
 | [Attack lab](ATTACK_LAB.md) | Cost-to-abuse measurements and honest limits |
 | [Releasing](RELEASING.md) | Maintainer release runbook, SHA3-512 checksums, `verity pki` signing, rollback |
 | [Integrations](INTEGRATIONS.md) | Plain HTML, React, Vue, Svelte, Go middleware, REST examples for Node/Python, CSP and troubleshooting |
 | [Performance](PERFORMANCE.md) | Benchmark output, load-test methodology, bundle sizes and pprof notes |
-| [Development](DEVELOPMENT.md) | Toolchain, project layout, tests, migrations, regenerating assets/audio, docs site preview |
+| [Development](DEVELOPMENT.md) | Toolchain, project layout, tests, migrations, regenerating assets/audio and demo samples, docs site preview |
 | [Contributing](CONTRIBUTING.md) | Ways to contribute, coding standards, tests, licensing and asset pack policy, release and review process |
 
 The full project overview, configuration reference, deployment guides and

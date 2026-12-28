@@ -174,6 +174,7 @@ function imageSize(buf, mime) {
 
 const IMAGE_CATEGORIES = ["animals", "vehicles", "food", "nature", "objects", "architecture", "household"];
 const PROVIDERS = ["arithmetic", "image", "text", "audio", "cognitive"];
+const COGNITIVE_FAMILIES = ["hidden_clicks", "path_trace", "rotate_match", "click_order", "dot_count", "block_fit"];
 
 function defaultConfig() {
   return {
@@ -510,8 +511,8 @@ function validateConfig(c) {
   if (!Number.isInteger(ch.audio.length) || ch.audio.length < 4 || ch.audio.length > 8) return "challenge.audio.length must be between 4 and 8";
   if (!Number.isInteger(ch.audio.max_attempts) || ch.audio.max_attempts < 1 || ch.audio.max_attempts > 10) return "challenge.audio.max_attempts must be between 1 and 10";
   const cg = ch.cognitive || {};
-  if (!Array.isArray(cg.families) || cg.families.length > 3) return "challenge.cognitive.families must contain at most 3 entries";
-  for (const fam of cg.families) if (!["hidden_clicks", "path_trace", "rotate_match"].includes(fam)) return `challenge.cognitive.families contains unsupported family "${fam}"`;
+  if (!Array.isArray(cg.families) || cg.families.length > 6) return "challenge.cognitive.families must contain at most 6 entries";
+  for (const fam of cg.families) if (!COGNITIVE_FAMILIES.includes(fam)) return `challenge.cognitive.families contains unsupported family "${fam}"`;
   if (new Set(cg.families).size !== cg.families.length) return "challenge.cognitive.families must not contain duplicates";
   if (!Number.isInteger(cg.chain) || cg.chain < 1 || cg.chain > 2) return "challenge.cognitive.chain must be 1 or 2";
   if (!Number.isInteger(cg.max_attempts) || cg.max_attempts < 1 || cg.max_attempts > 5) return "challenge.cognitive.max_attempts must be between 1 and 5";

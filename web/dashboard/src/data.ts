@@ -194,10 +194,20 @@ export interface AudioConfig {
 }
 export type CognitiveChain = 1 | 2;
 export const COGNITIVE_FAMILIES = [
-  { value: "hidden_clicks", label: "Hidden object count" },
-  { value: "path_trace", label: "Trace the line" },
-  { value: "rotate_match", label: "Match rotation" },
+  { value: "hidden_clicks", label: "Hidden object count", description: "Count how many hidden objects appear in the scene." },
+  { value: "path_trace", label: "Trace the line", description: "Follow a tangled line to find where it ends." },
+  { value: "rotate_match", label: "Match rotation", description: "Pick the shape that matches after it is rotated." },
+  { value: "click_order", label: "Order by size", description: "Click the shapes in order from smallest to largest." },
+  { value: "dot_count", label: "Count the shapes", description: "Count the shapes shown and choose the right number." },
+  { value: "block_fit", label: "Complete the pattern", description: "Choose the block that completes the pattern." },
 ] as const;
+export function validCognitiveFamilies(families: readonly string[]): boolean {
+  return (
+    families.length <= COGNITIVE_FAMILIES.length &&
+    new Set(families).size === families.length &&
+    families.every((f) => COGNITIVE_FAMILIES.some((x) => x.value === f))
+  );
+}
 export const COGNITIVE_CHAINS: { value: CognitiveChain; label: string }[] = [
   { value: 1, label: "Single puzzle" },
   { value: 2, label: "Two-puzzle chain" },

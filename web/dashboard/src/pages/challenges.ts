@@ -12,6 +12,7 @@ import {
   TEXT_FONTS,
   clone,
   defaultChallengeConfig,
+  validCognitiveFamilies,
   type ChallengeConfig,
 } from "../data";
 import { fmtNumber, parseHostnames, parseOrigins, parseIntStrict } from "../format";
@@ -192,8 +193,7 @@ export function mount(ctx: PageCtx): void {
     if (!int(c.text.max_attempts) || c.text.max_attempts < 1 || c.text.max_attempts > 10) errs.push("Text max attempts must be between 1 and 10.");
     if (!int(c.audio.length) || c.audio.length < 4 || c.audio.length > 8) errs.push("Audio length must be between 4 and 8.");
     if (!int(c.audio.max_attempts) || c.audio.max_attempts < 1 || c.audio.max_attempts > 10) errs.push("Audio max attempts must be between 1 and 10.");
-    const fam = c.cognitive.families;
-    if (fam.length > 3 || new Set(fam).size !== fam.length || fam.some((f) => !COGNITIVE_FAMILIES.some((x) => x.value === f))) errs.push("Choose valid cognitive puzzle families.");
+    if (!validCognitiveFamilies(c.cognitive.families)) errs.push("Choose valid cognitive puzzle families.");
     if (!int(c.cognitive.chain) || (c.cognitive.chain !== 1 && c.cognitive.chain !== 2)) errs.push("Cognitive chain must be 1 or 2.");
     if (!int(c.cognitive.max_attempts) || c.cognitive.max_attempts < 1 || c.cognitive.max_attempts > 5) errs.push("Cognitive max attempts must be between 1 and 5.");
     for (const e of originsParsed().errors) errs.push(e.message);
@@ -427,9 +427,10 @@ export function mount(ctx: PageCtx): void {
     );
 
     const cognitiveFamilies = chips({
-      options: COGNITIVE_FAMILIES.map((f) => ({ value: f.value as string, label: f.label })),
+      options: COGNITIVE_FAMILIES.map((f) => ({ value: f.value as string, label: f.label, description: f.description })),
       values: ch.cognitive.families,
       ariaLabel: "Cognitive puzzle families",
+      class: "chips--grid",
       onChange: (values) => {
         set((c) => (c.cognitive.families = values));
         cognitiveFamiliesGroup.setError(null);
@@ -438,7 +439,7 @@ export function mount(ctx: PageCtx): void {
     const cognitiveFamiliesGroup = groupBlock({
       label: "Puzzle families",
       control: cognitiveFamilies.el,
-      hint: "Choose one or more families, or leave empty to use all families.",
+      hint: "Choose one or more families, or leave empty to use all six.",
     });
     const cognitiveChain = segmented<string>({
       options: COGNITIVE_CHAINS.map((c) => ({ value: String(c.value), label: c.label })),
@@ -458,7 +459,7 @@ export function mount(ctx: PageCtx): void {
       "div",
       { class: "provider-block provider-block--wide" },
       h("div", { class: "provider-block__head" }, h("h3", { class: "provider-block__title", text: "Cognitive puzzles" }), h("span", { class: "provider-block__tag", text: "Visual" })),
-      h("p", { class: "provider-block__desc", text: "Procedural visual puzzles designed to resist vision agents: hidden object count, trace the line and match rotation." }),
+      h("p", { class: "provider-block__desc", text: "Procedural visual puzzles designed to resist vision agents: hidden object count, trace the line, match rotation, order by size, count the shapes and complete the pattern." }),
       cognitiveFamiliesGroup.el,
       h("div", { class: "field-row" }, cognitiveChainGroup.el, cognitiveAttemptsField),
     );

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { loginUI, resetMock, topAction } from "./helpers";
+import { loginAPI, loginUI, resetMock, topAction } from "./helpers";
 
 test.beforeEach(async ({ request }) => {
   await resetMock(request);
@@ -198,7 +198,22 @@ test("challenges: configures cognitive puzzles and validates max attempts", asyn
 
   const cog = provider(page, "Cognitive puzzles");
   await expect(cog).toBeVisible();
-  await expect(cog.getByRole("group", { name: "Cognitive puzzle families" }).locator(".chip")).toHaveCount(3);
+  const families = cog.getByRole("group", { name: "Cognitive puzzle families" });
+  const familyLabels: [string, string, string][] = [
+    ["Hidden object count", "hidden_clicks", "Count how many hidden objects appear in the scene."],
+    ["Trace the line", "path_trace", "Follow a tangled line to find where it ends."],
+    ["Match rotation", "rotate_match", "Pick the shape that matches after it is rotated."],
+    ["Order by size", "click_order", "Click the shapes in order from smallest to largest."],
+    ["Count the shapes", "dot_count", "Count the shapes shown and choose the right number."],
+    ["Complete the pattern", "block_fit", "Choose the block that completes the pattern."],
+  ];
+  await expect(families.locator(".chip")).toHaveCount(6);
+  for (const [label, value, desc] of familyLabels) {
+    const chip = families.locator(".chip", { hasText: label });
+    await expect(chip.locator("input")).toHaveValue(value);
+    await expect(chip).toContainText(desc);
+  }
+  await expect(cog.locator(".field__hint", { hasText: "leave empty to use all six" })).toBeVisible();
   await expect(cog.getByRole("radio", { name: "Single puzzle" })).toBeChecked();
   await expect(cog.getByLabel("Max attempts (1–5)")).toHaveValue("3");
 
@@ -207,8 +222,8 @@ test("challenges: configures cognitive puzzles and validates max attempts", asyn
     if (r.method() === "PATCH") patchCount += 1;
   });
   await force.selectOption("cognitive");
-  await cog.locator(".chip", { hasText: "Hidden object count" }).click();
-  await cog.locator(".chip", { hasText: "Trace the line" }).click();
+  for (const [label] of familyLabels) await families.locator(".chip", { hasText: label }).click();
+  for (const [label] of familyLabels) await expect(families.locator(".chip", { hasText: label }).locator("input")).toBeChecked();
   await cog.getByRole("radiogroup", { name: "Cognitive puzzle chain" }).getByText("Two-puzzle chain", { exact: true }).click();
   await cog.getByLabel("Max attempts (1–5)").fill("6");
   await page.locator(".save-bar").getByRole("button", { name: "Save changes" }).click();
@@ -225,7 +240,11 @@ test("challenges: configures cognitive puzzles and validates max attempts", asyn
   expect(Object.keys(body.config).sort()).toEqual(["challenge", "hostnames", "origins"]);
   expect(body.config.challenge.force_challenge).toBe("cognitive");
   expect(body.config.challenge.strong_order).toEqual(["cognitive", "image", "text"]);
-  expect(body.config.challenge.cognitive).toEqual({ families: ["hidden_clicks", "path_trace"], chain: 2, max_attempts: 4 });
+  expect(body.config.challenge.cognitive).toEqual({
+    families: familyLabels.map(([, value]) => value),
+    chain: 2,
+    max_attempts: 4,
+  });
   expect((await responsePromise).status()).toBe(200);
   await expect(page.locator(".toast").last()).toContainText("Challenge settings saved.");
   await expect(status).toContainText("All changes saved");
@@ -235,12 +254,42 @@ test("challenges: configures cognitive puzzles and validates max attempts", asyn
   await expect(page.locator(".toggle-row", { hasText: "Passive approval" })).toBeVisible();
   await expect(groupField(page, "Always require a challenge").locator("select")).toHaveValue("cognitive");
   const reloaded = provider(page, "Cognitive puzzles");
-  await expect(reloaded.locator(".chip", { hasText: "Hidden object count" }).locator("input")).toBeChecked();
-  await expect(reloaded.locator(".chip", { hasText: "Trace the line" }).locator("input")).toBeChecked();
-  await expect(reloaded.locator(".chip", { hasText: "Match rotation" }).locator("input")).not.toBeChecked();
+  for (const [label] of familyLabels) await expect(reloaded.locator(".chip", { hasText: label }).locator("input")).toBeChecked();
   await expect(reloaded.getByRole("radio", { name: "Two-puzzle chain" })).toBeChecked();
   await expect(reloaded.getByLabel("Max attempts (1–5)")).toHaveValue("4");
   await expect(groupField(page, "Strong verification order").locator(".chip", { hasText: "Cognitive puzzle" }).locator("input")).toBeChecked();
+
+  // No horizontal overflow at a narrow viewport.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(reloaded).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test("challenges: mock validates cognitive family lists", async ({ page }) => {
+  const csrf = await loginAPI(page);
+  const patchFamilies = (families: string[]) =>
+    page.request.patch("/api/v1/admin/sites/site_nimbus", {
+      headers: { "X-CSRF-Token": csrf },
+      data: { config: { challenge: { cognitive: { families, chain: 1, max_attempts: 3 } } } },
+    });
+  const tooMany = await patchFamilies(["hidden_clicks", "path_trace", "rotate_match", "click_order", "dot_count", "block_fit", "hidden_clicks"]);
+  expect(tooMany.status()).toBe(422);
+  expect((await tooMany.json()).error.message).toContain("at most 6 entries");
+  const dup = await patchFamilies(["hidden_clicks", "hidden_clicks"]);
+  expect(dup.status()).toBe(422);
+  expect((await dup.json()).error.message).toContain("must not contain duplicates");
+  const unknown = await patchFamilies(["bogus"]);
+  expect(unknown.status()).toBe(422);
+  expect((await unknown.json()).error.message).toContain('unsupported family "bogus"');
+  const ok = await patchFamilies(["hidden_clicks", "path_trace", "rotate_match", "click_order", "dot_count", "block_fit"]);
+  expect(ok.status()).toBe(200);
+  const detail = await page.request.get("/api/v1/admin/sites/site_nimbus");
+  expect((await detail.json()).config.challenge.cognitive).toEqual({
+    families: ["hidden_clicks", "path_trace", "rotate_match", "click_order", "dot_count", "block_fit"],
+    chain: 1,
+    max_attempts: 3,
+  });
 });
 
 // ---------------------------------------------------------------------------

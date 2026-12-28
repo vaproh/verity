@@ -482,10 +482,11 @@ export function segmented<T extends string>(opts: SegmentedOpts<T>): SegmentedHa
 // ---------------------------------------------------------------------------
 
 export interface ChipsOpts<T extends string> {
-  options: { value: T; label: string }[];
+  options: { value: T; label: string; description?: string }[];
   values: T[];
   onChange: (values: T[]) => void;
   ariaLabel: string;
+  class?: string;
 }
 
 export interface ChipsHandle<T extends string> {
@@ -497,7 +498,7 @@ export interface ChipsHandle<T extends string> {
 export function chips<T extends string>(opts: ChipsOpts<T>): ChipsHandle<T> {
   const selected = new Set<string>(opts.values);
   const boxes: { value: T; input: HTMLInputElement }[] = [];
-  const root = h("div", { class: "chips", attrs: { role: "group", "aria-label": opts.ariaLabel } });
+  const root = h("div", { class: opts.class ? `chips ${opts.class}` : "chips", attrs: { role: "group", "aria-label": opts.ariaLabel } });
   const emit = (): void => {
     opts.onChange(boxes.filter((b) => b.input.checked).map((b) => b.value));
   };
@@ -506,7 +507,10 @@ export function chips<T extends string>(opts: ChipsOpts<T>): ChipsHandle<T> {
     cb.checked = selected.has(o.value);
     cb.addEventListener("change", emit);
     boxes.push({ value: o.value, input: cb });
-    root.append(h("label", { class: "chip" }, cb, h("span", { class: "chip__inner" }, icon("check", 13, "chip__check"), h("span", { text: o.label }))));
+    const text = o.description
+      ? h("span", { class: "chip__stack" }, h("span", { class: "chip__label", text: o.label }), h("span", { class: "chip__desc", text: o.description }))
+      : h("span", { text: o.label });
+    root.append(h("label", { class: "chip" }, cb, h("span", { class: "chip__inner" }, icon("check", 13, "chip__check"), text)));
   }
   const set = (values: T[]): void => {
     const next = new Set<string>(values);

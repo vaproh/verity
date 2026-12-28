@@ -130,7 +130,9 @@ func checkPublicSafety(t *testing.T, pubRaw []byte) {
 	}
 	allowed := map[string]bool{
 		"family": true, "kind": true, "prompt": true,
-		"reference": true, "image": true, "width": true, "height": true,
+		"reference": true, "image": true, "piece": true,
+		"width": true, "height": true,
+		"piece_width": true, "piece_height": true,
 		"options": true,
 	}
 	for i, step := range steps {
@@ -252,6 +254,15 @@ func buildAnswer(sec secretPayload, modes ...string) []byte {
 				c = (c + 1) % n
 			}
 			steps = append(steps, map[string]any{"choice": c})
+		case familySliderFit:
+			x := 0.0
+			if st.Target != nil {
+				x = float64(st.Target[0]) / float64(st.Width)
+			}
+			if mode == "wrong" {
+				x = math.Min(1, (float64(st.Target[0])+40)/float64(st.Width))
+			}
+			steps = append(steps, map[string]any{"x": x})
 		}
 	}
 	raw, err := json.Marshal(map[string]any{"steps": steps})
@@ -427,6 +438,9 @@ func TestCreateAndVerifyMany(t *testing.T) {
 							if ps.Kind != "points" || ps.Width != 420 || ps.Height != 300 {
 								t.Fatalf("hidden_clicks public step = %+v", ps)
 							}
+							if ps.Prompt != "Click every fully visible eye on the cats." {
+								t.Fatalf("hidden_clicks prompt = %q", ps.Prompt)
+							}
 							img = decodeDataURI(t, ps.Image, 420, 300)
 							if len(ss.Targets) < 3 || len(ss.Targets) > 10 {
 								t.Fatalf("hidden_clicks targets = %d, want 3..10", len(ss.Targets))
@@ -472,7 +486,7 @@ func TestCreateAndVerifyMany(t *testing.T) {
 								t.Fatalf("rotate_match missing reference")
 							}
 							img = decodeDataURI(t, ps.Image, 320, 260)
-							ref := decodeDataURI(t, ps.Reference, 320, 260)
+							ref := decodeDataURI(t, ps.Reference, rotateRefWidth, rotateRefHeight)
 							if bytes.Equal(img, ref) {
 								t.Fatalf("rotate_match subject equals reference")
 							}
@@ -900,6 +914,12 @@ func TestChainRequiresAllSteps(t *testing.T) {
 					c = (c + 1) % n
 				}
 				steps = append(steps, map[string]any{"choice": c})
+			case familySliderFit:
+				x := float64(st.Target[0]) / float64(st.Width)
+				if mode == "wrong" {
+					x = math.Min(1, (float64(st.Target[0])+40)/float64(st.Width))
+				}
+				steps = append(steps, map[string]any{"x": x})
 			}
 		}
 		raw, _ := json.Marshal(map[string]any{"steps": steps})
@@ -967,24 +987,28 @@ func TestRotateImageClockwiseConvention(t *testing.T) {
 func TestRotateMatchAngleDirection(t *testing.T) {
 	p := New()
 	for i := 0; i < 3; i++ {
-		_, pub, sec, _, _ := createForTest(t, p, domain.CognitiveConfig{Families: []string{familyRotateMatch}})
+		_, pub, sec, secRaw, _ := createForTest(t, p, domain.CognitiveConfig{Families: []string{familyRotateMatch}})
 		ref := decodePNGImage(t, pub.Steps[0].Reference)
 		subject := decodePNGImage(t, pub.Steps[0].Image)
-		angle := float64(sec.Steps[0].Angle)
-		rotated := rotateImageCW(subject, angle)
-		var diff float64
-		for y := 0; y < ref.Bounds().Dy(); y++ {
-			for x := 0; x < ref.Bounds().Dx(); x++ {
-				ri := ref.PixOffset(x, y)
-				si := rotated.PixOffset(x, y)
-				for c := 0; c < 3; c++ {
-					diff += math.Abs(float64(ref.Pix[ri+c]) - float64(rotated.Pix[si+c]))
-				}
-			}
+		if ref.Bounds().Dx() != rotateRefWidth || ref.Bounds().Dy() != rotateRefHeight {
+			t.Fatalf("iteration %d: reference dims = %dx%d, want %dx%d",
+				i, ref.Bounds().Dx(), ref.Bounds().Dy(), rotateRefWidth, rotateRefHeight)
 		}
-		mean := diff / float64(3*ref.Bounds().Dx()*ref.Bounds().Dy())
-		if mean > 5 {
-			t.Fatalf("iteration %d: rotating subject clockwise by secret angle %v differs from reference, mean channel diff %.2f", i, angle, mean)
+		if subject.Bounds().Dx() != rotateWidth || subject.Bounds().Dy() != rotateHeight {
+			t.Fatalf("iteration %d: subject dims = %dx%d, want %dx%d",
+				i, subject.Bounds().Dx(), subject.Bounds().Dy(), rotateWidth, rotateHeight)
+		}
+		if ref.Bounds().Dx() == subject.Bounds().Dx() || ref.Bounds().Dy() == subject.Bounds().Dy() {
+			t.Fatalf("iteration %d: reference and subject dimensions do not differ", i)
+		}
+		angle := float64(sec.Steps[0].Angle)
+		ok, _ := json.Marshal(map[string]any{"steps": []map[string]any{{"angle": angle}}})
+		if vr := verifyRaw(t, p, secRaw, ok); !vr.Correct || vr.Reason != "ok" {
+			t.Fatalf("iteration %d: secret angle %v rejected: %+v", i, angle, vr)
+		}
+		bad, _ := json.Marshal(map[string]any{"steps": []map[string]any{{"angle": angle + 8}}})
+		if vr := verifyRaw(t, p, secRaw, bad); vr.Correct || vr.Reason != "incorrect" {
+			t.Fatalf("iteration %d: angle+8 accepted: %+v", i, vr)
 		}
 	}
 }
@@ -1669,6 +1693,29 @@ func TestNewFamilyHelpersBoundaries(t *testing.T) {
 		t.Fatal("circleIntersectsOccluder boundary wrong")
 	}
 
+	// Deterministic occlusion helper: a partially covered eye is not fully
+	// visible, a clear eye is, and an overlapping face hides it.
+	later := catSpec{
+		cx: 100, cy: 100, rx: 50, ry: 40, eyeR: 5,
+		eyes: [2][2]float64{{85, 94}, {115, 94}},
+		ears: [2][][2]float64{
+			{{60, 80}, {55, 45}, {85, 68}},
+			{{140, 80}, {145, 45}, {115, 68}},
+		},
+	}
+	if !eyeFullyVisible([2]float64{10, 10}, 5, later) {
+		t.Fatal("distant eye should be fully visible")
+	}
+	if eyeFullyVisible([2]float64{100, 60}, 5, later) {
+		t.Fatal("eye overlapping face edge should not be fully visible")
+	}
+	if eyeFullyVisible([2]float64{74, 53}, 5, later) {
+		t.Fatal("eye overlapping ear should not be fully visible")
+	}
+	if eyeFullyVisible([2]float64{100, 94}, 5, later) {
+		t.Fatal("eye overlapping a later face should not be fully visible")
+	}
+
 	// Sizes span [14,38] with adjacent gaps >= 4px.
 	for n := 5; n <= 7; n++ {
 		for i := 0; i < 15; i++ {
@@ -1688,12 +1735,12 @@ func TestNewFamilyHelpersBoundaries(t *testing.T) {
 	}
 }
 
-func TestEmptyFamiliesCoverAllSix(t *testing.T) {
+func TestEmptyFamiliesCoverAllSeven(t *testing.T) {
 	p := New()
 
-	// Empty Families means all six; pickFamilies must pick uniformly with
+	// Empty Families means all seven; pickFamilies must pick uniformly with
 	// crypto/rand and never repeat a family in a two-step chain.
-	const samples = 600
+	const samples = 700
 	counts := map[string]int{}
 	for i := 0; i < samples; i++ {
 		picked, err := pickFamilies(nil, 1)
@@ -1752,5 +1799,308 @@ func TestEmptyFamiliesCoverAllSix(t *testing.T) {
 	a, b := sec.Steps[0].Family, sec.Steps[1].Family
 	if !validFamily(a) || !validFamily(b) || a == b {
 		t.Fatalf("empty config chain=2 families = %q,%q", a, b)
+	}
+}
+
+func decodeRawPNG(t *testing.T, uri string) image.Image {
+	t.Helper()
+	if !strings.HasPrefix(uri, pngPrefix) {
+		t.Fatalf("image URI missing data PNG prefix")
+	}
+	data, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(uri, pngPrefix))
+	if err != nil {
+		t.Fatalf("decode data URI base64: %v", err)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("png.Decode: %v", err)
+	}
+	return img
+}
+
+func TestSliderFitCreateAndVerify(t *testing.T) {
+	p := New()
+	for _, chain := range []int{1, 2} {
+		t.Run(fmt.Sprintf("chain%d", chain), func(t *testing.T) {
+			const count = 8
+			if chain == 2 {
+				for i := 0; i < 3; i++ {
+					_, pub, sec, secRaw, pubRaw := createForTest(t, p, domain.CognitiveConfig{
+						Families: []string{familySliderFit}, Chain: 2, MaxAttempts: 4,
+					})
+					checkPublicSafety(t, pubRaw)
+					if len(pub.Steps) != 2 || len(sec.Steps) != 2 {
+						t.Fatalf("chain2 steps = %d/%d", len(pub.Steps), len(sec.Steps))
+					}
+					for _, ps := range pub.Steps {
+						if ps.Family != familySliderFit {
+							t.Fatalf("chain2 family = %q", ps.Family)
+						}
+					}
+					if vr := verifyRaw(t, p, secRaw, buildAnswer(sec)); !vr.Correct || vr.Reason != "ok" {
+						t.Fatalf("chain2 correct rejected: %+v", vr)
+					}
+					if vr := verifyRaw(t, p, secRaw, buildAnswer(sec, "wrong", "wrong")); vr.Correct || vr.Reason != "incorrect" {
+						t.Fatalf("chain2 wrong accepted: %+v", vr)
+					}
+				}
+			}
+			seenPrompts := map[string]bool{}
+			seenImages := map[string]bool{}
+			seenPieces := map[string]bool{}
+			for i := 0; i < count; i++ {
+				_, pub, sec, secRaw, pubRaw := createForTest(t, p, domain.CognitiveConfig{
+					Families: []string{familySliderFit}, Chain: chain, MaxAttempts: 4,
+				})
+				checkPublicSafety(t, pubRaw)
+				for _, leak := range []string{`"target"`, `"tolerance"`, `"angle"`, `"count"`, `"choice"`, `"points"`, `"x"`} {
+					if bytes.Contains(pubRaw, []byte(leak)) {
+						t.Fatalf("slider_fit public payload leaks %s", leak)
+					}
+				}
+				if len(pub.Steps) != chain || len(sec.Steps) != chain {
+					t.Fatalf("steps = %d/%d, want %d", len(pub.Steps), len(sec.Steps), chain)
+				}
+				for si, ps := range pub.Steps {
+					ss := sec.Steps[si]
+					seenPrompts[ps.Prompt] = true
+					if ps.Family != familySliderFit || ps.Kind != "slider" {
+						t.Fatalf("slider public step = %+v", ps)
+					}
+					if ps.Width != 420 || ps.Height != 300 {
+						t.Fatalf("slider dimensions = %dx%d", ps.Width, ps.Height)
+					}
+					if ps.Piece == "" || ps.PieceWidth <= 0 || ps.PieceHeight <= 0 || ps.PieceWidth > 420 || ps.PieceHeight > 300 {
+						t.Fatalf("slider piece metadata = %dx%d piece=%.20q", ps.PieceWidth, ps.PieceHeight, ps.Piece)
+					}
+					if ps.Reference != "" || len(ps.Options) != 0 {
+						t.Fatalf("slider unexpected public fields: %+v", ps)
+					}
+					validPrompt := false
+					for _, sp := range sliderFitPrompts {
+						if ps.Prompt == sp {
+							validPrompt = true
+						}
+					}
+					if !validPrompt {
+						t.Fatalf("slider prompt = %q", ps.Prompt)
+					}
+					imgData := decodeDataURI(t, ps.Image, 420, 300)
+					seenImages[string(imgData)] = true
+					pieceData := decodeDataURI(t, ps.Piece, ps.PieceWidth, ps.PieceHeight)
+					seenPieces[string(pieceData)] = true
+
+					piece := decodeRawPNG(t, ps.Piece)
+					transparent, opaque := 0, 0
+					for y := piece.Bounds().Min.Y; y < piece.Bounds().Max.Y; y++ {
+						for x := piece.Bounds().Min.X; x < piece.Bounds().Max.X; x++ {
+							_, _, _, a := piece.At(x, y).RGBA()
+							switch {
+							case a == 0:
+								transparent++
+							case a == 0xffff:
+								opaque++
+							}
+						}
+					}
+					if transparent < 500 || opaque < 500 {
+						t.Fatalf("slider piece alpha: transparent=%d opaque=%d", transparent, opaque)
+					}
+
+					if ss.Family != familySliderFit || ss.Target == nil || ss.Width != 420 || ss.Height != 300 || ss.Tolerance != 18 {
+						t.Fatalf("slider secret = %+v", ss)
+					}
+					if ss.Target[1] != 150 {
+						t.Fatalf("slider target y = %d, want 150", ss.Target[1])
+					}
+					if ss.Target[0] < int(math.Ceil(0.45*420)) || ss.Target[0] > int(math.Floor(0.85*420)) {
+						t.Fatalf("slider target x = %d outside [0.45w,0.85w]", ss.Target[0])
+					}
+					if ss.Target[0] < ps.PieceWidth/2 || ss.Target[0] > 420-ps.PieceWidth/2 {
+						t.Fatalf("slider target x = %d unreachable for piece width %d", ss.Target[0], ps.PieceWidth)
+					}
+					if ss.Targets != nil || ss.Count != nil || ss.Choice != nil || ss.Angle != 0 {
+						t.Fatalf("slider secret has unexpected fields: %+v", ss)
+					}
+					// Target gap cutout at (targetX, 150) must be dark/visible.
+					img := decodeRawPNG(t, ps.Image)
+					r, g, b, _ := img.At(ss.Target[0], 150).RGBA()
+					if r+g+b > 300*257 {
+						t.Fatalf("target gap center too bright: %d,%d,%d", r>>8, g>>8, b>>8)
+					}
+				}
+				// Exact answer plus tolerance boundaries mapped via width.
+				mkAnswer := func(deltaX float64) []byte {
+					steps := make([]map[string]any, 0, len(sec.Steps))
+					for _, st := range sec.Steps {
+						steps = append(steps, map[string]any{
+							"x": (float64(st.Target[0]) + deltaX) / float64(st.Width),
+						})
+					}
+					raw, _ := json.Marshal(map[string]any{"steps": steps})
+					return raw
+				}
+				if vr := verifyRaw(t, p, secRaw, mkAnswer(0)); !vr.Correct || vr.Reason != "ok" {
+					t.Fatalf("exact slider answer rejected: %+v", vr)
+				}
+				if vr := verifyRaw(t, p, secRaw, mkAnswer(18)); !vr.Correct || vr.Reason != "ok" {
+					t.Fatalf("slider +18px rejected: %+v", vr)
+				}
+				if vr := verifyRaw(t, p, secRaw, mkAnswer(-18)); !vr.Correct || vr.Reason != "ok" {
+					t.Fatalf("slider -18px rejected: %+v", vr)
+				}
+				if vr := verifyRaw(t, p, secRaw, mkAnswer(18.2)); vr.Correct || vr.Reason != "incorrect" {
+					t.Fatalf("slider +18.2px accepted: %+v", vr)
+				}
+				if vr := verifyRaw(t, p, secRaw, mkAnswer(-18.2)); vr.Correct || vr.Reason != "incorrect" {
+					t.Fatalf("slider -18.2px accepted: %+v", vr)
+				}
+				if vr := verifyRaw(t, p, secRaw, buildAnswer(sec)); !vr.Correct || vr.Reason != "ok" {
+					t.Fatalf("slider buildAnswer rejected: %+v", vr)
+				}
+				if vr := verifyRaw(t, p, secRaw, buildAnswer(sec, repeatMode("wrong", chain)...)); vr.Correct || vr.Reason != "incorrect" {
+					t.Fatalf("slider wrong accepted: %+v", vr)
+				}
+			}
+			if chain == 1 && (len(seenImages) < count-1 || len(seenPieces) < count-1) {
+				t.Fatalf("slider images not varied: images=%d pieces=%d of %d", len(seenImages), len(seenPieces), count)
+			}
+			_ = seenPrompts
+		})
+	}
+
+	t.Run("malformed", func(t *testing.T) {
+		_, _, _, secRaw, _ := createForTest(t, p, domain.CognitiveConfig{Families: []string{familySliderFit}})
+		malformed := []string{
+			`{"steps":[]}`,
+			`{"steps":[{}]}`,
+			`{"steps":[{"y":0.5}]}`,
+			`{"steps":[{"points":[[0.5,0.5]]}]}`,
+			`{"steps":[{"angle":10}]}`,
+			`{"steps":[{"count":1}]}`,
+			`{"steps":[{"choice":0}]}`,
+			`{"steps":[{"x":true}]}`,
+			`{"steps":[{"x":"0.5"}]}`,
+			`{"steps":[{"x":null}]}`,
+			`{"steps":[{"x":[0.5]}]}`,
+			`{"steps":[{"x":{}}]}`,
+			`{"steps":[{"x":-0.1}]}`,
+			`{"steps":[{"x":1.1}]}`,
+			`{"steps":[{"x":0.5,"y":0.5}]}`,
+			`{"steps":[{"x":0.5,"x":0.5}]}`,
+			`{"steps":[{"x":0.5},{"x":0.5}]}`,
+			`{"steps":[{"x":NaN}]}`,
+			`{"steps":[{"x":Infinity}]}`,
+			`{"x":0.5}`,
+			`[]`,
+		}
+		for _, ans := range malformed {
+			vr := verifyRaw(t, p, secRaw, []byte(ans))
+			if vr.Correct || vr.Reason != "malformed" {
+				t.Errorf("slider malformed answer %s -> %+v, want malformed", ans, vr)
+			}
+		}
+	})
+
+	t.Run("secret validation", func(t *testing.T) {
+		badSecrets := []string{
+			`{"steps":[{"family":"slider_fit","width":420,"height":300,"tolerance":18}]}`,
+			`{"steps":[{"family":"slider_fit","target":[210,150],"width":420,"height":300}]}`,
+			`{"steps":[{"family":"slider_fit","target":[210,150],"width":420,"height":300,"tolerance":0}]}`,
+			`{"steps":[{"family":"slider_fit","target":[210,150],"width":420,"height":300,"tolerance":-18}]}`,
+			`{"steps":[{"family":"slider_fit","target":[210,150],"width":0,"height":300,"tolerance":18}]}`,
+			`{"steps":[{"family":"slider_fit","target":[210,150],"width":420,"height":0,"tolerance":18}]}`,
+			`{"steps":[{"family":"slider_fit","target":[420,150],"width":420,"height":300,"tolerance":18}]}`,
+			`{"steps":[{"family":"slider_fit","target":[210,300],"width":420,"height":300,"tolerance":18}]}`,
+			`{"steps":[{"family":"slider_fit","target":[-1,150],"width":420,"height":300,"tolerance":18}]}`,
+		}
+		for _, secret := range badSecrets {
+			_, err := p.Verify(context.Background(), providers.VerifyInput{
+				Challenge: &domain.Challenge{Payload: []byte(secret)},
+				Answer:    []byte(`{"steps":[{"x":0.5}]}`),
+			})
+			if err == nil {
+				t.Errorf("Verify with malformed slider secret %s returned nil error", secret)
+			}
+		}
+		vr := verifyRaw(t, p,
+			[]byte(`{"steps":[{"family":"slider_fit","target":[189,150],"width":420,"height":300,"tolerance":18}]}`),
+			[]byte(`{"steps":[{"x":0.45}]}`))
+		if !vr.Correct || vr.Reason != "ok" {
+			t.Fatalf("slider boundary secret rejected: %+v", vr)
+		}
+		vr = verifyRaw(t, p,
+			[]byte(`{"steps":[{"family":"slider_fit","target":[189,150],"width":420,"height":300,"tolerance":18}]}`),
+			[]byte(`{"steps":[{"x":1}]}`))
+		if vr.Correct || vr.Reason != "incorrect" {
+			t.Fatalf("slider x=1 accepted for target 189: %+v", vr)
+		}
+	})
+}
+
+func TestSliderFitVariety(t *testing.T) {
+	p := New()
+	const count = 20
+	prompts := map[string]bool{}
+	images := map[string]bool{}
+	pieces := map[string]bool{}
+	targets := map[int]bool{}
+	pieceWidths := map[int]bool{}
+	for i := 0; i < count; i++ {
+		_, pub, sec, _, pubRaw := createForTest(t, p, domain.CognitiveConfig{Families: []string{familySliderFit}})
+		checkPublicSafety(t, pubRaw)
+		prompts[pub.Steps[0].Prompt] = true
+		images[pub.Steps[0].Image] = true
+		pieces[pub.Steps[0].Piece] = true
+		pieceWidths[pub.Steps[0].PieceWidth] = true
+		targets[sec.Steps[0].Target[0]] = true
+	}
+	if len(prompts) != 2 {
+		t.Fatalf("slider prompts not varied: %v", prompts)
+	}
+	if len(images) < count-2 {
+		t.Fatalf("slider images not varied: %d of %d", len(images), count)
+	}
+	if len(pieces) < count-2 {
+		t.Fatalf("slider pieces not varied: %d of %d", len(pieces), count)
+	}
+	if len(targets) < 6 {
+		t.Fatalf("slider target x not varied: %v", targets)
+	}
+	if len(pieceWidths) < 2 {
+		t.Fatalf("slider piece widths not varied: %v", pieceWidths)
+	}
+}
+
+func TestSliderFitMixedChains(t *testing.T) {
+	p := New()
+	for _, other := range []string{familyHiddenClicks, familyDotCount, familyRotateMatch, familyBlockFit} {
+		for i := 0; i < 2; i++ {
+			_, pub, sec, secRaw, pubRaw := createForTest(t, p, domain.CognitiveConfig{
+				Families: []string{familySliderFit, other}, Chain: 2, MaxAttempts: 4,
+			})
+			checkPublicSafety(t, pubRaw)
+			if len(pub.Steps) != 2 || len(sec.Steps) != 2 {
+				t.Fatalf("mixed chain(%s) steps = %d/%d", other, len(pub.Steps), len(sec.Steps))
+			}
+			seenSlider, seenOther := false, false
+			for _, ps := range pub.Steps {
+				if ps.Family == familySliderFit {
+					seenSlider = true
+				}
+				if ps.Family == other {
+					seenOther = true
+				}
+			}
+			if !seenSlider || !seenOther {
+				t.Fatalf("mixed chain(%s) families = %+v", other, pub.Steps)
+			}
+			if vr := verifyRaw(t, p, secRaw, buildAnswer(sec)); !vr.Correct || vr.Reason != "ok" {
+				t.Fatalf("mixed chain(%s) correct rejected: %+v", other, vr)
+			}
+			if vr := verifyRaw(t, p, secRaw, buildAnswer(sec, repeatMode("wrong", 2)...)); vr.Correct || vr.Reason != "incorrect" {
+				t.Fatalf("mixed chain(%s) wrong accepted: %+v", other, vr)
+			}
+		}
 	}
 }

@@ -6,6 +6,8 @@ export const WIDGET_PATH = fileURLToPath(new URL("../dist/widget.js", import.met
 export const WASM_PATH = fileURLToPath(new URL("../dist/widget-pq.wasm", import.meta.url));
 export const WASM_BYTES = readFileSync(WASM_PATH);
 export const WIDGET_CODE = () => readFileSync(WIDGET_PATH, "utf8");
+export const SEQUENCE_GIF_DATA_URL =
+  "data:image/gif;base64," + readFileSync(fileURLToPath(new URL("./fixtures/sequence.gif", import.meta.url))).toString("base64");
 
 export function jsonResponse(status, body, headers = {}) {
   const h = new Headers();

@@ -85,6 +85,13 @@ const en = {
   cogSliderGroup: "Fit the puzzle piece",
   cogCountLabel: "Count answer",
   cogRemovePoint: "Remove point {n}",
+  cogSequencePrompt: "Watch the tiles light up in order, then click them in the same order.",
+  cogSequenceWatch: "Watch the tiles…",
+  cogSequenceReady: "Now click the tiles in the same order.",
+  cogSeqGrid: "Tile grid",
+  cogSeqTile: "Tile {n}",
+  cogSeqTilePicked: "Tile {n}, pick {p}",
+  cogSeqReplayLabel: "Replay the tile sequence",
 };
 
 export type StringKey = keyof typeof en;
@@ -174,6 +181,13 @@ const hi: Record<StringKey, string> = {
   cogSliderGroup: "पहेली का टुकड़ा फ़िट करें",
   cogCountLabel: "गणना उत्तर",
   cogRemovePoint: "बिंदु {n} हटाएँ",
+  cogSequencePrompt: "टाइलों को क्रम में जलते हुए देखें, फिर उन्हीं को उसी क्रम में क्लिक करें।",
+  cogSequenceWatch: "टाइलों को देखें…",
+  cogSequenceReady: "अब टाइलों को उसी क्रम में क्लिक करें।",
+  cogSeqGrid: "टाइल ग्रिड",
+  cogSeqTile: "टाइल {n}",
+  cogSeqTilePicked: "टाइल {n}, चयन {p}",
+  cogSeqReplayLabel: "टाइल क्रम फिर से चलाएँ",
 };
 
 const es: Record<StringKey, string> = {
@@ -261,6 +275,13 @@ const es: Record<StringKey, string> = {
   cogSliderGroup: "Encaja la pieza del rompecabezas",
   cogCountLabel: "Respuesta de recuento",
   cogRemovePoint: "Quitar punto {n}",
+  cogSequencePrompt: "Observa los mosaicos iluminarse en orden y luego haz clic en ellos en el mismo orden.",
+  cogSequenceWatch: "Observa los mosaicos…",
+  cogSequenceReady: "Ahora haz clic en los mosaicos en el mismo orden.",
+  cogSeqGrid: "Cuadrícula de mosaicos",
+  cogSeqTile: "Mosaico {n}",
+  cogSeqTilePicked: "Mosaico {n}, elección {p}",
+  cogSeqReplayLabel: "Reproducir de nuevo la secuencia de mosaicos",
 };
 
 const fr: Record<StringKey, string> = {
@@ -348,6 +369,13 @@ const fr: Record<StringKey, string> = {
   cogSliderGroup: "Placez la pièce du puzzle",
   cogCountLabel: "Réponse au comptage",
   cogRemovePoint: "Supprimer le point {n}",
+  cogSequencePrompt: "Regardez les tuiles s’allumer dans l’ordre, puis cliquez-les dans le même ordre.",
+  cogSequenceWatch: "Regardez les tuiles…",
+  cogSequenceReady: "Cliquez maintenant sur les tuiles dans le même ordre.",
+  cogSeqGrid: "Grille de tuiles",
+  cogSeqTile: "Tuile {n}",
+  cogSeqTilePicked: "Tuile {n}, choix {p}",
+  cogSeqReplayLabel: "Rejouer la séquence de tuiles",
 };
 
 const de: Record<StringKey, string> = {
@@ -435,6 +463,13 @@ const de: Record<StringKey, string> = {
   cogSliderGroup: "Puzzleteil einpassen",
   cogCountLabel: "Zählantwort",
   cogRemovePoint: "Punkt {n} entfernen",
+  cogSequencePrompt: "Sieh dir an, wie die Kacheln der Reihe nach aufleuchten, und klicke sie dann in derselben Reihenfolge an.",
+  cogSequenceWatch: "Kacheln beobachten…",
+  cogSequenceReady: "Klicke jetzt die Kacheln in derselben Reihenfolge an.",
+  cogSeqGrid: "Kachelraster",
+  cogSeqTile: "Kachel {n}",
+  cogSeqTilePicked: "Kachel {n}, Auswahl {p}",
+  cogSeqReplayLabel: "Kachelfolge erneut abspielen",
 };
 
 const pt: Record<StringKey, string> = {
@@ -522,6 +557,13 @@ const pt: Record<StringKey, string> = {
   cogSliderGroup: "Encaixe a peça do quebra-cabeça",
   cogCountLabel: "Resposta da contagem",
   cogRemovePoint: "Remover ponto {n}",
+  cogSequencePrompt: "Observe os blocos acenderem em ordem e depois clique neles na mesma ordem.",
+  cogSequenceWatch: "Observe os blocos…",
+  cogSequenceReady: "Agora clique nos blocos na mesma ordem.",
+  cogSeqGrid: "Grade de blocos",
+  cogSeqTile: "Bloco {n}",
+  cogSeqTilePicked: "Bloco {n}, escolha {p}",
+  cogSeqReplayLabel: "Reproduzir novamente a sequência de blocos",
 };
 
 export const LOCALES: Record<LocaleCode, Record<StringKey, string>> = { en, hi, es, fr, de, pt };

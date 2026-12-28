@@ -69,8 +69,8 @@ type TriggerMode = "inline" | "floating";
 type UiState = "loading" | "idle" | "challenge" | "success" | "expired" | "exhausted" | "error";
 type RetryAction = "create" | "verify";
 type PqOutcome = { ok: true; answer: string } | { ok: false; reason: "cancelled" | "unavailable" | "failed" };
-type CogFamily = "hidden_clicks" | "path_trace" | "rotate_match" | "click_order" | "dot_count" | "block_fit" | "slider_fit";
-type CogKind = "points" | "point" | "rotate" | "order" | "count" | "choose" | "slider";
+type CogFamily = "hidden_clicks" | "path_trace" | "rotate_match" | "click_order" | "dot_count" | "block_fit" | "slider_fit" | "sequence_recall";
+type CogKind = "points" | "point" | "rotate" | "order" | "count" | "choose" | "slider" | "sequence";
 type CogPoint = [number, number];
 interface CogStep {
   family: CogFamily;
@@ -82,10 +82,14 @@ interface CogStep {
   piece?: string;
   piece_width?: number;
   piece_height?: number;
+  grid_rows?: number;
+  grid_cols?: number;
+  sequence_length?: number;
+  duration_ms?: number;
   width: number;
   height: number;
 }
-type CogStepAnswer = { points: CogPoint[] } | { angle: number } | { count: number } | { choice: number } | { x: number };
+type CogStepAnswer = { points: CogPoint[] } | { angle: number } | { count: number } | { choice: number } | { x: number } | { sequence: number[] };
 
 interface ServerConfig {
   widget?: Record<string, unknown>;
@@ -473,6 +477,9 @@ class Widget implements VerityInstance {
   private cogAngle = 0;
   private cogChoice = -1;
   private cogSlider = 0;
+  private cogSeq: number[] = [];
+  private cogSeqUntil = 0;
+  private seqTimer: number | null = null;
 
   constructor(host: HTMLElement, options: VerityOptions) {
     this.el = host;
@@ -568,6 +575,7 @@ class Widget implements VerityInstance {
     this.abort?.abort();
     this.abort = null;
     this.stopTick();
+    this.clearSeqTimer();
     this.clearTokenTimer();
     this.terminateWorker();
     try {
@@ -958,6 +966,7 @@ class Widget implements VerityInstance {
     this.abort?.abort();
     this.abort = null;
     this.stopTick();
+    this.clearSeqTimer();
     this.terminateWorker();
     this.inFlight = false;
     this.verifying = false;
@@ -983,6 +992,7 @@ class Widget implements VerityInstance {
     this.abort?.abort();
     this.abort = null;
     this.stopTick();
+    this.clearSeqTimer();
     this.terminateWorker();
     this.inFlight = true;
     this.verifying = false;
@@ -1207,7 +1217,8 @@ class Widget implements VerityInstance {
             family !== "click_order" &&
             family !== "dot_count" &&
             family !== "block_fit" &&
-            family !== "slider_fit"
+            family !== "slider_fit" &&
+            family !== "sequence_recall"
           ) {
             return null;
           }
@@ -1224,6 +1235,8 @@ class Widget implements VerityInstance {
               ? "count"
               : family === "slider_fit"
               ? "slider"
+              : family === "sequence_recall"
+              ? "sequence"
               : "choose";
           if (s.kind !== undefined && s.kind !== kind) return null;
           const image = safeMediaUrl(s.image, "image", this.apiRoot);
@@ -1262,6 +1275,27 @@ class Widget implements VerityInstance {
               piece_height: pieceHeight,
               width,
               height,
+            });
+          } else if (family === "sequence_recall") {
+            const rows = s.grid_rows;
+            const cols = s.grid_cols;
+            const seqLen = s.sequence_length;
+            const dur = s.duration_ms;
+            if (typeof rows !== "number" || !Number.isInteger(rows) || rows < 1 || rows > 8) return null;
+            if (typeof cols !== "number" || !Number.isInteger(cols) || cols < 1 || cols > 8) return null;
+            if (typeof seqLen !== "number" || !Number.isInteger(seqLen) || seqLen < 1 || seqLen > rows * cols) return null;
+            if (typeof dur !== "number" || !Number.isInteger(dur) || dur < 0 || dur > 60000) return null;
+            steps.push({
+              family,
+              kind,
+              prompt,
+              image,
+              width,
+              height,
+              grid_rows: rows,
+              grid_cols: cols,
+              sequence_length: seqLen,
+              duration_ms: dur,
             });
           } else {
             steps.push({ family, kind, prompt, image, width, height });
@@ -1302,6 +1336,9 @@ class Widget implements VerityInstance {
     this.cogAngle = 0;
     this.cogChoice = -1;
     this.cogSlider = 0;
+    this.cogSeq = [];
+    this.cogSeqUntil = 0;
+    this.clearSeqTimer();
     this.verifying = false;
     this.hadFocusForVerify = false;
     this.audioPlaying = false;
@@ -1316,6 +1353,8 @@ class Widget implements VerityInstance {
       this.enterExpired();
       return;
     }
+    const firstCog = this.cogStep();
+    if (firstCog && firstCog.step.kind === "sequence") this.startSeqWatch(firstCog.step);
     this.render();
     this.startTick();
     if (type === "pow") {
@@ -1341,6 +1380,7 @@ class Widget implements VerityInstance {
     this.abort?.abort();
     this.abort = null;
     this.stopTick();
+    this.clearSeqTimer();
     this.terminateWorker();
     this.inFlight = false;
     this.verifying = false;
@@ -1371,6 +1411,7 @@ class Widget implements VerityInstance {
     this.abort?.abort();
     this.abort = null;
     this.stopTick();
+    this.clearSeqTimer();
     this.terminateWorker();
     this.challenge = null;
     this.verifying = false;
@@ -1396,6 +1437,7 @@ class Widget implements VerityInstance {
     this.abort?.abort();
     this.abort = null;
     this.stopTick();
+    this.clearSeqTimer();
     this.terminateWorker();
     this.challenge = null;
     this.verifying = false;
@@ -1416,6 +1458,7 @@ class Widget implements VerityInstance {
     this.abort?.abort();
     this.abort = null;
     this.stopTick();
+    this.clearSeqTimer();
     this.terminateWorker();
     this.verifying = false;
     this.closing = false;
@@ -1474,7 +1517,7 @@ class Widget implements VerityInstance {
     const panel = this.root.querySelector<HTMLElement>(".v-float-panel");
     let target: HTMLElement | null = null;
     if (panel) {
-      for (const sel of ['[data-act="start"]', ".v-cog-slider", "input.v-input", ".v-tile", ".v-cog-stage", ".v-cog-opt", '[data-act="error-retry"]']) {
+      for (const sel of ['[data-act="start"]', "[data-act=cog-seq-replay]", ".v-cog-slider", "input.v-input", ".v-tile", ".v-cog-stage", ".v-cog-opt", '[data-act="error-retry"]']) {
         target = panel.querySelector<HTMLElement>(sel);
         if (target) break;
       }
@@ -2105,6 +2148,11 @@ class Widget implements VerityInstance {
       if (!/^\d{1,4}$/.test(raw)) return undefined;
       return { count: parseInt(raw, 10) };
     }
+    if (step.kind === "sequence") {
+      const need = step.sequence_length || 0;
+      if (need < 1 || this.cogSeq.length !== need) return undefined;
+      return { sequence: this.cogSeq.slice() };
+    }
     if (step.kind === "choose") {
       const total = step.options ? step.options.length : 0;
       if (this.cogChoice < 0 || !Number.isInteger(this.cogChoice) || this.cogChoice >= total) return undefined;
@@ -2147,6 +2195,62 @@ class Widget implements VerityInstance {
 
   private cogStepHtml(step: CogStep): string {
     const dis = this.verifying ? " disabled" : "";
+    if (step.kind === "sequence") {
+      const rows = step.grid_rows || 3;
+      const cols = step.grid_cols || 3;
+      const locked = this.cogSeqLocked();
+      const cellDis = this.verifying || locked ? " disabled" : "";
+      let cells = "";
+      for (let i = 0; i < rows * cols; i++) {
+        const pos = this.cogSeq.indexOf(i);
+        const picked = pos >= 0;
+        const label = picked ? this.t("cogSeqTilePicked", { n: i + 1, p: pos + 1 }) : this.t("cogSeqTile", { n: i + 1 });
+        cells +=
+          '<button type="button" class="v-cog-seq-cell" data-seq-cell="' +
+          i +
+          '" aria-pressed="' +
+          (picked ? "true" : "false") +
+          '" aria-label="' +
+          esc(label) +
+          '"' +
+          cellDis +
+          '><span class="v-cog-seq-pin" aria-hidden="true"' +
+          (picked ? ">" + (pos + 1) : " hidden>") +
+          "</span></button>";
+      }
+      return (
+        '<div class="v-cog-seq"><div class="v-cog-seq-bar"><p class="v-cog-seq-status" data-seq-status>' +
+        esc(locked ? this.t("cogSequenceWatch") : this.t("cogSequenceReady")) +
+        '</p><button type="button" class="v-btn v-secondary v-cog-seq-replay" data-act="cog-seq-replay" aria-label="' +
+        esc(this.t("cogSeqReplayLabel")) +
+        '"' +
+        dis +
+        ">" +
+        esc(this.t("replay")) +
+        '</button></div><div class="v-cog-stage v-cog-seq-stage"><img class="v-cog-img" src="' +
+        esc(step.image) +
+        '" alt="' +
+        esc(this.t("cogImageAlt")) +
+        '" width="' +
+        step.width +
+        '" height="' +
+        step.height +
+        '" draggable="false"><div class="v-cog-seq-grid" role="group" aria-label="' +
+        esc(this.t("cogSeqGrid")) +
+        '" style="--v-seq-cols:' +
+        cols +
+        ";--v-seq-rows:" +
+        rows +
+        '">' +
+        cells +
+        '</div></div><div class="v-cog-tools"><button type="button" class="v-btn v-secondary v-cog-clear" data-act="cog-clear"' +
+        (this.cogSeq.length ? "" : " hidden") +
+        dis +
+        ">" +
+        esc(this.t("cogClear")) +
+        "</button></div></div>"
+      );
+    }
     if (step.kind === "slider") {
       const t = Math.max(0, Math.min(1000, Math.round(Number(this.cogSlider)) || 0));
       const frac = this.cogSliderFraction(step);
@@ -2312,6 +2416,8 @@ class Widget implements VerityInstance {
         ? "cogCountPrompt"
         : step.family === "slider_fit"
         ? "cogSliderPrompt"
+        : step.family === "sequence_recall"
+        ? "cogSequencePrompt"
         : "cogChoosePrompt";
     const prompt = step.prompt.trim() ? step.prompt : this.t(fallback);
     const dis = this.verifying ? " disabled" : "";
@@ -2407,6 +2513,13 @@ class Widget implements VerityInstance {
     this.root.querySelectorAll<HTMLButtonElement>("[data-act=audio-play],[data-act=audio-play2]").forEach((b) => (b.disabled = verifying || this.audioPlaying));
     this.root
       .querySelectorAll<HTMLButtonElement | HTMLInputElement>(".v-cog-pin,[data-act=cog-clear],[data-act=cog-next],.v-cog-slider,.v-cog-opt")
+      .forEach((b) => (b.disabled = verifying));
+    const seqLocked = this.cogSeqLocked();
+    this.root
+      .querySelectorAll<HTMLButtonElement>(".v-cog-seq-cell")
+      .forEach((b) => (b.disabled = verifying || seqLocked));
+    this.root
+      .querySelectorAll<HTMLButtonElement>("[data-act=cog-seq-replay]")
       .forEach((b) => (b.disabled = verifying));
     const nextBtn = this.root.querySelector<HTMLButtonElement>("[data-act=cog-next]");
     if (nextBtn) {
@@ -2598,6 +2711,11 @@ class Widget implements VerityInstance {
       this.onCogPin(pin);
       return;
     }
+    const seqCell = target.closest(".v-cog-seq-cell") as HTMLButtonElement | null;
+    if (seqCell && this.root.contains(seqCell)) {
+      if (!seqCell.disabled) this.onCogSeqCellClick(seqCell);
+      return;
+    }
     const opt = target.closest(".v-cog-opt") as HTMLButtonElement | null;
     if (opt && this.root.contains(opt)) {
       if (!opt.disabled) this.onCogChoiceClick(opt);
@@ -2621,6 +2739,7 @@ class Widget implements VerityInstance {
     else if (act === "audio-play" || act === "audio-play2") this.onAudioPlayClick();
     else if (act === "cog-next") this.onCogNextClick();
     else if (act === "cog-clear") this.onCogClearClick();
+    else if (act === "cog-seq-replay") this.onCogSeqReplayClick();
     else if (act === "new") this.onNewChallengeClick();
     else if (act === "error-retry") this.onErrorRetryClick();
   }
@@ -2704,6 +2823,14 @@ class Widget implements VerityInstance {
   private onCogClearClick(): void {
     const ch = this.challenge;
     if (this.verifying || !ch || ch.type !== "cognitive" || this.state !== "challenge") return;
+    const info = this.cogStep();
+    if (info && info.step.kind === "sequence") {
+      this.cogSeq = [];
+      if (this.inlineError) this.clearInlineError();
+      this.cogSeqSync();
+      this.focusAction(".v-cog-seq-cell:not(:disabled)");
+      return;
+    }
     this.cogPoints = [];
     this.cogUpdatePins();
     if (this.inlineError) this.clearInlineError();
@@ -2725,6 +2852,11 @@ class Widget implements VerityInstance {
     this.cogAngle = 0;
     this.cogChoice = -1;
     this.cogSlider = 0;
+    this.cogSeq = [];
+    this.cogSeqUntil = 0;
+    this.clearSeqTimer();
+    const nextCog = this.cogStep();
+    if (nextCog && nextCog.step.kind === "sequence") this.startSeqWatch(nextCog.step);
     if (this.inlineError) this.clearInlineError();
     this.render();
     this.focusChallenge();
@@ -2790,6 +2922,100 @@ class Widget implements VerityInstance {
     this.syncControls();
   }
 
+  private clearSeqTimer(): void {
+    if (this.seqTimer !== null) {
+      clearTimeout(this.seqTimer);
+      this.seqTimer = null;
+    }
+  }
+
+  private cogSeqLocked(): boolean {
+    return this.cogSeqUntil > Date.now();
+  }
+
+  private scheduleSeqTimer(ms: number): void {
+    this.clearSeqTimer();
+    this.seqTimer = setTimeout(() => this.onSeqTimer(), Math.max(0, ms)) as unknown as number;
+  }
+
+  private startSeqWatch(step: CogStep): void {
+    const dur = Math.max(0, Math.floor(Number(step.duration_ms) || 0));
+    this.clearSeqTimer();
+    this.cogSeqUntil = dur > 0 ? Date.now() + dur : 0;
+    if (dur > 0) this.scheduleSeqTimer(dur);
+  }
+
+  private onSeqTimer(): void {
+    this.seqTimer = null;
+    if (this.destroyed) return;
+    const info = this.cogStep();
+    if (!info || info.step.kind !== "sequence") return;
+    const remain = this.cogSeqUntil - Date.now();
+    if (remain > 0) {
+      this.scheduleSeqTimer(remain);
+      return;
+    }
+    this.cogSeqUntil = 0;
+    const status = this.root.querySelector<HTMLElement>("[data-seq-status]");
+    if (status) status.textContent = this.t("cogSequenceReady");
+    this.syncControls();
+    this.announce(this.t("cogSequenceReady"));
+  }
+
+  private cogSeqSync(): void {
+    const info = this.cogStep();
+    if (!info || info.step.kind !== "sequence") return;
+    const locked = this.cogSeqLocked();
+    this.root.querySelectorAll<HTMLButtonElement>(".v-cog-seq-cell").forEach((b) => {
+      const idx = Number(b.getAttribute("data-seq-cell"));
+      const pos = this.cogSeq.indexOf(idx);
+      const picked = pos >= 0;
+      b.setAttribute("aria-pressed", picked ? "true" : "false");
+      b.setAttribute("aria-label", picked ? this.t("cogSeqTilePicked", { n: idx + 1, p: pos + 1 }) : this.t("cogSeqTile", { n: idx + 1 }));
+      const pin = b.querySelector<HTMLElement>(".v-cog-seq-pin");
+      if (pin) {
+        pin.textContent = picked ? String(pos + 1) : "";
+        pin.hidden = !picked;
+      }
+    });
+    const status = this.root.querySelector<HTMLElement>("[data-seq-status]");
+    if (status) status.textContent = locked ? this.t("cogSequenceWatch") : this.t("cogSequenceReady");
+    const clear = this.root.querySelector<HTMLButtonElement>("[data-act=cog-clear]");
+    if (clear) {
+      clear.hidden = this.cogSeq.length === 0;
+      clear.disabled = this.verifying;
+    }
+    this.syncControls();
+  }
+
+  private onCogSeqCellClick(btn: HTMLButtonElement): void {
+    const ch = this.challenge;
+    if (this.verifying || !ch || ch.type !== "cognitive" || this.state !== "challenge") return;
+    const info = this.cogStep();
+    if (!info || info.step.kind !== "sequence" || this.cogSeqLocked()) return;
+    const idx = Number(btn.getAttribute("data-seq-cell"));
+    const total = (info.step.grid_rows || 0) * (info.step.grid_cols || 0);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= total) return;
+    const need = info.step.sequence_length || 0;
+    if (this.cogSeq.length >= need || this.cogSeq.indexOf(idx) >= 0) return;
+    this.cogSeq.push(idx);
+    if (this.inlineError) this.clearInlineError();
+    this.cogSeqSync();
+  }
+
+  private onCogSeqReplayClick(): void {
+    const ch = this.challenge;
+    if (this.verifying || !ch || ch.type !== "cognitive" || this.state !== "challenge") return;
+    const info = this.cogStep();
+    if (!info || info.step.kind !== "sequence") return;
+    this.cogSeq = [];
+    if (this.inlineError) this.clearInlineError();
+    this.startSeqWatch(info.step);
+    this.render();
+    this.focusAction("[data-act=cog-seq-replay]");
+    this.announce(this.t("cogSequenceWatch"));
+  }
+
   private onTileClick(tile: HTMLButtonElement): void {
     if (this.verifying || !this.challenge || this.challenge.type !== "image" || this.state !== "challenge") return;
     const id = tile.getAttribute("data-tile") || "";
@@ -2826,6 +3052,15 @@ class Widget implements VerityInstance {
   }
 
   private focusChallenge(): void {
+    const info = this.cogStep();
+    if (info && info.step.kind === "sequence") {
+      const sel = this.cogSeqLocked() ? "[data-act=cog-seq-replay]" : ".v-cog-seq-cell:not(:disabled)";
+      const seqEl = this.root.querySelector<HTMLElement>(sel);
+      if (seqEl) {
+        this.focusEl(seqEl);
+        return;
+      }
+    }
     for (const sel of [".v-cog-slider", "input.v-input", ".v-tile", ".v-cog-stage", ".v-cog-opt"]) {
       const el = this.root.querySelector<HTMLElement>(sel);
       if (el) {

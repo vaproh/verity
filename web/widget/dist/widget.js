@@ -182,7 +182,7 @@
 .v-cog-pin{position:absolute;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;margin:0;transform:translate(-50%,-50%);border:2px solid #fff;border-radius:50%;background:var(--p);color:var(--on-p);font-family:inherit;font-size:12.5px;font-weight:700;line-height:1;cursor:pointer;pointer-events:auto;appearance:none;-webkit-appearance:none;box-shadow:0 2px 6px rgba(0,0,0,.35);touch-action:manipulation}
 .v-cog-pin:not(:disabled):hover{transform:translate(-50%,-50%) scale(1.08)}
 .v-cog-pin:disabled{opacity:.6;cursor:not-allowed}
-.v-cog-tools{display:flex;justify-content:flex-end}
+.v-cog-tools{display:flex;justify-content:flex-end;min-height:34px}
 .v-root .v-cog-tools .v-cog-clear{min-height:34px;padding:0 12px;font-size:12.5px;flex:none}
 .v-cog-pair{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;min-width:0;max-width:100%}
 .v-cog-ref{display:block;flex:0 0 auto;width:72px;max-width:26%;height:auto;border-radius:calc(var(--rad)*.5);background:var(--in-bg);box-shadow:0 0 0 1px var(--bd);user-select:none;-webkit-user-select:none;-webkit-user-drag:none}

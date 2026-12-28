@@ -19,7 +19,7 @@ Everything below was measured on the host machine used to build this release. No
 |---|---|---|
 | Go binary < 15 MB | **18.88 MB** (18.00 MiB / 18,878,624 bytes) stripped, linux/amd64 (v3.1-dev remeasure; v3.0.0 was 18.74 MB / 17.87 MiB) | ~25 % over. The pure-Go SQLite engine, embedded fonts/packs/audio, Argon2id/x-crypto code and the embedded widget/WASM bundle dominate. Not chased further because a CGO SQLite build would win ~3 MB at the cost of CGO and cross-compilation. |
 | Idle RAM < 30 MB | **22.2 MB RSS** right after startup and seeding (154 assets; v2 measurement) | Met (earlier measurement). PoW verification is bounded to 4 concurrent requests (each up to 256 MiB at difficulty 12). |
-| Widget JS < 35 KB gzipped | **29.39 KiB gzipped** (108.25 KiB / 110,848 bytes raw) + lazy `widget-pq.wasm` 12.32 KB raw / 4.61 KiB gzip | Met. Includes six locales, embedded CSS, Argon2id wasm loader/worker, floating trigger, animations, privacy fingerprint/behavior summaries, popup flow and cognitive click/rotate/chain renderers. |
+| Widget JS < 35 KB gzipped | **29.39 KiB gzipped** (108.27 KiB / 110,864 bytes raw) + lazy `widget-pq.wasm` 12.32 KB raw / 4.61 KiB gzip | Met. Includes six locales, embedded CSS, Argon2id wasm loader/worker, floating trigger, animations, privacy fingerprint/behavior summaries, popup flow and cognitive click/rotate/chain renderers. |
 | Config API p95 < 20 ms | **0.35 ms/op** sequential in-process benchmark (v3 remeasure) | Met with >50× margin. |
 | Local token verification p95 < 10 ms | **0.90 ms/op** isolated `siteverify` benchmark (v3); **17 ms p50 / 61 ms p95** at 50 concurrent workers (earlier load run) | Met sequentially; under saturation the queue dominates (see load test). |
 | Challenge creation p95 < 30 ms | **1.88–2.10 ms/op** sequential (v3); **30 ms p50 / 74 ms p95** at 50 concurrent workers (~817 flows/s, earlier load run) | Met sequentially; under saturation latency is throughput-bound. |
@@ -105,7 +105,7 @@ Result: 524 → 804–817 flows/s (+53–56 %), challenge p95 133 → 72–74 ms
 
 | Artifact | Raw | Gzip |
 |---|---|---|
-| `web/widget/dist/widget.js` | 108.25 KiB (110,848 bytes) | **29.39 KiB (30,094 bytes) |
+| `web/widget/dist/widget.js` | 108.27 KiB (110,864 bytes) | **29.39 KiB (30,096 bytes) |
 | `web/widget/dist/widget.css` | 648 B | 0.35 KiB |
 | `web/widget/dist/widget-pq.wasm` | 12.32 KB (12,612 bytes) | **4.61 KiB** (4,723 bytes) |
 | `web/dashboard/dist/app.js` | 306.48 KiB (313,837 bytes) | 94.38 KiB (96,644 bytes) |

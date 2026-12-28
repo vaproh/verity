@@ -549,7 +549,7 @@ Measured on the development host — an Intel Xeon E3-1240 V2 (8 threads, 2012-e
 |---|---|---|
 | Binary size (linux/amd64, stripped) | < 15 MB | **18.88 MB** / 18.00 MiB (18,878,624 bytes; v3.1-dev remeasure — pure-Go SQLite + embedded packs/fonts + Argon2id/x-crypto + lazy `widget-pq.wasm`) — ~26 % over target |
 | Idle resident memory | < 30 MB | **22.2 MB** (55.8 MB after a 50-worker load test; v2 measurement) |
-| Widget JS (gzip) | < 35 KB | **29.39 KiB** gzip (108.25 KiB raw; 110,848 bytes; 30,094 bytes gzipped) + lazy `widget-pq.wasm` 12.32 KB raw / 4.61 KiB gzip |
+| Widget JS (gzip) | < 35 KB | **29.39 KiB** gzip (108.27 KiB raw; 110,864 bytes; 30,096 bytes gzipped) + lazy `widget-pq.wasm` 12.32 KB raw / 4.61 KiB gzip |
 | Configuration API (sequential) | p95 < 20 ms | **0.35 ms/op** in-process benchmark (incl. loopback HTTP) |
 | Token verification `siteverify` (sequential) | p95 < 10 ms | **0.90 ms/op** |
 | Challenge creation (sequential) | p95 < 30 ms | **1.88–2.10 ms/op** (passive and bot paths) |

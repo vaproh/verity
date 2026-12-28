@@ -215,7 +215,7 @@ Serves a built-in or uploaded image (`image/png`, `image/jpeg` or `image/webp`) 
 
 ### `GET /widget.js`, `GET /api/v1/widget.js`, `GET /widget.css`, `GET /api/v1/widget.css`, `GET /widget-pq.wasm`
 
-The embeddable widget runtime (`widget.js`, 108.25 KiB / 110,848 bytes raw / 29.39 KiB gzip), its optional standalone stylesheet (`widget.css`, 648 B raw) and the lazy Argon2id proof-of-work WebAssembly module (`widget-pq.wasm`, 12.32 KB raw / 4.61 KiB gzip). `widget-pq.wasm` is served at `/widget-pq.wasm`, `/api/v1/widget-pq.wasm` and under `/v/<alias>/widget-pq.wasm`, `/v/<alias>/api/v1/widget-pq.wasm`. The widget fetches the module lazily on the first ticket/PoW solve; serve it from the same origin as `widget.js`.
+The embeddable widget runtime (`widget.js`, 108.27 KiB / 110,864 bytes raw / 29.39 KiB gzip), its optional standalone stylesheet (`widget.css`, 648 B raw) and the lazy Argon2id proof-of-work WebAssembly module (`widget-pq.wasm`, 12.32 KB raw / 4.61 KiB gzip). `widget-pq.wasm` is served at `/widget-pq.wasm`, `/api/v1/widget-pq.wasm` and under `/v/<alias>/widget-pq.wasm`, `/v/<alias>/api/v1/widget-pq.wasm`. The widget fetches the module lazily on the first ticket/PoW solve; serve it from the same origin as `widget.js`.
 
 ## Admin endpoints
 

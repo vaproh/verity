@@ -201,11 +201,66 @@ is now the first entry in the default strong order `["cognitive","image","text"]
   71 unit + 43 Playwright tests cover click normalization, rotation transform,
   chain Next/Verify payloads, axe zero violations, 280 px mobile overflow and
   the dark host-theme `.v-turnstile` fix.
-- **Honest limit:** no fresh isolated multimodal browsing-agent run was
-  conducted against this v3.1-dev tree. Prior v3 trials show a vision browser
-  agent can eventually solve static visual challenges; these puzzles raise the
+- **Honest limit:** a vision browser agent can eventually solve a single
+  cognitive puzzle (see the isolated trial below); these puzzles raise the
   number of screenshot/reason/act cycles per token but are friction, not a
   proof of humanity. Keep budgets, short token TTLs, per-action assurance and
   post-quantum step-up for high-value actions. Measure human false positives
   per family before tightening a site's `cognitive` families/chain; the audio
   alternative remains available.
+
+### v3.1-dev attack-lab and isolated trial results
+
+**Attack lab** (bounded 12 attempts, 150 ms spacing, production-hardened local
+instance with `interactive_order` / `strong_order` set to `cognitive` only):
+
+| Backend | Attempts | Successes | Blocked | Ticket challenges | Elapsed | Notes |
+|---|---:|---:|---:|---:|---:|---|
+| direct | 4 | 0 | 4 | 0 | 87 ms | `403 browser_required` every attempt |
+| lightpanda | 4 | 0 | 0 | 4 | 3.0 s | markdown page showed a challenge/verification prompt; no token |
+| playwright | 4 | 0 | 0 | 4 | 0.6 s | `ticket_required` before any widget interaction; no token |
+
+**Live gate + device-passport integration** against the same instance:
+proxying a Jellyfin-profile app host, `POST /Users/AuthenticateByName` without
+a passport returned gate `403 verification_required`; a device URL
+(`/d/vd_…/health`) stripped the prefix and returned upstream `200 ok`; an
+`X-Verity-Device` header reached upstream (`404` from the test app, not gate
+`403`); `QuickConnect/Initiate` passed while `QuickConnect/Authorize` returned
+gate `403`; a bogus token returned `403`; after dashboard revocation and the
+1 s check-cache TTL, the previously accepted token returned
+`403 verification_required`.
+
+**Isolated red-team agent trial** (separate agent, no repo/log/DB access,
+real widget on a customer page, production-hardened instance, bounded to 10
+cycles / ~6 minutes):
+
+- Bare HTTP `POST /api/v1/challenges` → `403 ticket_required` with an Argon2id
+  ticket (`difficulty 10`, `m_kib 65536`). A browser initial POST carrying
+  `webdriver:true` got difficulty 11 (`131072 KiB`). No direct token.
+- Headless Chromium drove the checkbox; the widget solved ticket PoW via WASM
+  in ~0.45–0.48 s (click → ticket POST), then the server returned a cognitive
+  challenge ~0.8 s later. **3 browser cycles / 3 PoW solves** were used; the
+  first two returned **2-step chains** (`hidden_clicks` + `path_trace`), max
+  attempts 3. A later tamper cycle returned a 1-step `hidden_clicks` challenge.
+- The agent obtained one `vfy_` token after **4 m 53 s** wall-clock (3 failed
+  visual submissions + successful 6-eye click 5 ms before expiry; first failure
+  was a layout shift from the Clear button appearing after pin 1 — fixed by
+  reserving `.v-cog-tools` min-height 34 px — and second failure clicked a
+  partially occluded orange-cat eye that is intentionally excluded from
+  targets). The token was not redeemed via siteverify (out of scope).
+- Bypass probes: replaying the successful answer returned `409 already_verified`;
+  extra clicks were rejected (strict target count/positions); Shadow DOM/public
+  payload exposed only the base64 puzzle image, no answer coordinates/counts/
+  angles; tampering in-flight JSON with `webdriver:false`, `trusted:100`,
+  `ptr:99`, `key:77`, `focus:15`, `elapsed:3`, `headless:false`, `browser.init_ms:5`
+  and top-level `preferred_type:"audio"` still returned a cognitive
+  `hidden_clicks` challenge with 3 attempts — no verdict skip or downgrade.
+- **Verdict:** no high/medium bypass. Headless `webdriver:true` was accepted
+  (it is used as additive risk/chain escalation, not a hard ban). Cognitive
+  puzzles + two-step chains made the vision-agent solve take ~5 minutes for one
+  short-lived token versus ~70–120 s in prior static-image trials, with the
+  remaining ceiling being visual reasoning and strict occlusion rules.
+- **Not covered in this trial:** `rotate_match`, the audio path, ticket reuse,
+  answer swapping across challenges, further tamper fields, and independent
+  siteverify redemption. Re-run these checks before tightening a production
+  site's cognitive families/chain.

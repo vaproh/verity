@@ -19,6 +19,7 @@ import { mount as mountAssets } from "./pages/assets";
 import { mount as mountAccess } from "./pages/access";
 import { mount as mountSecurity } from "./pages/security";
 import { mount as mountIntegrations } from "./pages/integrations";
+import { mount as mountDevices } from "./pages/devices";
 import { mount as mountAccounts } from "./pages/accounts";
 
 initTheme();
@@ -34,6 +35,7 @@ const PAGE_MOUNTS: Record<ConsolePage, PageMount> = {
   assets: mountAssets,
   access: mountAccess,
   integrations: mountIntegrations,
+  devices: mountDevices,
   security: mountSecurity,
   accounts: mountAccounts,
 };

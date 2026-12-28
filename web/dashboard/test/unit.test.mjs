@@ -419,7 +419,7 @@ test("routes: hash parsing resolves known, unknown and login routes", () => {
   assert.equal(r.parseRoute("#/overview/").page, "overview");
   assert.equal(r.parseRoute("#/analytics?range=7d").page, "analytics");
   assert.equal(r.routeHash("assets"), "#/assets");
-  assert.equal(r.CONSOLE_PAGES.length, 12);
+  assert.equal(r.CONSOLE_PAGES.length, 13);
   assert.equal(r.parseRoute("#/access").page, "access");
   assert.equal(r.isSiteScoped("access"), true);
   assert.equal(r.isSiteScoped("keys"), true);
@@ -433,6 +433,11 @@ test("routes: hash parsing resolves known, unknown and login routes", () => {
   assert.equal(r.isSiteScoped("integrations"), false);
   assert.equal(r.PAGE_META.accounts.group, "Monitor");
   assert.equal(r.PAGE_META.integrations.group, "System");
+  assert.equal(r.parseRoute("#/devices").page, "devices");
+  assert.equal(r.isSiteScoped("devices"), false);
+  assert.equal(r.PAGE_META.devices.group, "System");
+  const systemNav = r.NAV_GROUPS.find((g) => g.label === "System").items.map((i) => i.page);
+  assert.deepEqual(systemNav, ["integrations", "devices", "security"]);
   const navPages = r.NAV_GROUPS.flatMap((g) => g.items.map((i) => i.page));
   assert.deepEqual([...navPages].sort(), [...r.CONSOLE_PAGES].sort());
 });
@@ -456,7 +461,8 @@ test("data: defaults match the documented site config", () => {
   assert.deepEqual(cfg.policies, { version: 0, default_action: "allow", rules: [], shared_lists: {}, weights: {} });
   assert.deepEqual(cfg.form_proxy, { enabled: false, destination: "", forward_ip: false });
   assert.deepEqual(cfg.challenge.interactive_order, ["arithmetic", "image", "text"]);
-  assert.deepEqual(cfg.challenge.strong_order, ["image", "text"]);
+  assert.deepEqual(cfg.challenge.strong_order, ["cognitive", "image", "text"]);
+  assert.deepEqual(cfg.challenge.cognitive, { families: [], chain: 1, max_attempts: 3 });
   assert.deepEqual(cfg.challenge.image.categories, [...d.IMAGE_CATEGORIES]);
   assert.equal(cfg.challenge.pow.difficulty, 8);
   assert.deepEqual(cfg.risk.thresholds, { passive_approve: 20, monitor: 40, challenge: 70, strong: 90 });
@@ -480,6 +486,83 @@ test("data: defaults match the documented site config", () => {
   assert.equal(d.normalizeWidgetConfig({ trigger: "bogus", accent: "not-a-color" }).accent, "");
   assert.equal(d.clone(cfg) !== cfg, true);
   assert.equal(d.clone(cfg).challenge !== cfg.challenge, true);
+});
+
+test("data: cognitive challenge config normalizes families, chain and attempts", () => {
+  const d = m.data;
+  assert.ok(d.INTERACTIVE_TYPES.includes("cognitive"));
+  assert.deepEqual(d.COGNITIVE_FAMILIES.map((f) => f.value), ["hidden_clicks", "path_trace", "rotate_match"]);
+  const cfg = d.normalizeChallengeConfig({
+    strong_order: ["cognitive", "image"],
+    force_challenge: "cognitive",
+    cognitive: { families: ["hidden_clicks", "path_trace", "hidden_clicks", "bogus"], chain: 2, max_attempts: 5 },
+  });
+  assert.equal(cfg.force_challenge, "cognitive");
+  assert.deepEqual(cfg.strong_order, ["cognitive", "image"]);
+  assert.deepEqual(cfg.cognitive, { families: ["hidden_clicks", "path_trace"], chain: 2, max_attempts: 5 });
+  const fallback = d.normalizeChallengeConfig({ cognitive: { families: "bad", chain: 9, max_attempts: "x" } });
+  assert.deepEqual(fallback.cognitive, { families: [], chain: 1, max_attempts: 3 });
+  const viaConfig = d.normalizeConfig({ challenge: { cognitive: { families: ["rotate_match"], chain: 1, max_attempts: 2 } } });
+  assert.deepEqual(viaConfig.challenge.cognitive, { families: ["rotate_match"], chain: 1, max_attempts: 2 });
+});
+
+test("data: device normalizers, statuses and input validation", () => {
+  const d = m.data;
+  assert.deepEqual(
+    d.DEVICE_MODES.map((x) => x.value),
+    ["url", "header"],
+  );
+  assert.equal(d.deviceModeLabel("url"), "Device URL");
+  assert.equal(d.deviceModeLabel("header"), "Device header");
+  const list = d.normalizeDeviceList({
+    devices: [
+      { id: "dev_1", label: "TV", host: "media.example.com", mode: "url", credential: "http://localhost:4173/device/abc", created_at: "2026-12-01T00:00:00Z", expires_at: "2027-01-01T00:00:00Z", revoked_at: null, last_seen_at: "2026-12-02T00:00:00Z" },
+      { id: "dev_2", label: "Tablet", host: "app.example.com", mode: "header", credential: "", created_at: "2026-12-01T00:00:00Z", expires_at: null, revoked_at: "2026-12-02T00:00:00Z", last_seen_at: "" },
+      { id: "dev_3", mode: "bogus", expires_at: "", revoked_at: "x" },
+      { label: "no id" },
+    ],
+  });
+  assert.equal(list.length, 3);
+  assert.equal(list[0].mode, "url");
+  assert.equal(list[1].credential, "");
+  assert.equal(list[1].expires_at, null);
+  assert.equal(list[1].last_seen_at, null);
+  assert.equal(list[2].mode, "url");
+  assert.equal(list[2].expires_at, null);
+  assert.equal(list[2].revoked_at, "x");
+  assert.equal(d.normalizeDeviceList([{ id: "flat" }]).length, 1);
+  assert.equal(d.normalizeDeviceEnvelope({ device: { id: "dev_9", label: "Kiosk" } }).label, "Kiosk");
+  assert.equal(d.normalizeDeviceEnvelope({ id: "dev_10", label: "Flat" }).id, "dev_10");
+
+  const now = Date.parse("2026-12-28T00:00:00Z");
+  assert.equal(d.deviceStatus({ revoked_at: null, expires_at: "2027-01-01T00:00:00Z" }, now), "active");
+  assert.equal(d.deviceStatus({ revoked_at: null, expires_at: "2026-12-01T00:00:00Z" }, now), "expired");
+  assert.equal(d.deviceStatus({ revoked_at: "2026-12-20T00:00:00Z", expires_at: "2026-12-01T00:00:00Z" }, now), "revoked");
+  assert.equal(d.deviceStatus({ revoked_at: null, expires_at: null }, now), "active");
+  assert.equal(d.deviceStatusLabel("active"), "Active");
+  assert.equal(d.deviceStatusLabel("revoked"), "Revoked");
+  assert.equal(d.deviceStatusLabel("expired"), "Expired");
+
+  const ok = d.checkDeviceInput({ label: "  Living room TV  ", host: " Media.Example.COM ", mode: "url", expires_days: 90 });
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.value, { label: "Living room TV", host: "media.example.com", mode: "url", expires_days: 90 });
+  const header = d.checkDeviceInput({ label: "Tablet", host: "app.example.com", mode: "header", expires_days: 3650 });
+  assert.equal(header.ok, true);
+  assert.equal(header.value.mode, "header");
+  const invalid = d.checkDeviceInput({ label: "", host: "https://media.example.com", mode: "bogus", expires_days: 0 });
+  assert.equal(invalid.ok, false);
+  assert.ok(invalid.errors.label);
+  assert.match(invalid.errors.host, /hostname only/);
+  assert.ok(invalid.errors.mode);
+  assert.ok(invalid.errors.expires_days);
+  const long = d.checkDeviceInput({ label: "x".repeat(65), host: "bad host", mode: "url", expires_days: 3651 });
+  assert.equal(long.ok, false);
+  assert.match(long.errors.label, /at most 64/);
+  assert.match(long.errors.host, /valid hostname/);
+  assert.ok(long.errors.expires_days);
+  const fractional = d.checkDeviceInput({ label: "TV", host: "a.example.com", mode: "url", expires_days: 1.5 });
+  assert.equal(fractional.ok, false);
+  assert.ok(fractional.errors.expires_days);
 });
 
 test("data: site, key and detail normalizers accept flat and wrapped shapes", () => {

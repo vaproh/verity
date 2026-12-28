@@ -206,6 +206,8 @@ export function challengeTypeLabel(type: string | null | undefined): string {
       return "Text recognition";
     case "audio":
       return "Audio";
+    case "cognitive":
+      return "Cognitive puzzle";
     default:
       return type ? humanize(type) : "—";
   }

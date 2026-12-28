@@ -173,7 +173,7 @@ function imageSize(buf, mime) {
 // ---------------------------------------------------------------------------
 
 const IMAGE_CATEGORIES = ["animals", "vehicles", "food", "nature", "objects", "architecture", "household"];
-const PROVIDERS = ["arithmetic", "image", "text", "audio"];
+const PROVIDERS = ["arithmetic", "image", "text", "audio", "cognitive"];
 
 function defaultConfig() {
   return {
@@ -199,13 +199,14 @@ function defaultConfig() {
       passive_approval: true,
       force_challenge: "",
       interactive_order: ["arithmetic", "image", "text"],
-      strong_order: ["image", "text"],
+      strong_order: ["cognitive", "image", "text"],
       audio_alternative: true,
       pow: { difficulty: 8 },
       arithmetic: { operations: ["add", "sub", "mul"], difficulty: "easy" },
       image: { mode: "mixed", categories: [...IMAGE_CATEGORIES], packs: [], grid_size: 9, max_attempts: 3 },
       text: { length: 5, font: "sans", background: "light", max_attempts: 3 },
       audio: { language: "en", length: 5, max_attempts: 3 },
+      cognitive: { families: [], chain: 1, max_attempts: 3 },
     },
     risk: {
       thresholds: { passive_approve: 20, monitor: 40, challenge: 70, strong: 90 },
@@ -262,6 +263,8 @@ const WIDGET_SHAPES = ["rounded", "square", "pill"];
 const WIDGET_POSITIONS = ["bottom-right", "bottom-left", "top-right", "top-left"];
 const WEBHOOK_EVENTS = ["verification.completed", "verification.failed", "risk.blocked", "policy.triggered", "site.config_updated"];
 const API_KEY_SCOPES = ["read", "site", "full"];
+const DEVICE_MODES = ["url", "header"];
+const DEVICE_HOST_RE = /^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/;
 const HEX_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 
 function validateActionPolicy(p, path) {
@@ -483,7 +486,7 @@ function validateConfig(c) {
   if (typeof w.background !== "string" || w.background.length > 512 || /[<>{};\\]/.test(w.background)) return "widget.background contains unsupported characters";
 
   const ch = c.challenge || {};
-  if (ch.force_challenge !== undefined && !["", "auto", "pow", "arithmetic", "image", "text", "audio"].includes(ch.force_challenge)) return "challenge.force_challenge must be empty, auto, pow, arithmetic, image, text or audio";
+  if (ch.force_challenge !== undefined && !["", "auto", "pow", "arithmetic", "image", "text", "audio", "cognitive"].includes(ch.force_challenge)) return "challenge.force_challenge must be empty, auto, pow, arithmetic, image, text, audio or cognitive";
   if (ch.force_challenge === "audio" && ch.audio_alternative === false) return "challenge.force_challenge audio requires challenge.audio_alternative to be enabled";
   if (!Array.isArray(ch.interactive_order) || ch.interactive_order.length === 0) return "challenge.interactive_order must not be empty";
   for (const t of ch.interactive_order) if (!PROVIDERS.includes(t)) return `challenge.interactive_order contains unsupported provider "${t}"`;
@@ -506,6 +509,12 @@ function validateConfig(c) {
   if (!["en", "hi", "es", "fr", "de", "pt"].includes(ch.audio?.language)) return "challenge.audio.language is not supported";
   if (!Number.isInteger(ch.audio.length) || ch.audio.length < 4 || ch.audio.length > 8) return "challenge.audio.length must be between 4 and 8";
   if (!Number.isInteger(ch.audio.max_attempts) || ch.audio.max_attempts < 1 || ch.audio.max_attempts > 10) return "challenge.audio.max_attempts must be between 1 and 10";
+  const cg = ch.cognitive || {};
+  if (!Array.isArray(cg.families) || cg.families.length > 3) return "challenge.cognitive.families must contain at most 3 entries";
+  for (const fam of cg.families) if (!["hidden_clicks", "path_trace", "rotate_match"].includes(fam)) return `challenge.cognitive.families contains unsupported family "${fam}"`;
+  if (new Set(cg.families).size !== cg.families.length) return "challenge.cognitive.families must not contain duplicates";
+  if (!Number.isInteger(cg.chain) || cg.chain < 1 || cg.chain > 2) return "challenge.cognitive.chain must be 1 or 2";
+  if (!Number.isInteger(cg.max_attempts) || cg.max_attempts < 1 || cg.max_attempts > 5) return "challenge.cognitive.max_attempts must be between 1 and 5";
 
   const th = c.risk?.thresholds || {};
   const vals = [th.passive_approve, th.monitor, th.challenge, th.strong];
@@ -567,10 +576,12 @@ const state = {
   agentSummary: new Map(), // site id → { blocked, limited, challenged, allowed }
   apiKeys: [],
   webhooks: [],
+  devices: [],
   shareLinks: new Map(), // site id → ShareLink[]
   accounts: new Map(), // site id → Account[]
   apiKeySeq: 1,
   webhookSeq: 1,
+  deviceSeq: 1,
   shareLinkSeq: 1,
   accountSeq: 1,
   auditRetentionDays: 30,
@@ -1534,6 +1545,18 @@ function seedIntegrations() {
   state.shareLinkSeq = 10;
 }
 
+function seedDevices() {
+  const now = Date.now();
+  const day = 86400000;
+  state.devices = [
+    { id: "dev_seed01", label: "Living room TV", host: "tv.nimbus.example", mode: "url", credential: `${markerBase()}/device/seed_url_01`, created_at: iso(now - 6 * day), expires_at: iso(now + 84 * day), revoked_at: null, last_seen_at: iso(now - 3600000) },
+    { id: "dev_seed02", label: "Field tablet", host: "field.nimbus.example", mode: "header", credential: "vdev_seed_header_02", created_at: iso(now - 2 * day), expires_at: iso(now + 88 * day), revoked_at: null, last_seen_at: null },
+    { id: "dev_seed03", label: "Old kiosk", host: "kiosk.nimbus.example", mode: "url", credential: "", created_at: iso(now - 40 * day), expires_at: null, revoked_at: iso(now - 10 * day), last_seen_at: iso(now - 20 * day) },
+    { id: "dev_seed04", label: "Lobby display", host: "lobby.nimbus.example", mode: "header", credential: "vdev_seed_expired_04", created_at: iso(now - 70 * day), expires_at: iso(now - day), revoked_at: null, last_seen_at: iso(now - 3 * day) },
+  ];
+  state.deviceSeq = 10;
+}
+
 function seed() {
   seedSites();
   seedAssets();
@@ -1541,6 +1564,7 @@ function seed() {
   seedIntegrity();
   seedAgentSummary();
   seedIntegrations();
+  seedDevices();
   seedAccounts();
   seedAudit();
 }
@@ -1563,10 +1587,12 @@ function resetState(empty = false) {
   state.agentSummary.clear();
   state.apiKeys = [];
   state.webhooks = [];
+  state.devices = [];
   state.shareLinks.clear();
   state.accounts.clear();
   state.apiKeySeq = 1;
   state.webhookSeq = 1;
+  state.deviceSeq = 1;
   state.shareLinkSeq = 1;
   state.accountSeq = 1;
   state.auditRetentionDays = 30;
@@ -1693,6 +1719,7 @@ const apiKeyView = (k) => ({ id: k.id, name: k.name, prefix: k.prefix, scope: k.
 const webhookView = (w) => ({ id: w.id, url: w.url, description: w.description || "", events: [...w.events], enabled: w.enabled !== false, created_at: w.created_at, secret_prefix: w.secret_prefix || "", last_delivery_at: w.last_delivery_at ?? null, last_status: w.last_status ?? null });
 const shareLinkView = (l) => ({ id: l.id, label: l.label, token: l.token, url: l.url, created_at: l.created_at, expires_at: l.expires_at ?? null, views: l.views || 0, active: l.active !== false });
 const accountView = (a) => ({ id: a.id, site_id: a.site_id, external_id: a.external_id || "", email: a.email || "", status: a.status, risk_score: a.risk_score, events_count: a.events_count, last_seen_at: a.last_seen_at, country: a.country || "" });
+const deviceView = (d) => ({ id: d.id, label: d.label, host: d.host, mode: d.mode, credential: d.credential || "", created_at: d.created_at, expires_at: d.expires_at ?? null, revoked_at: d.revoked_at ?? null, last_seen_at: d.last_seen_at ?? null });
 
 function securityBody() {
   return {
@@ -2380,6 +2407,53 @@ async function handleAdmin(req, res, url) {
         clock_skew_seconds: 60,
       },
     });
+  }
+
+  // ---- Devices (manual enrollment for native/mobile/TV/app clients) --------
+  if (route === "devices" && method === "GET") {
+    return json(res, 200, { devices: state.devices.map(deviceView) });
+  }
+
+  if (route === "devices" && method === "POST") {
+    const { body } = await readJson(req);
+    if (!isPlainObject(body)) return apiError(res, 400, "invalid_request", "body must be a JSON object");
+    const label = typeof body.label === "string" ? body.label.trim() : "";
+    if (!label) return apiError(res, 422, "validation_failed", "label is required");
+    if (label.length > 64) return apiError(res, 422, "validation_failed", "label must be at most 64 characters");
+    const host = typeof body.host === "string" ? body.host.trim().toLowerCase() : "";
+    if (!host) return apiError(res, 422, "validation_failed", "host is required");
+    if (host.length > 253 || !DEVICE_HOST_RE.test(host) || host.includes("..")) return apiError(res, 422, "validation_failed", "host must be a hostname like media.example.com");
+    const mode = body.mode;
+    if (!DEVICE_MODES.includes(mode)) return apiError(res, 422, "validation_failed", "mode must be url or header");
+    const days = body.expires_days;
+    if (!Number.isInteger(days) || days < 1 || days > 3650) return apiError(res, 422, "validation_failed", "expires_days must be an integer between 1 and 3650");
+    const now = Date.now();
+    const token = randHex(12);
+    const device = {
+      id: `dev_${randHex(6)}`,
+      label,
+      host,
+      mode,
+      credential: mode === "url" ? `${markerBase()}/device/${token}` : `vdev_${token}`,
+      created_at: iso(now),
+      expires_at: iso(now + days * 86400000),
+      revoked_at: null,
+      last_seen_at: null,
+    };
+    state.devices.unshift(device);
+    audit("device.created", "info", `Device “${label}” enrolled for ${host}`, { actor: sess.username, data: { device_id: device.id, host, mode } });
+    return json(res, 201, { device: deviceView(device) });
+  }
+
+  if (seg[0] === "devices" && seg[1] && seg.length === 2 && method === "DELETE") {
+    const device = state.devices.find((d) => d.id === seg[1]);
+    if (!device) return apiError(res, 404, "not_found", "device not found");
+    if (!device.revoked_at) {
+      device.revoked_at = nowIso();
+      device.credential = "";
+      audit("device.revoked", "warn", `Device “${device.label}” revoked`, { actor: sess.username, data: { device_id: device.id } });
+    }
+    return json(res, 200, { device: deviceView(device) });
   }
 
   // ---- Accounts ------------------------------------------------------------

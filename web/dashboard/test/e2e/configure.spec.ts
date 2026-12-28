@@ -92,7 +92,7 @@ test("challenges: edits policy, providers and origins, then persists via PATCH c
   expect(ch.force_challenge).toBe("image");
   expect(ch.audio_alternative).toBe(false);
   expect(ch.interactive_order).toEqual(["arithmetic", "image", "text"]);
-  expect(ch.strong_order).toEqual(["image", "text"]);
+  expect(ch.strong_order).toEqual(["cognitive", "image", "text"]);
   expect(ch.pow.difficulty).toBe(10);
   expect(ch.arithmetic).toEqual({ operations: ["add", "mul"], difficulty: "medium" });
   expect(ch.image.mode).toBe("odd_one_out");
@@ -183,6 +183,64 @@ test("challenges: surfaces a server-side validation error without losing edits",
   await page.locator(".save-bar").getByRole("button", { name: "Save changes" }).click();
   await expect(page.locator(".save-bar__status")).toContainText("All changes saved");
   await expect(page.locator(".callout--danger")).toHaveCount(0);
+});
+
+test("challenges: configures cognitive puzzles and validates max attempts", async ({ page }) => {
+  await openChallenges(page);
+  const status = page.locator(".save-bar__status");
+  const force = groupField(page, "Always require a challenge").locator("select");
+  await expect(force.locator("option[value='cognitive']")).toHaveText("Cognitive puzzle");
+
+  const interactive = groupField(page, "Interactive challenge order");
+  await expect(interactive.locator(".chip", { hasText: "Cognitive puzzle" }).locator("input")).not.toBeChecked();
+  const strong = groupField(page, "Strong verification order");
+  await expect(strong.locator(".chip", { hasText: "Cognitive puzzle" }).locator("input")).toBeChecked();
+
+  const cog = provider(page, "Cognitive puzzles");
+  await expect(cog).toBeVisible();
+  await expect(cog.getByRole("group", { name: "Cognitive puzzle families" }).locator(".chip")).toHaveCount(3);
+  await expect(cog.getByRole("radio", { name: "Single puzzle" })).toBeChecked();
+  await expect(cog.getByLabel("Max attempts (1–5)")).toHaveValue("3");
+
+  let patchCount = 0;
+  page.on("request", (r) => {
+    if (r.method() === "PATCH") patchCount += 1;
+  });
+  await force.selectOption("cognitive");
+  await cog.locator(".chip", { hasText: "Hidden object count" }).click();
+  await cog.locator(".chip", { hasText: "Trace the line" }).click();
+  await cog.getByRole("radiogroup", { name: "Cognitive puzzle chain" }).getByText("Two-puzzle chain", { exact: true }).click();
+  await cog.getByLabel("Max attempts (1–5)").fill("6");
+  await page.locator(".save-bar").getByRole("button", { name: "Save changes" }).click();
+  await expect(groupField(page, "Max attempts (1–5)").locator(".field__error")).toHaveText("Cognitive max attempts must be between 1 and 5.");
+  await expect(status).toContainText("Cognitive max attempts must be between 1 and 5.");
+  expect(patchCount).toBe(0);
+
+  await cog.getByLabel("Max attempts (1–5)").fill("4");
+  await expect(groupField(page, "Max attempts (1–5)").locator(".field__error")).toBeHidden();
+  const patchPromise = page.waitForRequest((r) => r.method() === "PATCH" && r.url().includes("/api/v1/admin/sites/site_nimbus"));
+  const responsePromise = page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().includes("/api/v1/admin/sites/site_nimbus"));
+  await page.locator(".save-bar").getByRole("button", { name: "Save changes" }).click();
+  const body = (await patchPromise).postDataJSON();
+  expect(Object.keys(body.config).sort()).toEqual(["challenge", "hostnames", "origins"]);
+  expect(body.config.challenge.force_challenge).toBe("cognitive");
+  expect(body.config.challenge.strong_order).toEqual(["cognitive", "image", "text"]);
+  expect(body.config.challenge.cognitive).toEqual({ families: ["hidden_clicks", "path_trace"], chain: 2, max_attempts: 4 });
+  expect((await responsePromise).status()).toBe(200);
+  await expect(page.locator(".toast").last()).toContainText("Challenge settings saved.");
+  await expect(status).toContainText("All changes saved");
+
+  // Reload: the cognitive puzzle controls come back from the server.
+  await page.reload();
+  await expect(page.locator(".toggle-row", { hasText: "Passive approval" })).toBeVisible();
+  await expect(groupField(page, "Always require a challenge").locator("select")).toHaveValue("cognitive");
+  const reloaded = provider(page, "Cognitive puzzles");
+  await expect(reloaded.locator(".chip", { hasText: "Hidden object count" }).locator("input")).toBeChecked();
+  await expect(reloaded.locator(".chip", { hasText: "Trace the line" }).locator("input")).toBeChecked();
+  await expect(reloaded.locator(".chip", { hasText: "Match rotation" }).locator("input")).not.toBeChecked();
+  await expect(reloaded.getByRole("radio", { name: "Two-puzzle chain" })).toBeChecked();
+  await expect(reloaded.getByLabel("Max attempts (1–5)")).toHaveValue("4");
+  await expect(groupField(page, "Strong verification order").locator(".chip", { hasText: "Cognitive puzzle" }).locator("input")).toBeChecked();
 });
 
 // ---------------------------------------------------------------------------

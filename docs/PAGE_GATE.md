@@ -87,12 +87,19 @@ All settings are environment variables; every variable also has a flag
 | `VERITY_GATE_AI_ROBOTS_FILE` | unset | Optional `ai.robots.txt`-style `User-agent` / `Allow` / `Disallow` file. Polled (mtime and size) on requests and reloaded when changed. See [AI robots list](#ai-robots-list). |
 | `VERITY_GATE_ALLOWED_HOSTS` | unset | Comma-separated `Host` allowlist. Empty allows every Host. Mismatched requests get `421 Misdirected Request` before any endpoint, policy or upstream handling; upstream `421` responses are passed through raw. |
 | `VERITY_GATE_FIREWALL_LOG` | unset | Optional file path. Append JSON lines `{"ip":"…","time":"RFC3339","reason":"…"}` for poison, policy block/maze/challenge denials and host mismatches, suitable for fail2ban or your own tooling. |
+| `VERITY_GATE_APPS_FILE` | unset | Optional YAML or JSON multi-app file (`apps:` with `host`, `upstream`, `profile`, optional `protected_paths`). Routes by request `Host` and answers unknown hosts with `421`. When unset, the single `VERITY_GATE_UPSTREAM` is used as before. |
+| `VERITY_GATE_DEVICE_SECRET` | unset | Shared secret for signed device passports (`vd_` tokens); must match Verity server `gate.device_secret`. Empty disables device passports. |
+| `VERITY_GATE_DEVICE_CHECK_URL` | `{verityUrl}/api/v1/gate/device-check` | Device revocation check endpoint (`POST {"token":"…"}`, expects `{"active":true}`). Set `off` (or empty config field) to only verify the local signature. |
+| `VERITY_GATE_DEVICE_CHECK_TTL_SECONDS` | `30` | Per-token (hashed) cache TTL for the device-check result; non-200/network errors fail closed for new tokens and are not cached. |
+| `VERITY_GATE_NETWORK_WINDOW_SECONDS` | `0` | After a successful wall verification, remember the client IP for this many seconds and allow protected login endpoints from it without a device token (`0` disables). |
 
 Flags: `-upstream`, `-listen`, `-verity-url`, `-site-key`, `-secret-key`,
 `-cookie-secret`, `-ttl-seconds`, `-action`, `-widget-url`, `-api-base`,
 `-allow-limited`, `-trusted-proxy`, `-mode`, `-maze`, `-maze-on-block`,
 `-policy-file`, `-trusted-paths`, `-trusted-agents`, `-trusted-ips`,
-`-ai-robots-file`, `-allowed-hosts`, `-firewall-log`.
+`-ai-robots-file`, `-allowed-hosts`, `-firewall-log`, `-apps-file`,
+`-device-secret`, `-device-check-url`, `-device-check-ttl-seconds`,
+`-network-window-seconds`.
 
 ### Verification rules
 
@@ -301,6 +308,77 @@ include `poison`, `policy_block`, `policy_maze`, `policy_challenge`,
 `robots_disallow` and `host_mismatch`. Poison entries share the per-IP log
 rate limit. The gate does not embed nftables, iptables or any host firewall
 rule; feeding the log to fail2ban or your firewall is your operational step.
+
+## Apps, device passports and native clients
+
+The gate can front multiple self-hosted apps without modifying them and issue
+signed device passports for native API/app clients. Configure a multi-app file
+with `VERITY_GATE_APPS_FILE` (YAML or JSON):
+
+```yaml
+apps:
+  - host: media.example.com
+    upstream: http://127.0.0.1:8096
+    profile: jellyfin       # generic | jellyfin | gitea
+    protected_paths: []     # optional extra path prefixes
+```
+
+Requests are routed by `Host` to the matching upstream; unknown hosts get
+`421 Misdirected Request`. `VERITY_GATE_ALLOWED_HOSTS`, if also set, must
+accept the host too. Without `VERITY_GATE_APPS_FILE` the single
+`VERITY_GATE_UPSTREAM` behavior is unchanged.
+
+Device passports are manually issued from the Verity dashboard's Devices view
+(the server signs with `gate.device_secret`, configured to the same string as
+`VERITY_GATE_DEVICE_SECRET`) as either a `/d/<token>/` base URL for URL-mode
+apps or an `X-Verity-Device: <token>` header for header-mode clients. Token
+format is `vd_` + unpadded base64url JSON payload
+`{"id","host","label","exp","mode"}` + `.` + unpadded base64url
+HMAC-SHA3-512 of `verity-gate-device-v1:<payload-b64>` with the shared secret.
+The gate checks shape, signature in constant time, `exp`, optional exact
+case-insensitive host (ports stripped), presentation mode and the revocation
+endpoint (`POST {"token":"…"}`, expects `{"active":true}`, cached by token hash
+for `VERITY_GATE_DEVICE_CHECK_TTL_SECONDS`, failed checks deny new tokens). A
+valid passport bypasses the HTML wall and lets protected login endpoints
+through; the gate strips any client-supplied `X-Verity-Device` before upstream.
+
+For URL-mode clients `/d/<token>/<rest>` strips the prefix before proxying
+(upstream sees `/<rest>` or `/`), rewrites root-relative and same-app absolute
+upstream `Location` redirects with the prefix, and redacts the token in gate
+logs. Header-mode clients send `X-Verity-Device`. Protected login/onboarding
+requests without a device passport, valid gate cookie or network-window grant
+return `403` JSON `{"error":{"code":"verification_required","message":"verification required"}}`
+with `Cache-Control: no-store`; browser HTML navigations still get the normal
+wall. Profiles protect:
+
+- `generic`: POST `/login`, `/signin`, `/auth/login`, `/api/login`,
+  `/api/auth/login`, `/session`, `/users/login`, `/user/login`,
+  `/users/authenticate`, `/users/authenticatebyname`, `/users/signup`,
+  `/signup`, `/register`, `/install`, `/setup` (exact or suffix,
+  case-insensitive; browser/client paths like `/admin/login` match), plus
+  configured `protected_paths` prefixes for any method.
+- `jellyfin`: `/Users/AuthenticateByName`, `/Users/Authenticate`,
+  `/Users/StartForgotPasswordProcess`, `/Users/ForgotPassword`,
+  `/Users/Register`; `/QuickConnect/Initiate`, `/QuickConnect/Connect` and
+  `/QuickConnect/Status` pass for polling, while `/QuickConnect/Authorize`
+  (browser approval) and other `/QuickConnect/*` paths require a gate cookie
+  or device passport.
+- `gitea`: `/user/login`, `/user/sign_up`, `/install`, POST `/user/logout`,
+  `/api/v1/users/*/tokens`, plus configured `protected_paths`.
+
+As a browser fallback, `VERITY_GATE_NETWORK_WINDOW_SECONDS` remembers the
+resolved client IP for that window after a successful wall verification on an
+app host; protected login endpoints from that IP are allowed without a device
+token, while HTML navigation still requires the wall cookie. The map is
+in-memory, bounded and per process.
+
+Caveats: root-relative SPA assets/API bases must live under the app's own
+hostname (or use the normal browser wall, since `/d/<token>/` cannot rewrite
+arbitrary HTML/JS URLs); media, WebSockets and SSE requests pass through the
+proxy unchanged; revocation may lag by up to the check cache TTL; device tokens
+in URL paths can appear in browser history and edge/CDN logs, so prefer header
+mode where possible and redact at the edge; SSH and other non-HTTP protocols
+are out of scope.
 
 ## Running
 

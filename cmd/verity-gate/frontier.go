@@ -190,7 +190,26 @@ func (g *gate) isTrustedIP(r *http.Request) bool {
 }
 
 func (g *gate) handleRequest(w http.ResponseWriter, r *http.Request) {
-	valid := hasValidSession(r, g.cfg.CookieSecret, time.Now())
+	now := time.Now()
+	var device, handled bool
+	r, device, handled = g.applyDeviceToken(w, r, now)
+	if handled {
+		return
+	}
+	validCookie := hasValidSession(r, g.cfg.CookieSecret, now)
+	valid := validCookie || device
+	if app, _ := r.Context().Value(gateAppKey).(*gateApp); app != nil && !device {
+		if isProtectedLogin(app.Profile, r.Method, r.URL.Path) || app.matchesProtectedPath(r.URL.Path) {
+			allowed := validCookie
+			if !allowed && !(app.Profile == "jellyfin" && isJellyfinQuickConnectAuthorize(r.URL.Path)) {
+				allowed = g.network.active(clientIP(r, g.cfg.TrustedProxy), now)
+			}
+			if !allowed && !isHTMLRequest(r) {
+				writeVerificationRequired(w)
+				return
+			}
+		}
+	}
 	acc := g.evaluateAccess(r, valid, false)
 	if acc.needsBlock || acc.needsMaze || (acc.action == "challenge" && acc.matched && acc.status != http.StatusNoContent) {
 		g.logFirewall(r, acc.reason)
@@ -222,6 +241,11 @@ func (g *gate) serveProxy(w http.ResponseWriter, r *http.Request, decision strin
 	ctx := context.WithValue(r.Context(), gateDecisionKey, decision)
 	if htmlCheck {
 		ctx = context.WithValue(ctx, gateHTMLCheckKey, true)
+	}
+	if app, _ := ctx.Value(gateAppKey).(*gateApp); app != nil {
+		ctx = context.WithValue(ctx, gateTargetKey, app.Upstream)
+	} else if g.cfg.Upstream != nil {
+		ctx = context.WithValue(ctx, gateTargetKey, g.cfg.Upstream)
 	}
 	g.proxy.ServeHTTP(w, r.WithContext(ctx))
 }

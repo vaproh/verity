@@ -82,34 +82,45 @@ Environment (flags override):
   VERITY_GATE_AI_ROBOTS_FILE   optional live-reloaded User-agent Allow/Disallow list (ai.robots.txt style)
   VERITY_GATE_ALLOWED_HOSTS    comma-separated Host values accepted; empty allows all (421 otherwise)
   VERITY_GATE_FIREWALL_LOG     optional file path for append-only JSON lines on blocked/poison/policy hits
+  VERITY_GATE_APPS_FILE        optional YAML/JSON multi-app hosts, upstreams and profiles
+  VERITY_GATE_DEVICE_SECRET    optional shared secret for signed device passports (vd_ tokens)
+  VERITY_GATE_DEVICE_CHECK_URL revocation check endpoint (default {verity-url}/api/v1/gate/device-check; "off" disables)
+  VERITY_GATE_DEVICE_CHECK_TTL_SECONDS  device revocation cache TTL in seconds (default 30)
+  VERITY_GATE_NETWORK_WINDOW_SECONDS    login bypass window after wall verification per client IP (default 0)
 
 Flags:
 `
 
 type config struct {
-	Upstream      *url.URL
-	Listen        string
-	VerityURL     string // normalized, no trailing slash
-	SiteKey       string
-	SecretKey     string
-	CookieSecret  []byte
-	TTL           time.Duration
-	Action        string
-	WidgetURL     string
-	APIBase       string
-	AllowLimited  bool
-	TrustedProxy  bool
-	Mode          string
-	Maze          bool
-	MazeOnBlock   bool
-	PolicyFile    string
-	Policy        *policy
-	TrustedPaths  []string
-	TrustedAgents []string
-	TrustedIPs    []string
-	AIRobotsFile  string
-	AllowedHosts  []string
-	FirewallLog   string
+	Upstream       *url.URL
+	Listen         string
+	VerityURL      string // normalized, no trailing slash
+	SiteKey        string
+	SecretKey      string
+	CookieSecret   []byte
+	TTL            time.Duration
+	Action         string
+	WidgetURL      string
+	APIBase        string
+	AllowLimited   bool
+	TrustedProxy   bool
+	Mode           string
+	Maze           bool
+	MazeOnBlock    bool
+	PolicyFile     string
+	Policy         *policy
+	TrustedPaths   []string
+	TrustedAgents  []string
+	TrustedIPs     []string
+	AIRobotsFile   string
+	AllowedHosts   []string
+	FirewallLog    string
+	AppsFile       string
+	Apps           []appConfig
+	DeviceSecret   string
+	DeviceCheckURL string
+	DeviceCheckTTL time.Duration
+	NetworkWindow  time.Duration
 }
 
 func main() {
@@ -177,6 +188,22 @@ func loadConfig(args []string, getenv func(string) string, stderr io.Writer) (co
 	if err != nil {
 		return cfg, err
 	}
+	deviceCheckTTLDefault := defaultDeviceCheckTTLSeconds
+	if raw := strings.TrimSpace(getenv("VERITY_GATE_DEVICE_CHECK_TTL_SECONDS")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			return cfg, fmt.Errorf("VERITY_GATE_DEVICE_CHECK_TTL_SECONDS must be a non-negative integer")
+		}
+		deviceCheckTTLDefault = n
+	}
+	networkWindowDefault := 0
+	if raw := strings.TrimSpace(getenv("VERITY_GATE_NETWORK_WINDOW_SECONDS")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			return cfg, fmt.Errorf("VERITY_GATE_NETWORK_WINDOW_SECONDS must be a non-negative integer")
+		}
+		networkWindowDefault = n
+	}
 
 	fs := flag.NewFlagSet("verity-gate", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -207,6 +234,11 @@ func loadConfig(args []string, getenv func(string) string, stderr io.Writer) (co
 	aiRobotsFile := fs.String("ai-robots-file", getenv("VERITY_GATE_AI_ROBOTS_FILE"), "optional live-reloaded AI robots allow/disallow file")
 	allowedHosts := fs.String("allowed-hosts", getenv("VERITY_GATE_ALLOWED_HOSTS"), "comma-separated allowed Host headers")
 	firewallLog := fs.String("firewall-log", getenv("VERITY_GATE_FIREWALL_LOG"), "optional JSON-lines firewall log file")
+	appsFile := fs.String("apps-file", getenv("VERITY_GATE_APPS_FILE"), "optional YAML/JSON multi-app configuration file")
+	deviceSecret := fs.String("device-secret", getenv("VERITY_GATE_DEVICE_SECRET"), "shared secret for signed device passports")
+	deviceCheckURL := fs.String("device-check-url", getenv("VERITY_GATE_DEVICE_CHECK_URL"), "device revocation check URL (off disables)")
+	deviceCheckTTL := fs.Int("device-check-ttl-seconds", deviceCheckTTLDefault, "device revocation cache TTL in seconds")
+	networkWindow := fs.Int("network-window-seconds", networkWindowDefault, "login bypass window after wall verification in seconds")
 
 	if err := fs.Parse(args); err != nil {
 		return cfg, err
@@ -215,9 +247,17 @@ func loadConfig(args []string, getenv func(string) string, stderr io.Writer) (co
 		return cfg, fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	}
 
-	target, err := parseBaseURL("upstream", *upstream)
-	if err != nil {
-		return cfg, err
+	rawUpstream := strings.TrimSpace(*upstream)
+	rawAppsFile := strings.TrimSpace(*appsFile)
+	var target *url.URL
+	if rawUpstream != "" {
+		var err error
+		target, err = parseBaseURL("upstream", rawUpstream)
+		if err != nil {
+			return cfg, err
+		}
+	} else if rawAppsFile == "" {
+		return cfg, errors.New("upstream is required (VERITY_GATE_UPSTREAM)")
 	}
 	verity, err := parseBaseURL("verity-url", *verityURL)
 	if err != nil {
@@ -229,6 +269,35 @@ func loadConfig(args []string, getenv func(string) string, stderr io.Writer) (co
 		return cfg, errors.New("listen address must not be empty")
 	}
 	cfg.VerityURL = strings.TrimRight(verity.String(), "/")
+	if rawAppsFile != "" {
+		apps, err := loadAppsFile(rawAppsFile)
+		if err != nil {
+			return cfg, fmt.Errorf("VERITY_GATE_APPS_FILE: %w", err)
+		}
+		cfg.Apps = apps
+	}
+	cfg.AppsFile = rawAppsFile
+	cfg.DeviceSecret = *deviceSecret
+	rawDeviceCheck := strings.TrimSpace(*deviceCheckURL)
+	switch {
+	case rawDeviceCheck == "":
+		cfg.DeviceCheckURL = cfg.VerityURL + deviceCheckPath
+	case strings.EqualFold(rawDeviceCheck, "off") || strings.EqualFold(rawDeviceCheck, "none") || rawDeviceCheck == "-":
+		cfg.DeviceCheckURL = ""
+	default:
+		if err := validateEndpointURL(rawDeviceCheck); err != nil {
+			return cfg, fmt.Errorf("VERITY_GATE_DEVICE_CHECK_URL: %w", err)
+		}
+		cfg.DeviceCheckURL = rawDeviceCheck
+	}
+	if *deviceCheckTTL < 0 {
+		return cfg, errors.New("device-check-ttl-seconds must be non-negative")
+	}
+	cfg.DeviceCheckTTL = time.Duration(*deviceCheckTTL) * time.Second
+	if *networkWindow < 0 {
+		return cfg, errors.New("network-window-seconds must be non-negative")
+	}
+	cfg.NetworkWindow = time.Duration(*networkWindow) * time.Second
 	cfg.SiteKey = strings.TrimSpace(*siteKey)
 	cfg.SecretKey = strings.TrimSpace(*secretKey)
 	if cfg.SiteKey == "" {
@@ -385,13 +454,21 @@ type gate struct {
 	robots        *robotsList
 	poisonLimiter *poisonLimiter
 	fwMu          sync.Mutex
+	apps          []*gateApp
+	deviceChecks  *deviceCheckCache
+	network       *networkWindow
 }
 
 type contextKey string
 
 const (
-	gateHTMLCheckKey contextKey = "verity-gate-html-check"
-	gateDecisionKey  contextKey = "verity-gate-decision"
+	gateHTMLCheckKey  contextKey = "verity-gate-html-check"
+	gateDecisionKey   contextKey = "verity-gate-decision"
+	gateAppKey        contextKey = "verity-gate-app"
+	gateTargetKey     contextKey = "verity-gate-target"
+	gateDeviceKey     contextKey = "verity-gate-device"
+	gateDeviceIDKey   contextKey = "verity-gate-device-id"
+	gateDevicePrefKey contextKey = "verity-gate-device-prefix"
 )
 
 var errHTMLGate = errors.New("html response requires verification")
@@ -418,6 +495,21 @@ func newGate(cfg config, logger *log.Logger) (*gate, error) {
 			return nil, fmt.Errorf("policy file: %w", err)
 		}
 	}
+	appsRaw := append([]appConfig{}, cfg.Apps...)
+	if len(appsRaw) == 0 && strings.TrimSpace(cfg.AppsFile) != "" {
+		loaded, err := loadAppsFile(cfg.AppsFile)
+		if err != nil {
+			return nil, fmt.Errorf("apps file: %w", err)
+		}
+		appsRaw = loaded
+	}
+	apps, err := compileApps(appsRaw)
+	if err != nil {
+		return nil, fmt.Errorf("apps: %w", err)
+	}
+	if len(apps) == 0 && cfg.Upstream == nil {
+		return nil, errors.New("upstream is required when no apps are configured")
+	}
 	g := &gate{
 		cfg:           cfg,
 		logger:        logger,
@@ -425,18 +517,27 @@ func newGate(cfg config, logger *log.Logger) (*gate, error) {
 		policy:        pol,
 		trustedCIDRs:  trustedCIDRs,
 		poisonLimiter: newPoisonLimiter(poisonLogLimit, poisonLogWindow),
+		apps:          apps,
+		deviceChecks:  newDeviceCheckCache(cfg.DeviceCheckTTL),
+		network:       newNetworkWindow(cfg.NetworkWindow),
 	}
 	if strings.TrimSpace(cfg.AIRobotsFile) != "" {
 		g.robots = newRobotsList(cfg.AIRobotsFile)
 	}
-	target := cfg.Upstream
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			in, out := pr.In, pr.Out
 			clientIP := forwardedFor(in, cfg.TrustedProxy)
-			pr.SetURL(target)
+			target, _ := in.Context().Value(gateTargetKey).(*url.URL)
+			if target == nil {
+				target = cfg.Upstream
+			}
+			if target != nil {
+				pr.SetURL(target)
+			}
 			out.Host = in.Host
 			stripCookie(out.Header, cookieName)
+			out.Header.Del(deviceHeaderName)
 			out.Header.Del("Forwarded")
 			out.Header.Del("X-Real-IP")
 			out.Header.Set("X-Real-IP", clientIP)
@@ -460,6 +561,11 @@ func newGate(cfg config, logger *log.Logger) (*gate, error) {
 			out.Header.Set("X-Verity-Gate-Sig", pq.MAC(cfg.CookieSecret, in.Method+"\n"+in.URL.Path+"\n"+decision))
 		},
 		ModifyResponse: func(resp *http.Response) error {
+			if prefix, _ := resp.Request.Context().Value(gateDevicePrefKey).(string); prefix != "" {
+				if loc := resp.Header.Get("Location"); loc != "" {
+					resp.Header.Set("Location", rewriteDeviceLocation(loc, prefix, resp.Request.Host))
+				}
+			}
 			if resp.StatusCode == http.StatusMisdirectedRequest {
 				return nil
 			}
@@ -484,7 +590,11 @@ func newGate(cfg config, logger *log.Logger) (*gate, error) {
 				g.serveWall(w, r)
 				return
 			}
-			logger.Printf("upstream proxy error: %v", err)
+			msg := err.Error()
+			if prefix, _ := r.Context().Value(gateDevicePrefKey).(string); prefix != "" {
+				msg = strings.ReplaceAll(msg, prefix, "/d/redacted")
+			}
+			logger.Printf("upstream proxy error: %s", redactDevicePath(msg))
 			w.Header().Set("Cache-Control", "no-store")
 			http.Error(w, "bad gateway", http.StatusBadGateway)
 		},
@@ -499,6 +609,16 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		http.Error(w, "misdirected request", http.StatusMisdirectedRequest)
 		return
+	}
+	if len(g.apps) > 0 {
+		app := g.appForHost(r.Host)
+		if app == nil {
+			g.logFirewall(r, "host_mismatch")
+			w.Header().Set("Cache-Control", "no-store")
+			http.Error(w, "misdirected request", http.StatusMisdirectedRequest)
+			return
+		}
+		r = r.WithContext(context.WithValue(r.Context(), gateAppKey, app))
 	}
 	if id, ok := poisonHit(r); ok {
 		g.handlePoison(w, r, id)
@@ -804,16 +924,19 @@ func (g *gate) verify(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, okBody{OK: false})
 		return
 	}
-	expires := time.Now().Add(g.cfg.TTL).Unix()
+	cookieExpires := time.Now().Add(g.cfg.TTL).Unix()
 	http.SetCookie(w, &http.Cookie{
 		Name:     cookieName,
-		Value:    signSession(g.cfg.CookieSecret, expires),
+		Value:    signSession(g.cfg.CookieSecret, cookieExpires),
 		Path:     "/",
 		MaxAge:   int(g.cfg.TTL / time.Second),
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 		Secure:   requestIsHTTPS(r),
 	})
+	if g.network != nil {
+		g.network.grant(clientIP(r, g.cfg.TrustedProxy), time.Now())
+	}
 	writeJSON(w, http.StatusOK, okBody{OK: true})
 }
 

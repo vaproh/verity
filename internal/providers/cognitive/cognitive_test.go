@@ -1818,6 +1818,41 @@ func decodeRawPNG(t *testing.T, uri string) image.Image {
 	return img
 }
 
+func countNearWhitePixels(img image.Image) int {
+	n := 0
+	b := img.Bounds()
+	switch im := img.(type) {
+	case *image.RGBA:
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			for x := b.Min.X; x < b.Max.X; x++ {
+				i := im.PixOffset(x, y)
+				if im.Pix[i] > 225 && im.Pix[i+1] > 225 && im.Pix[i+2] > 225 {
+					n++
+				}
+			}
+		}
+	case *image.NRGBA:
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			for x := b.Min.X; x < b.Max.X; x++ {
+				i := im.PixOffset(x, y)
+				if im.Pix[i] > 225 && im.Pix[i+1] > 225 && im.Pix[i+2] > 225 {
+					n++
+				}
+			}
+		}
+	default:
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			for x := b.Min.X; x < b.Max.X; x++ {
+				r, g, bl, _ := img.At(x, y).RGBA()
+				if r > 225*257 && g > 225*257 && bl > 225*257 {
+					n++
+				}
+			}
+		}
+	}
+	return n
+}
+
 func TestSliderFitCreateAndVerify(t *testing.T) {
 	p := New()
 	for _, chain := range []int{1, 2} {
@@ -1922,8 +1957,12 @@ func TestSliderFitCreateAndVerify(t *testing.T) {
 					if ss.Targets != nil || ss.Count != nil || ss.Choice != nil || ss.Angle != 0 {
 						t.Fatalf("slider secret has unexpected fields: %+v", ss)
 					}
-					// Target gap cutout at (targetX, 150) must be dark/visible.
+					// Target gap cutout at (targetX, 150) must be dark/visible,
+					// and gap edges must be muted rather than a bright outline.
 					img := decodeRawPNG(t, ps.Image)
+					if bright := countNearWhitePixels(img); bright != 0 {
+						t.Fatalf("slider background has %d near-white pixels: gap outlines must stay muted", bright)
+					}
 					r, g, b, _ := img.At(ss.Target[0], 150).RGBA()
 					if r+g+b > 300*257 {
 						t.Fatalf("target gap center too bright: %d,%d,%d", r>>8, g>>8, b>>8)
@@ -2101,6 +2140,146 @@ func TestSliderFitMixedChains(t *testing.T) {
 			if vr := verifyRaw(t, p, secRaw, buildAnswer(sec, repeatMode("wrong", 2)...)); vr.Correct || vr.Reason != "incorrect" {
 				t.Fatalf("mixed chain(%s) wrong accepted: %+v", other, vr)
 			}
+		}
+	}
+}
+
+func TestSliderGapStylesAndShapes(t *testing.T) {
+	tint := rgb(0x4C, 0x3F, 0x58)
+	patterns := map[int]bool{}
+	edgeColors := map[string]bool{}
+	nodeCount := 0
+	for i := 0; i < 30; i++ {
+		st, err := randomGapStyle(tint)
+		if err != nil {
+			t.Fatalf("randomGapStyle: %v", err)
+		}
+		if st.edge.R > 215 || st.edge.G > 215 || st.edge.B > 215 {
+			t.Fatalf("gap edge colour %+v is too bright", st.edge)
+		}
+		if st.edge == st.dark {
+			t.Fatalf("gap edge equals cutout fill")
+		}
+		if st.edgeWidth < 2 || st.edgeWidth > 3 {
+			t.Fatalf("gap edge width = %d, want 2..3 hi px", st.edgeWidth)
+		}
+		if st.density < 45 || st.density > 79 {
+			t.Fatalf("gap edge density = %d", st.density)
+		}
+		patterns[st.pattern] = true
+		edgeColors[fmt.Sprintf("%v", st.edge)] = true
+		nodeCount++
+	}
+	if len(patterns) < 3 {
+		t.Fatalf("gap patterns not varied: %v", patterns)
+	}
+	if len(edgeColors) < 8 {
+		t.Fatalf("gap edge colours not varied: %d unique", len(edgeColors))
+	}
+
+	if len(puzzleShapes) < 5 {
+		t.Fatalf("puzzle shapes = %d, want at least 5 distinct silhouettes", len(puzzleShapes))
+	}
+	sigs := map[string]bool{}
+	for _, kind := range puzzleShapes {
+		polys := puzzleShapePolys(kind)
+		if len(polys) == 0 {
+			t.Fatalf("puzzle shape %d has no polygons", kind)
+		}
+		maxR := polysMaxRadius(polys)
+		if maxR*0.95 > 56-6 {
+			t.Fatalf("puzzle shape %d max radius %.1f does not fit padded piece", kind, maxR)
+		}
+		var sig strings.Builder
+		for y := -48.0; y <= 48.0; y += 3 {
+			for x := -48.0; x <= 48.0; x += 3 {
+				if pointInPolys(polys, x, y) {
+					sig.WriteByte('#')
+				} else {
+					sig.WriteByte('.')
+				}
+			}
+		}
+		key := sig.String()
+		if sigs[key] {
+			t.Fatalf("puzzle shape %d duplicates another silhouette", kind)
+		}
+		sigs[key] = true
+	}
+}
+
+func TestRotateMatchScaleAndTexture(t *testing.T) {
+	for _, theta := range []int{25, 45, 90, 135, 180, 225, 270, 335} {
+		below, above := 0, 0
+		for i := 0; i < 40; i++ {
+			s, err := rotateSubjectScale(theta)
+			if err != nil {
+				t.Fatalf("rotateSubjectScale(%d): %v", theta, err)
+			}
+			if s < 0.78-1e-9 || s > 1.10+1e-9 {
+				t.Fatalf("subject scale %.4f outside 0.78..1.10", s)
+			}
+			if math.Abs(s-1.0) < 0.039 {
+				t.Fatalf("subject scale %.4f is too close to 2x reference scale", s)
+			}
+			rad := float64(theta) * math.Pi / 180
+			extent := 86 * s * (math.Abs(math.Cos(rad)) + math.Abs(math.Sin(rad)))
+			if extent > float64(rotateHeight)/2-3.99 {
+				t.Fatalf("theta=%d scale=%.3f extent=%.2f clips vertically", theta, s, extent)
+			}
+			if s < 1.0 {
+				below++
+			} else {
+				above++
+			}
+		}
+		if theta == 25 && (below == 0 || above == 0) {
+			t.Fatalf("theta=25 scales not varied above/below 2x: below=%d above=%d", below, above)
+		}
+	}
+
+	p := New()
+	for i := 0; i < 5; i++ {
+		_, pub, sec, secRaw, _ := createForTest(t, p, domain.CognitiveConfig{Families: []string{familyRotateMatch}})
+		ref := decodePNGImage(t, pub.Steps[0].Reference)
+		subject := decodePNGImage(t, pub.Steps[0].Image)
+		if ref.Bounds().Dx() == subject.Bounds().Dx() || ref.Bounds().Dy() == subject.Bounds().Dy() {
+			t.Fatalf("reference and subject dimensions do not differ")
+		}
+		angle := float64(sec.Steps[0].Angle)
+		// Simulate the masked center-crop MSE attack: rotate the subject to
+		// upright, halve it to the reference size, and compare inside a
+		// circular mask covering the tile.
+		upright := rotateImageCW(subject, angle)
+		halved := downsample(upright, rotateRefWidth, rotateRefHeight)
+		var diff float64
+		channels := 0
+		for y := 0; y < ref.Bounds().Dy(); y++ {
+			dy := float64(y) + 0.5 - float64(ref.Bounds().Dy())/2
+			for x := 0; x < ref.Bounds().Dx(); x++ {
+				dx := float64(x) + 0.5 - float64(ref.Bounds().Dx())/2
+				if dx*dx+dy*dy > 48*48 {
+					continue
+				}
+				ri := ref.PixOffset(ref.Bounds().Min.X+x, ref.Bounds().Min.Y+y)
+				si := halved.PixOffset(halved.Bounds().Min.X+x, halved.Bounds().Min.Y+y)
+				for c := 0; c < 3; c++ {
+					diff += math.Abs(float64(ref.Pix[ri+c]) - float64(halved.Pix[si+c]))
+					channels++
+				}
+			}
+		}
+		mean := diff / float64(channels)
+		if mean < 8 {
+			t.Fatalf("iteration %d: masked center-crop MSE attack too close (mean channel diff %.2f)", i, mean)
+		}
+		ok, _ := json.Marshal(map[string]any{"steps": []map[string]any{{"angle": angle}}})
+		if vr := verifyRaw(t, p, secRaw, ok); !vr.Correct || vr.Reason != "ok" {
+			t.Fatalf("iteration %d: correct angle rejected: %+v", i, vr)
+		}
+		bad, _ := json.Marshal(map[string]any{"steps": []map[string]any{{"angle": angle + 8}}})
+		if vr := verifyRaw(t, p, secRaw, bad); vr.Correct || vr.Reason != "incorrect" {
+			t.Fatalf("iteration %d: wrong angle accepted: %+v", i, vr)
 		}
 	}
 }

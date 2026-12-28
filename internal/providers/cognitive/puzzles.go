@@ -572,8 +572,33 @@ func randomRotationTheta() (int, error) {
 	}
 }
 
+func rotateSubjectScale(theta int) (float64, error) {
+	rad := float64(theta) * math.Pi / 180
+	factor := math.Abs(math.Cos(rad)) + math.Abs(math.Sin(rad))
+	maxS := (float64(rotateHeight)/2 - 4) / (86 * factor)
+	if maxS > 1.10 {
+		maxS = 1.10
+	}
+	const highMin = 1.04
+	if maxS >= highMin {
+		useHigh, err := randIntn(2)
+		if err != nil {
+			return 0, err
+		}
+		if useHigh == 0 {
+			return randFloat(0.78, 0.96)
+		}
+		return randFloat(highMin, maxS)
+	}
+	return randFloat(0.78, 0.96)
+}
+
 func generateRotateMatch() (publicStep, secretStep, error) {
 	theta, err := randomRotationTheta()
+	if err != nil {
+		return publicStep{}, secretStep{}, err
+	}
+	subjectScale, err := rotateSubjectScale(theta)
 	if err != nil {
 		return publicStep{}, secretStep{}, err
 	}
@@ -597,15 +622,22 @@ func generateRotateMatch() (publicStep, secretStep, error) {
 	if err := drawCamoBackground(c, true); err != nil {
 		return publicStep{}, secretStep{}, err
 	}
-	drawRotateTile(c, cx, cy, 1, cols)
+	drawRotateTile(c, cx, cy, subjectScale, cols)
+	if err := drawRotateDecorations(c, cx, cy, subjectScale, cols); err != nil {
+		return publicStep{}, secretStep{}, err
+	}
 
 	// The reference is rendered at half resolution with its own independent
-	// camouflage background so raw pixel correlation with the subject fails.
+	// camouflage background, tile scale and interior decorations so raw pixel
+	// and masked tile correlation with the subject fails.
 	ref := newCanvas(rotateRefWidth, rotateRefHeight, rgb(0xE9, 0xED, 0xF2))
 	if err := drawCamoBackground(ref, true); err != nil {
 		return publicStep{}, secretStep{}, err
 	}
 	drawRotateTile(ref, float64(rotateRefWidth)/2, float64(rotateRefHeight)/2, 0.5, cols)
+	if err := drawRotateDecorations(ref, float64(rotateRefWidth)/2, float64(rotateRefHeight)/2, 0.5, cols); err != nil {
+		return publicStep{}, secretStep{}, err
+	}
 	refImg, err := pngDataURI(ref.image())
 	if err != nil {
 		return publicStep{}, secretStep{}, err
@@ -661,4 +693,181 @@ func drawRotateTile(c *canvas, cx, cy, s float64, cols [8]color.RGBA) {
 		pt(60, 56),
 		pt(44, 26),
 	}, cols[7])
+}
+
+type rotateBox struct {
+	x0, y0, x1, y1 float64
+}
+
+func rotateBoxesOverlap(a, b rotateBox) bool {
+	return a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0
+}
+
+func mixRGBA(a, b color.RGBA, t float64) color.RGBA {
+	ch := func(x, y uint8) uint8 {
+		return clampU8(int(math.Round(float64(x)*(1-t) + float64(y)*t)))
+	}
+	return rgb(ch(a.R, b.R), ch(a.G, b.G), ch(a.B, b.B))
+}
+
+// Boxes of the tile's high-contrast orientation cues in canonical tile
+// coordinates, padded so interior decorations never cover them.
+var rotateCueBoxes = []rotateBox{
+	{-52, -52, 24, 28},  // L shape
+	{-18, -54, 14, -22}, // circle marker
+	{28, -56, 56, -28},  // square marker
+	{22, 22, 64, 60},    // triangle marker
+}
+
+type rotateDecoration struct {
+	kind int // dot, hatch, patch
+	x, y float64
+	a, b float64 // dot: a=radius; hatch: a=half length, b=width; patch: w, h
+	ang  float64
+	col  color.RGBA
+}
+
+func (d rotateDecoration) box() rotateBox {
+	switch d.kind {
+	case 0:
+		return rotateBox{d.x - d.a, d.y - d.a, d.x + d.a, d.y + d.a}
+	case 1:
+		co, si := math.Cos(d.ang), math.Sin(d.ang)
+		ex := d.a*math.Abs(co) + d.b/2
+		ey := d.a*math.Abs(si) + d.b/2
+		return rotateBox{d.x - ex, d.y - ey, d.x + ex, d.y + ey}
+	default:
+		co, si := math.Cos(d.ang), math.Sin(d.ang)
+		ex := 0.5 * (d.a*math.Abs(co) + d.b*math.Abs(si))
+		ey := 0.5 * (d.a*math.Abs(si) + d.b*math.Abs(co))
+		return rotateBox{d.x - ex, d.y - ey, d.x + ex, d.y + ey}
+	}
+}
+
+// drawRotateDecorations scatters 3-8 subtle low-contrast dots, short hatches
+// and small patches across the white tile interior. Each call randomizes
+// independently, so the reference and subject textures differ.
+func drawRotateDecorations(c *canvas, cx, cy, s float64, cols [8]color.RGBA) error {
+	nRange, err := randIntn(6)
+	if err != nil {
+		return err
+	}
+	count := 3 + nRange
+	placed := make([]rotateBox, 0, count)
+	const xMin, xMax, yMin, yMax = -75.0, 75.0, -72.0, 75.0
+	for i := 0; i < count; i++ {
+		kind, err := randIntn(3)
+		if err != nil {
+			return err
+		}
+		var d rotateDecoration
+		d.kind = kind
+		ok := false
+		for tries := 0; tries < 100; tries++ {
+			var ex, ey float64
+			switch kind {
+			case 0:
+				d.a, err = randFloat(2.0, 3.6)
+				if err != nil {
+					return err
+				}
+				d.b = 0
+				d.ang = 0
+				ex, ey = d.a, d.a
+			case 1:
+				d.a, err = randFloat(4.5, 8.5)
+				if err != nil {
+					return err
+				}
+				d.b, err = randFloat(1.6, 2.8)
+				if err != nil {
+					return err
+				}
+				d.ang, err = randFloat(-1.1, 1.1)
+				if err != nil {
+					return err
+				}
+				co, si := math.Cos(d.ang), math.Sin(d.ang)
+				ex = d.a*math.Abs(co) + d.b/2
+				ey = d.a*math.Abs(si) + d.b/2
+			default:
+				d.a, err = randFloat(5.0, 10.0)
+				if err != nil {
+					return err
+				}
+				d.b, err = randFloat(4.0, 8.0)
+				if err != nil {
+					return err
+				}
+				d.ang, err = randFloat(-0.7, 0.7)
+				if err != nil {
+					return err
+				}
+				co, si := math.Cos(d.ang), math.Sin(d.ang)
+				ex = 0.5 * (d.a*math.Abs(co) + d.b*math.Abs(si))
+				ey = 0.5 * (d.a*math.Abs(si) + d.b*math.Abs(co))
+			}
+			d.x, err = randFloat(xMin+ex, xMax-ex)
+			if err != nil {
+				return err
+			}
+			d.y, err = randFloat(yMin+ey, yMax-ey)
+			if err != nil {
+				return err
+			}
+			box := d.box()
+			clear := true
+			for _, cue := range rotateCueBoxes {
+				if rotateBoxesOverlap(box, cue) {
+					clear = false
+					break
+				}
+			}
+			if clear {
+				for _, prev := range placed {
+					if rotateBoxesOverlap(box, prev) {
+						clear = false
+						break
+					}
+				}
+			}
+			if clear {
+				placed = append(placed, box)
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			continue
+		}
+		baseIdx, err := randIntn(len(cols))
+		if err != nil {
+			return err
+		}
+		blend, err := randFloat(0.68, 0.84)
+		if err != nil {
+			return err
+		}
+		d.col = mixRGBA(cols[baseIdx], rgb(0xF8, 0xFA, 0xFC), blend)
+		switch kind {
+		case 0:
+			c.ellipse(cx+d.x*s, cy+d.y*s, d.a*s, d.a*s, d.col)
+		case 1:
+			co, si := math.Cos(d.ang), math.Sin(d.ang)
+			x0, y0 := d.x-d.a*co, d.y-d.a*si
+			x1, y1 := d.x+d.a*co, d.y+d.a*si
+			c.segment(cx+x0*s, cy+y0*s, cx+x1*s, cy+y1*s, math.Max(1.2, d.b*s), d.col)
+		default:
+			co, si := math.Cos(d.ang), math.Sin(d.ang)
+			hw, hh := d.a/2, d.b/2
+			pts := [][2]float64{{-hw, -hh}, {hw, -hh}, {hw, hh}, {-hw, hh}}
+			for j := range pts {
+				lx := d.x + pts[j][0]*co - pts[j][1]*si
+				ly := d.y + pts[j][0]*si + pts[j][1]*co
+				pts[j] = [2]float64{cx + lx*s, cy + ly*s}
+			}
+			c.polygon(pts, d.col)
+		}
+	}
+	return nil
 }

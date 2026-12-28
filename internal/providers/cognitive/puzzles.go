@@ -469,7 +469,7 @@ func generatePathTrace() (publicStep, secretStep, error) {
 		pub := publicStep{
 			Family: familyPathTrace,
 			Kind:   "point",
-			Prompt: fmt.Sprintf("Follow the %s line from START to its end, then click the dot at the end.", targetColor.name),
+			Prompt: fmt.Sprintf("Use the color swatch at the top. Follow the matching %s line from the left to its end, then click the dot at the end.", targetColor.name),
 			Image:  img,
 			Width:  pathWidth,
 			Height: pathHeight,

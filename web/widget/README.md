@@ -200,7 +200,7 @@ Playwright uses `VERITY_CHROMIUM_PATH` or the local `~/.cache/ms-playwright/chro
 
 ## Size
 
-- `dist/widget.js`: 113.73 KiB raw (116,461 bytes), 30.43 KiB gzip (31,159 bytes) (budget: 35 KiB; includes embedded CSS, Argon2id wasm loader/worker source, modal popup, floating trigger, success animation/micro-interactions and six locales).
+- `dist/widget.js`: 116.94 KiB raw (119,750 bytes), 31.16 KiB gzip (31,912 bytes) (budget: 35 KiB; includes embedded CSS, Argon2id wasm loader/worker source, modal popup, floating trigger, success animation/micro-interactions and six locales).
 - `dist/widget.css`: 648 B raw, ~0.35 KiB gzip.
 - `dist/widget-pq.wasm`: 12.32 KB raw (12,612 bytes), 4.61 KiB gzip (Argon2id v19, output 32 bytes; served separately at `/widget-pq.wasm` and `/v/<alias>/widget-pq.wasm`, not embedded in widget.js).
 

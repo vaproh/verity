@@ -76,7 +76,7 @@ type AudioConfig struct {
 
 // CognitiveConfig controls procedural vision-agent-resistant puzzles.
 type CognitiveConfig struct {
-	Families    []string `json:"families"` // hidden_clicks, path_trace, rotate_match, click_order, dot_count, block_fit; empty = all
+	Families    []string `json:"families"` // hidden_clicks, path_trace, rotate_match, click_order, dot_count, block_fit, slider_fit; empty = all
 	Chain       int      `json:"chain"`    // consecutive puzzles in one challenge: 1 or 2
 	MaxAttempts int      `json:"max_attempts"`
 }
@@ -656,13 +656,13 @@ func (c *SiteConfig) Validate() error {
 	if ch.Cognitive.MaxAttempts < 1 || ch.Cognitive.MaxAttempts > 5 {
 		return fmt.Errorf("challenge.cognitive.max_attempts must be between 1 and 5")
 	}
-	if len(ch.Cognitive.Families) > 6 {
-		return fmt.Errorf("challenge.cognitive.families must contain at most 6 entries")
+	if len(ch.Cognitive.Families) > 7 {
+		return fmt.Errorf("challenge.cognitive.families must contain at most 7 entries")
 	}
 	seenCF := map[string]bool{}
 	for _, f := range ch.Cognitive.Families {
 		if f != "hidden_clicks" && f != "path_trace" && f != "rotate_match" &&
-			f != "click_order" && f != "dot_count" && f != "block_fit" {
+			f != "click_order" && f != "dot_count" && f != "block_fit" && f != "slider_fit" {
 			return fmt.Errorf("challenge.cognitive.families contains unsupported family %q", f)
 		}
 		if seenCF[f] {

@@ -264,3 +264,118 @@ cycles / ~6 minutes):
   answer swapping across challenges, further tamper fields, and independent
   siteverify redemption. Re-run these checks before tightening a production
   site's cognitive families/chain.
+
+### Six-family isolated trials and follow-up hardening
+
+After adding `click_order`, `dot_count` and `block_fit` (six families total),
+two more isolated black-box agents were run against production-hardened local
+sites.
+
+**All-six-families trial** (site `families: []`, headless Chromium, real
+widget, bounded 10 cycles / ~8 min):
+
+- Bare HTTP `POST /api/v1/challenges` with missing sitekey → `400`; with
+  sitekey → `403 ticket_required` (Argon2id difficulty 10 / 64 MiB; browser
+  with `webdriver:true` got difficulty 11 / 128 MiB).
+- 2-step chains mixed `path_trace` + `dot_count`, `click_order` +
+  `hidden_clicks`, and `dot_count` + `hidden_clicks`. Across cycles families,
+  layouts, colors, counts and cat faces changed; challenge IDs/sessions/tickets
+  were fresh; no two instances were identical.
+- The agent obtained one `vfy_` token on cycle 3, ~8m35s wall-clock (2 failed
+  cognitive verify calls, 1 success, 5 ticket/challenge cycles including a
+  tamper probe). Cycle 1/2 expired at the 120 s challenge TTL during slow
+  screenshot/reasoning round-trips.
+- **Leak/bypass probes:** public JSON/DOM exposed no coordinates, counts,
+  choices or angles; replay of a successful verify → `409 already_verified`;
+  extra occluded-eye click → failed verify; tampered fingerprint
+  (`webdriver:false`, `platform:"Win32"`, `screen:...`) plus
+  `preferred_type:"audio"` was accepted and returned a real `audio` challenge
+  (`type:"audio"`, WAV payload) rather than bypassing; no token was obtained
+  from that probe.
+- **Weakness found (hidden_clicks):** a partially visible occluded-eye sliver
+  caused a false attempt. Fixed by changing the prompt to "fully visible
+  eyes" and cleanly covering excluded eyes in the renderer.
+
+**Rotate-only trial** (`families: ["rotate_match"]`, same bounded setup):
+
+- Rotate challenges always had 2 steps. The agent solved both steps (`206°`,
+  `325°`) and got a token in **~2.6 s after challenge issue** (ticket PoW ~0.48
+  s + two rotates), with zero failed attempts. No angle leak was present in
+  JSON/DOM/PNG metadata, but the agent compared the supplied reference and
+  subject PNGs with an in-page angular MSE search — **a programmatic solver
+  weakness**: the reference was the same 320×260 raster as the subject modulo
+  rotation.
+- **Fix:** reference is now rendered at a smaller independent raster scale
+  with its own random camouflage background/noise, subject has independent
+  noise, and all scenes use camouflage mosaic backgrounds; raw whole-image MSE
+  no longer directly applies (a solver must segment/rescale/match features).
+- **Audio alternative:** clicking Audio on a cognitive challenge caused a
+  ticket/PoW refresh then issued `challenge.type:"audio"` with WAV data URI
+  (`language:"en"`, `length:6`, "Listen and type the digits you hear"). Audio
+  was not solved by the agent. Engine selection was also fixed so
+  `preferred_type:"audio"` is honored on forced cognitive/strong paths.
+- **Replay/swap/ticket reuse/malformed answers:** exact verify replay →
+  `409 already_verified`; replayed LOOK ticket with same/different/missing
+  nonce → `403 ticket_required` (new ticket, no challenge); copying challenge
+  A angles into challenge B verify → `200 status:"failed"`; reversing the two
+  steps → `failed`; control correct B answer → verified; missing/null/empty/
+  wrong-step-count answers → `failed` with attempts decremented; further
+  verify after 0 attempts → `410 challenge_exhausted`; bogus session header →
+  `403 session_mismatch`. No auth/token bypass found.
+
+**Changes in response to the findings:** camouflage/noise visuals across all
+procedural families; `rotate_match` scale/background hardening; explicit
+"fully visible" prompt + clean occlusion in `hidden_clicks`; audio alternative
+honored on forced paths; and a 7th `slider_fit` puzzle (noisy slide-to-fit)
+plus a re-run trial after these changes (recorded below when complete).
+
+### Seven-family + camouflage trial and rotate/slider retest
+
+Under the next build (seven families incl. `slider_fit`, camouflage/noise
+backgrounds), attack lab direct/lightpanda/playwright again returned **0/12
+tokens** (direct 4/4 `browser_required`, Lightpanda 4/4 ticket challenge,
+Playwright 4/4 `ticket_required`).
+
+**All-families isolated agent** (real widget, headless Chromium, 6 cycles):
+- Direct bare POST rejected (`400`). Ticket PoW ~364–469 ms (difficulty 10,
+  64 MiB); headless browser earlier got difficulty 11/128 MiB.
+- **14m29s** wall-clock to 5 tokens across 5 genuine cognitive cycles (plus 1
+  audio tamper probing cycle); each cycle solved on first try except
+  `dot_count` (answered 7 → failed, then 6 → passed 9 s before the 120 s TTL).
+  Solve times 20–111 s per cycle. Families seen: `block_fit` ×2, `path_trace`,
+  `click_order`, `dot_count`; `hidden_clicks`, `rotate_match`, `slider_fit`
+  happened not to be drawn in 5 draws. All scenes had varied camouflage/noise
+  backgrounds and fresh layouts.
+- No answer leaks in public JSON, Shadow DOM, storage, PNG (`IHDR/IDAT/IEND`
+  only) or WAV chunks; successful verify replay → `409 already_verified`;
+  single-cycle tamper with fingerprint fields + `preferred_type:"audio"` returned
+  an audio challenge (not a token bypass; audio is an enabled accessibility
+  alternative). Audio digits were not solved.
+- **Usability findings fixed/noted:** `path_trace` prompt said "from START" but
+  the top-center dot was a color swatch, not a start marker — prompt now
+  explicitly says to use the color swatch at the top and follow the matching
+  line from the left to its end. `dot_count` same-color different-shape decoys
+  caused one wrong count attempt (kept as intentional counting/noise friction
+  with 3 attempts). `block_fit` options shared the same dot count decoration;
+  shape/color pattern still determines the answer.
+
+**Slider + rotate retest isolated agent:**
+- `slider_fit` only site: 2-step slider chains were solved visually via
+  external piece-alpha white-outline matching; piece/target x was not leaked in
+  JSON/DOM/PNG metadata; exact replay → `409 already_verified`; token obtained.
+  Observed weakness: bright white outline + uniform dark stripes on every gap
+  made the target detectable by alpha-boundary template matching; decoy shapes
+  sometimes repeated a previous step's shape.
+- `rotate_match` only site: native raw full-frame MSE now fails (reference
+  160×130 vs subject 320×260 + independent backgrounds/noise; best angle was
+  consistently 0° instead of true 76°/36°). **But** downscaling subject by 0.5
+  and masking a center radius 48 px still recovered exact angles (`242.5` vs
+  `353.9` MSE) in ~0.35 s per 360° scan and yielded a token. So raw-pixel
+  alignment is broken, but masked center comparison remains a weakness.
+- **Follow-up fixes in progress:** randomize subject tile scale relative to
+  reference (non-2× ratio) plus independent interior tile texture/decorations so
+  center-masked whole-tile correlation fails while humans still match the
+  obvious orientation cues; remove bright white gap outlines in `slider_fit`,
+  use muted noisy/dashed edges and varied decoy silhouettes/styles.
+- The 120 s challenge TTL again proved tight for slow interactive agents/humans
+  on 2-step puzzles (one earlier six-family cycle expired while inspecting).

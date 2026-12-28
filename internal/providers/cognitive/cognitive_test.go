@@ -455,7 +455,7 @@ func TestCreateAndVerifyMany(t *testing.T) {
 							if ps.Kind != "point" || ps.Width != 420 || ps.Height != 300 {
 								t.Fatalf("path_trace public step = %+v", ps)
 							}
-							if !strings.Contains(ps.Prompt, "Follow the ") || !strings.Contains(ps.Prompt, " line from START") {
+							if !strings.Contains(ps.Prompt, "Follow the matching ") || !strings.Contains(ps.Prompt, "from the left to its end") {
 								t.Fatalf("path_trace prompt = %q", ps.Prompt)
 							}
 							img = decodeDataURI(t, ps.Image, 420, 300)

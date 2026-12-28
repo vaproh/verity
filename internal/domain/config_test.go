@@ -329,8 +329,8 @@ func TestCognitiveConfigValidation(t *testing.T) {
 			t.Fatalf("invalid patch accepted: %s", patch)
 		}
 	}
-	merged, err := MergeConfig(DefaultSiteConfig(), []byte(`{"challenge":{"cognitive":{"families":["hidden_clicks","rotate_match","click_order","dot_count","block_fit","path_trace"],"chain":2,"max_attempts":4}}}`))
-	if err != nil || merged.Validate() != nil || merged.Challenge.Cognitive.Chain != 2 || len(merged.Challenge.Cognitive.Families) != 6 {
+	merged, err := MergeConfig(DefaultSiteConfig(), []byte(`{"challenge":{"cognitive":{"families":["hidden_clicks","rotate_match","click_order","dot_count","block_fit","path_trace","slider_fit"],"chain":2,"max_attempts":4}}}`))
+	if err != nil || merged.Validate() != nil || merged.Challenge.Cognitive.Chain != 2 || len(merged.Challenge.Cognitive.Families) != 7 {
 		t.Fatalf("valid cognitive patch = %+v, %v", merged.Challenge.Cognitive, err)
 	}
 }

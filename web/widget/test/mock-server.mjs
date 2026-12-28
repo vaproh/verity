@@ -188,7 +188,17 @@ function makeChallenge(sitekey, body) {
   else if (sitekey === "pub_text") type = "text";
   else if (sitekey === "pub_audio") type = "audio";
   else if (sitekey === "pub_pow") type = "pow";
-  else if (sitekey === "pub_cognitive" || sitekey === "pub_cognitive_rotate" || sitekey === "pub_cognitive_chain") type = "cognitive";
+  else if (
+    sitekey === "pub_cognitive" ||
+    sitekey === "pub_cognitive_rotate" ||
+    sitekey === "pub_cognitive_chain" ||
+    sitekey === "pub_cognitive_order" ||
+    sitekey === "pub_cognitive_count" ||
+    sitekey === "pub_cognitive_choose" ||
+    sitekey === "pub_cognitive_mixed"
+  ) {
+    type = "cognitive";
+  }
   else if (sitekey === "pub_expired") type = "arithmetic";
   else if (sitekey === "pub_verify_ratelimit") type = "arithmetic";
 
@@ -259,6 +269,48 @@ function makeChallenge(sitekey, body) {
         ],
       };
       record.expected = { steps: [{ kind: "rotate", angle: 90, tol: 2 }] };
+    } else if (sitekey === "pub_cognitive_order") {
+      record.payload = {
+        steps: [{ family: "click_order", kind: "order", prompt: "Click the targets in order", image, width: 260, height: 84 }],
+      };
+      record.expected = { steps: [{ kind: "order" }] };
+    } else if (sitekey === "pub_cognitive_count") {
+      record.payload = {
+        steps: [{ family: "dot_count", kind: "count", prompt: "Count the dots", image, width: 260, height: 84 }],
+      };
+      record.expected = { steps: [{ kind: "count", count: 4 }] };
+    } else if (sitekey === "pub_cognitive_choose") {
+      record.payload = {
+        steps: [
+          {
+            family: "block_fit",
+            kind: "choose",
+            prompt: "Select the piece that fits",
+            image,
+            width: 260,
+            height: 84,
+            options: [image, image, image, image],
+          },
+        ],
+      };
+      record.expected = { steps: [{ kind: "choose", choice: 2 }] };
+    } else if (sitekey === "pub_cognitive_mixed") {
+      record.payload = {
+        steps: [
+          { family: "click_order", kind: "order", prompt: "Click the targets in order", image, width: 260, height: 84 },
+          { family: "dot_count", kind: "count", prompt: "Count the dots", image, width: 260, height: 84 },
+          {
+            family: "block_fit",
+            kind: "choose",
+            prompt: "Select the piece that fits",
+            image,
+            width: 260,
+            height: 84,
+            options: [image, image, image, image],
+          },
+        ],
+      };
+      record.expected = { steps: [{ kind: "order" }, { kind: "count", count: 4 }, { kind: "choose", choice: 2 }] };
     } else if (sitekey === "pub_cognitive_chain") {
       record.payload = {
         steps: [
@@ -321,6 +373,16 @@ function checkCogStep(expected, actual) {
       used.add(i);
     }
     return true;
+  }
+  if (expected.kind === "order") {
+    if (!Array.isArray(actual.points) || actual.points.length < 1 || actual.points.length > 10) return false;
+    return actual.points.every((p) => Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === "number" && isFinite(v) && v >= 0 && v <= 1));
+  }
+  if (expected.kind === "count") {
+    return typeof actual.count === "number" && Number.isInteger(actual.count) && actual.count >= 0 && (expected.count === undefined || actual.count === expected.count);
+  }
+  if (expected.kind === "choose") {
+    return typeof actual.choice === "number" && Number.isInteger(actual.choice) && actual.choice >= 0 && (expected.choice === undefined || actual.choice === expected.choice);
   }
   if (expected.kind === "rotate") {
     return typeof actual.angle === "number" && isFinite(actual.angle) && Math.abs(actual.angle - expected.angle) <= expected.tol;

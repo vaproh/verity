@@ -267,6 +267,284 @@ test("mobile 280px: cognitive click, rotate and chain popups have no horizontal 
   expect(m.dialog).toBeLessThanOrEqual(m.dialogClient);
 });
 
+test("checkbox popup: cognitive click_order appends ordered pins, clear resets, submits ordered points", async ({ page }) => {
+  const bodies = captureVerify(page);
+  await openHarness(page);
+  await mount(page, "pub_cognitive_order", { verificationMode: "checkbox", theme: "light" });
+  const w = widget(page);
+  await w.locator("[data-act=start]").click();
+  const dialog = w.locator(".v-dialog");
+  await expect(dialog).toBeVisible();
+  await settle(dialog);
+  await expect(dialog.locator(".v-prompt")).toHaveText("Click the targets in order");
+  await waitImg(page, dialog);
+  const verify = dialog.locator("[data-act=verify]");
+  await expect(verify).toBeDisabled();
+  const clear = dialog.locator("[data-act=cog-clear]");
+  await expect(clear).toBeHidden();
+  const stage = dialog.locator(".v-cog-stage");
+  const box0 = (await stage.boundingBox())!;
+  await stage.click({ position: { x: box0.width * 0.25, y: box0.height * 0.4 } });
+  await expect(dialog.locator(".v-cog-pin")).toHaveCount(1);
+  await expect(dialog.locator(".v-cog-pin").first()).toHaveText("1");
+  await expect(clear).toBeVisible();
+  await expect(verify).toBeEnabled();
+  const box1 = (await stage.boundingBox())!;
+  expect(box1.x).toBeCloseTo(box0.x, 1);
+  expect(box1.y).toBeCloseTo(box0.y, 1);
+  expect(box1.height).toBeCloseTo(box0.height, 1);
+  await stage.click({ position: { x: box1.width * 0.75, y: box1.height * 0.6 } });
+  await expect(dialog.locator(".v-cog-pin")).toHaveCount(2);
+  await expect(dialog.locator(".v-cog-pin").nth(1)).toHaveText("2");
+  await stage.click({ position: { x: box1.width * 0.25, y: box1.height * 0.4 } });
+  await expect(dialog.locator(".v-cog-pin")).toHaveCount(3, "clicking again appends rather than toggling");
+  await clear.click();
+  await expect(dialog.locator(".v-cog-pin")).toHaveCount(0);
+  await expect(verify).toBeDisabled();
+  await expect(clear).toBeHidden();
+
+  await stage.click({ position: { x: box1.width * 0.25, y: box1.height * 0.4 } });
+  await stage.click({ position: { x: box1.width * 0.75, y: box1.height * 0.6 } });
+  await expect(dialog.locator(".v-cog-pin")).toHaveCount(2);
+  await verify.click();
+  await expect(w.locator(".v-title")).toHaveText("Verified");
+  await expect.poll(() => page.evaluate(() => (window as any).__tokens.length)).toBe(1);
+  expect(bodies).toHaveLength(1);
+  const steps = bodies[0].answer.steps;
+  expect(steps).toHaveLength(1);
+  expect(steps[0].points).toHaveLength(2);
+  expect(steps[0].points[0][0]).toBeCloseTo(0.25, 1);
+  expect(steps[0].points[0][1]).toBeCloseTo(0.4, 1);
+  expect(steps[0].points[1][0]).toBeCloseTo(0.75, 1);
+  expect(steps[0].points[1][1]).toBeCloseTo(0.6, 1);
+});
+
+test("checkbox popup: cognitive dot_count validates integer input and submits count", async ({ page }) => {
+  const bodies = captureVerify(page);
+  await openHarness(page);
+  await mount(page, "pub_cognitive_count", { verificationMode: "checkbox", theme: "light" });
+  const w = widget(page);
+  await w.locator("[data-act=start]").click();
+  const dialog = w.locator(".v-dialog");
+  await expect(dialog).toBeVisible();
+  await settle(dialog);
+  await expect(dialog.locator(".v-prompt")).toHaveText("Count the dots");
+  await waitImg(page, dialog);
+  const input = dialog.locator("input.v-cog-count");
+  await expect(input).toHaveAttribute("inputmode", "numeric");
+  await expect(input).toHaveAttribute("pattern", "[0-9]*");
+  await expect(input).toHaveAttribute("maxlength", "4");
+  await expect(input).toHaveAttribute("aria-label", "Count answer");
+  expect(await activeInShadow(page)).toContain("INPUT.v-input");
+  const verify = dialog.locator("[data-act=verify]");
+  await expect(verify).toBeDisabled();
+  await input.fill("abc");
+  await expect(verify).toBeDisabled();
+  await input.fill("4.5");
+  await expect(verify).toBeDisabled();
+  await input.fill("");
+  await expect(verify).toBeDisabled();
+  await input.fill("4");
+  await expect(verify).toBeEnabled();
+  await verify.click();
+  await expect(w.locator(".v-title")).toHaveText("Verified");
+  await expect.poll(() => page.evaluate(() => (window as any).__tokens.length)).toBe(1);
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0].answer).toEqual({ steps: [{ count: 4 }] });
+});
+
+test("checkbox popup: cognitive block_fit options are single-select via keyboard and click and submit choice", async ({ page }) => {
+  const bodies = captureVerify(page);
+  await openHarness(page);
+  await mount(page, "pub_cognitive_choose", { verificationMode: "checkbox", theme: "light" });
+  const w = widget(page);
+  await w.locator("[data-act=start]").click();
+  const dialog = w.locator(".v-dialog");
+  await expect(dialog).toBeVisible();
+  await settle(dialog);
+  await expect(dialog.locator(".v-prompt")).toHaveText("Select the piece that fits");
+  await waitImg(page, dialog);
+  const opts = dialog.locator(".v-cog-options .v-cog-opt");
+  await expect(opts).toHaveCount(4);
+  for (let i = 0; i < 4; i++) {
+    await expect(opts.nth(i)).toHaveAttribute("aria-label", "Option " + (i + 1));
+    await expect(opts.nth(i)).toHaveAttribute("aria-pressed", "false");
+  }
+  await expect(dialog.locator(".v-cog-opt img").first()).toHaveAttribute("alt", "");
+  expect(await activeInShadow(page)).toContain("BUTTON.v-cog-opt");
+  const verify = dialog.locator("[data-act=verify]");
+  await expect(verify).toBeDisabled();
+
+  await opts.nth(0).focus();
+  await page.keyboard.press("Space");
+  await expect(opts.nth(0)).toHaveAttribute("aria-pressed", "true");
+  await expect(verify).toBeEnabled();
+  await opts.nth(2).click();
+  await expect(opts.nth(0)).toHaveAttribute("aria-pressed", "false");
+  await expect(opts.nth(2)).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog).toBeVisible();
+  await verify.click();
+  await expect(w.locator(".v-title")).toHaveText("Verified");
+  await expect.poll(() => page.evaluate(() => (window as any).__tokens.length)).toBe(1);
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0].answer).toEqual({ steps: [{ choice: 2 }] });
+});
+
+test("checkbox popup: cognitive mixed chain order/count/choose advances with Next and Verify", async ({ page }) => {
+  const bodies = captureVerify(page);
+  await openHarness(page);
+  await mount(page, "pub_cognitive_mixed", { verificationMode: "checkbox", theme: "light" });
+  const w = widget(page);
+  await w.locator("[data-act=start]").click();
+  const dialog = w.locator(".v-dialog");
+  await expect(dialog).toBeVisible();
+  await settle(dialog);
+  await expect(dialog.locator(".v-cog-step")).toHaveText("Step 1 of 3");
+  await expect(dialog.locator(".v-prompt")).toHaveText("Click the targets in order");
+  await waitImg(page, dialog);
+  let next = dialog.locator("[data-act=cog-next]");
+  await expect(next).toBeDisabled();
+  const stage = dialog.locator(".v-cog-stage");
+  const box = (await stage.boundingBox())!;
+  await stage.click({ position: { x: box.width * 0.2, y: box.height * 0.3 } });
+  await stage.click({ position: { x: box.width * 0.8, y: box.height * 0.7 } });
+  await expect(dialog.locator(".v-cog-pin")).toHaveCount(2);
+  await expect(next).toBeEnabled();
+  await next.click();
+
+  await expect(dialog.locator(".v-cog-step")).toHaveText("Step 2 of 3");
+  await expect(dialog.locator(".v-prompt")).toHaveText("Count the dots");
+  await expect(dialog.locator(".v-cog-stage")).toHaveCount(0);
+  next = dialog.locator("[data-act=cog-next]");
+  await expect(next).toBeDisabled();
+  await dialog.locator("input.v-cog-count").fill("4");
+  await expect(next).toBeEnabled();
+  await next.click();
+
+  await expect(dialog.locator(".v-cog-step")).toHaveText("Step 3 of 3");
+  await expect(dialog.locator(".v-prompt")).toHaveText("Select the piece that fits");
+  await expect(dialog.locator("[data-act=cog-next]")).toHaveCount(0);
+  await expect(dialog.locator(".v-cog-opt")).toHaveCount(4);
+  const verify = dialog.locator("[data-act=verify]");
+  await expect(verify).toBeDisabled();
+  await dialog.locator(".v-cog-opt").nth(2).click();
+  await expect(verify).toBeEnabled();
+  await verify.click();
+  await expect(w.locator(".v-title")).toHaveText("Verified");
+  await expect.poll(() => page.evaluate(() => (window as any).__tokens.length)).toBe(1);
+  expect(bodies).toHaveLength(1);
+  const steps = bodies[0].answer.steps;
+  expect(steps).toHaveLength(3);
+  expect(steps[0].points).toHaveLength(2);
+  expect(steps[0].points[0][0]).toBeCloseTo(0.2, 1);
+  expect(steps[0].points[0][1]).toBeCloseTo(0.3, 1);
+  expect(steps[0].points[1][0]).toBeCloseTo(0.8, 1);
+  expect(steps[0].points[1][1]).toBeCloseTo(0.7, 1);
+  expect(steps[1]).toEqual({ count: 4 });
+  expect(steps[2]).toEqual({ choice: 2 });
+});
+
+test("axe: new cognitive click_order, dot_count and block_fit popups have zero violations", async ({ page }) => {
+  await openHarness(page);
+  await mount(page, "pub_cognitive_order", { verificationMode: "checkbox", theme: "light" });
+  let w = widget(page);
+  await w.locator("[data-act=start]").click();
+  let dialog = w.locator(".v-dialog");
+  await expect(dialog).toBeVisible();
+  await settle(dialog);
+  await waitImg(page, dialog);
+  const stage = dialog.locator(".v-cog-stage");
+  const box = (await stage.boundingBox())!;
+  await stage.click({ position: { x: box.width * 0.3, y: box.height * 0.4 } });
+  await stage.click({ position: { x: box.width * 0.7, y: box.height * 0.6 } });
+  await expect(dialog.locator(".v-cog-pin")).toHaveCount(2);
+  await expectA11y(page, "cognitive click_order popup");
+
+  await openHarness(page);
+  await mount(page, "pub_cognitive_count", { verificationMode: "checkbox", theme: "light" });
+  w = widget(page);
+  await w.locator("[data-act=start]").click();
+  dialog = w.locator(".v-dialog");
+  await expect(dialog).toBeVisible();
+  await settle(dialog);
+  await waitImg(page, dialog);
+  await dialog.locator("input.v-cog-count").fill("4");
+  await expectA11y(page, "cognitive dot_count popup");
+
+  await openHarness(page);
+  await mount(page, "pub_cognitive_choose", { verificationMode: "checkbox", theme: "dark" });
+  w = widget(page);
+  await w.locator("[data-act=start]").click();
+  dialog = w.locator(".v-dialog");
+  await expect(dialog).toBeVisible();
+  await settle(dialog);
+  await waitImg(page, dialog);
+  await dialog.locator(".v-cog-opt").nth(2).click();
+  await expectA11y(page, "cognitive block_fit popup");
+});
+
+test("mobile 280px: new cognitive kinds have no horizontal overflow", async ({ page }) => {
+  await page.setViewportSize({ width: 280, height: 720 });
+  const overflow = async () =>
+    page.evaluate(() => {
+      const sr = document.querySelector("#captcha")!.shadowRoot!;
+      const root = sr.querySelector(".v-root") as HTMLElement;
+      const dialog = sr.querySelector(".v-dialog") as HTMLElement;
+      return {
+        doc: document.documentElement.scrollWidth,
+        win: window.innerWidth,
+        dialog: dialog.scrollWidth,
+        dialogClient: dialog.clientWidth,
+        rootRight: Math.round(root.getBoundingClientRect().right),
+      };
+    });
+
+  await openHarness(page);
+  await mount(page, "pub_cognitive_order", { verificationMode: "checkbox", theme: "light" });
+  let w = widget(page);
+  await w.locator("[data-act=start]").click();
+  let dialog = w.locator(".v-dialog");
+  await expect(dialog).toBeVisible();
+  await settle(dialog);
+  await waitImg(page, dialog);
+  const stage = dialog.locator(".v-cog-stage");
+  const box = (await stage.boundingBox())!;
+  await stage.click({ position: { x: box.width * 0.4, y: box.height * 0.5 } });
+  await expect(dialog.locator(".v-cog-pin")).toHaveCount(1);
+  let m = await overflow();
+  expect(m.doc).toBeLessThanOrEqual(m.win);
+  expect(m.dialog).toBeLessThanOrEqual(m.dialogClient);
+  expect(m.rootRight).toBeLessThanOrEqual(280);
+
+  await openHarness(page);
+  await mount(page, "pub_cognitive_count", { verificationMode: "checkbox", theme: "light" });
+  w = widget(page);
+  await w.locator("[data-act=start]").click();
+  dialog = w.locator(".v-dialog");
+  await expect(dialog).toBeVisible();
+  await settle(dialog);
+  await waitImg(page, dialog);
+  await dialog.locator("input.v-cog-count").fill("4");
+  m = await overflow();
+  expect(m.doc).toBeLessThanOrEqual(m.win);
+  expect(m.dialog).toBeLessThanOrEqual(m.dialogClient);
+  expect(m.rootRight).toBeLessThanOrEqual(280);
+
+  await openHarness(page);
+  await mount(page, "pub_cognitive_choose", { verificationMode: "checkbox", theme: "light" });
+  w = widget(page);
+  await w.locator("[data-act=start]").click();
+  dialog = w.locator(".v-dialog");
+  await expect(dialog).toBeVisible();
+  await settle(dialog);
+  await waitImg(page, dialog);
+  await dialog.locator(".v-cog-opt").nth(2).click();
+  m = await overflow();
+  expect(m.doc).toBeLessThanOrEqual(m.win);
+  expect(m.dialog).toBeLessThanOrEqual(m.dialogClient);
+  expect(m.rootRight).toBeLessThanOrEqual(280);
+});
+
 test("dark theme: turnstile follows host theme vars and navy #0b1220 is gone", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await openHarness(page);

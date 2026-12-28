@@ -77,6 +77,10 @@ const en = {
   cogHiddenPrompt: "Click each target in the image",
   cogPathPrompt: "Click the matching point in the image",
   cogRotatePrompt: "Rotate the image to match the reference",
+  cogOrderPrompt: "Click the targets in the order instructed",
+  cogCountPrompt: "Count the objects in the image",
+  cogChoosePrompt: "Select the option that matches",
+  cogCountLabel: "Count answer",
   cogRemovePoint: "Remove point {n}",
 };
 
@@ -159,6 +163,10 @@ const hi: Record<StringKey, string> = {
   cogHiddenPrompt: "छवि में प्रत्येक लक्ष्य पर क्लिक करें",
   cogPathPrompt: "छवि में मेल खाते बिंदु पर क्लिक करें",
   cogRotatePrompt: "संदर्भ से मिलाने के लिए छवि घुमाएँ",
+  cogOrderPrompt: "निर्देशित क्रम में लक्ष्यों पर क्लिक करें",
+  cogCountPrompt: "छवि में वस्तुओं की गणना करें",
+  cogChoosePrompt: "मेल खाता विकल्प चुनें",
+  cogCountLabel: "गणना उत्तर",
   cogRemovePoint: "बिंदु {n} हटाएँ",
 };
 
@@ -239,6 +247,10 @@ const es: Record<StringKey, string> = {
   cogHiddenPrompt: "Haz clic en cada objetivo de la imagen",
   cogPathPrompt: "Haz clic en el punto correspondiente de la imagen",
   cogRotatePrompt: "Gira la imagen para que coincida con la referencia",
+  cogOrderPrompt: "Haz clic en los objetivos en el orden indicado",
+  cogCountPrompt: "Cuenta los objetos de la imagen",
+  cogChoosePrompt: "Selecciona la opción que coincide",
+  cogCountLabel: "Respuesta de recuento",
   cogRemovePoint: "Quitar punto {n}",
 };
 
@@ -319,6 +331,10 @@ const fr: Record<StringKey, string> = {
   cogHiddenPrompt: "Cliquez sur chaque cible dans l’image",
   cogPathPrompt: "Cliquez sur le point correspondant dans l’image",
   cogRotatePrompt: "Faites pivoter l’image pour correspondre à la référence",
+  cogOrderPrompt: "Cliquez sur les cibles dans l’ordre indiqué",
+  cogCountPrompt: "Comptez les objets dans l’image",
+  cogChoosePrompt: "Sélectionnez l’option correspondante",
+  cogCountLabel: "Réponse au comptage",
   cogRemovePoint: "Supprimer le point {n}",
 };
 
@@ -399,6 +415,10 @@ const de: Record<StringKey, string> = {
   cogHiddenPrompt: "Klicke auf jedes Ziel im Bild",
   cogPathPrompt: "Klicke auf den passenden Punkt im Bild",
   cogRotatePrompt: "Drehe das Bild, bis es zur Referenz passt",
+  cogOrderPrompt: "Klicke die Ziele in der angegebenen Reihenfolge an",
+  cogCountPrompt: "Zähle die Objekte im Bild",
+  cogChoosePrompt: "Wähle die passende Option aus",
+  cogCountLabel: "Zählantwort",
   cogRemovePoint: "Punkt {n} entfernen",
 };
 
@@ -479,6 +499,10 @@ const pt: Record<StringKey, string> = {
   cogHiddenPrompt: "Clique em cada alvo na imagem",
   cogPathPrompt: "Clique no ponto correspondente na imagem",
   cogRotatePrompt: "Gire a imagem para corresponder à referência",
+  cogOrderPrompt: "Clique nos alvos na ordem indicada",
+  cogCountPrompt: "Conte os objetos na imagem",
+  cogChoosePrompt: "Selecione a opção correspondente",
+  cogCountLabel: "Resposta da contagem",
   cogRemovePoint: "Remover ponto {n}",
 };
 

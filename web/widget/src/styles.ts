@@ -245,6 +245,15 @@ export const BASE_CSS = `
 .v-cog-slider{flex:1;min-width:0;width:100%;height:28px;margin:0;accent-color:var(--p);cursor:pointer}
 .v-cog-slider:disabled{opacity:.6;cursor:not-allowed}
 .v-cog-deg{flex:none;min-width:4ch;text-align:right;font-family:var(--mono);font-size:12.5px;color:var(--mu);font-variant-numeric:tabular-nums}
+.v-cog-figure{display:block;width:100%;max-width:100%;border-radius:calc(var(--rad)*.62);overflow:hidden;background:var(--in-bg);box-shadow:0 0 0 1px var(--bd);user-select:none;-webkit-user-select:none}
+.v-cog-pin-fixed{pointer-events:none;cursor:default}
+.v-cog-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;min-width:0}
+.v-cog-opt{position:relative;display:block;width:100%;aspect-ratio:1/1;min-width:0;margin:0;padding:0;border:1px solid var(--bd);border-radius:calc(var(--rad)*.62);background:var(--in-bg);overflow:hidden;cursor:pointer;appearance:none;-webkit-appearance:none;line-height:0;touch-action:manipulation;transition:border-color .16s ease,box-shadow .16s ease}
+.v-cog-opt img{display:block;width:100%;height:100%;object-fit:contain;pointer-events:none;user-select:none;-webkit-user-select:none;-webkit-user-drag:none}
+.v-cog-opt:not(:disabled):hover,.v-cog-opt[aria-pressed=true]{border-color:var(--p)}
+.v-cog-opt[aria-pressed=true]{box-shadow:0 0 0 2px var(--p)}
+.v-cog-opt:disabled{cursor:not-allowed;opacity:.7}
+@media (max-width:380px){.v-cog-options{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (prefers-reduced-motion:reduce){
 .v-root *{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
 .v-root .v-tile,.v-root .v-tile[aria-pressed=true],.v-root .v-tile:not(:disabled):hover,.v-root .v-tile:not(:disabled):hover img,.v-root .v-btn,.v-root .v-primary:not(:disabled):hover,.v-root .v-audio,.v-root .v-fab,.v-root .v-fab:hover,.v-root .v-turnstile:not(:disabled):active,.v-root .v-turnstile:not(:disabled):hover .v-checkbox,.v-root .v-close:not(:disabled):active,.v-root .v-float-close:not(:disabled):active,.v-root .v-secondary:not(:disabled):active{transform:none!important}

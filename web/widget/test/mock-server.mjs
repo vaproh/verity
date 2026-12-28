@@ -188,6 +188,7 @@ function makeChallenge(sitekey, body) {
   else if (sitekey === "pub_text") type = "text";
   else if (sitekey === "pub_audio") type = "audio";
   else if (sitekey === "pub_pow") type = "pow";
+  else if (sitekey === "pub_cognitive" || sitekey === "pub_cognitive_rotate" || sitekey === "pub_cognitive_chain") type = "cognitive";
   else if (sitekey === "pub_expired") type = "arithmetic";
   else if (sitekey === "pub_verify_ratelimit") type = "arithmetic";
 
@@ -241,6 +242,42 @@ function makeChallenge(sitekey, body) {
       time: 1,
       threads: 1,
     };
+  } else if (type === "cognitive") {
+    const image = "data:image/png;base64," + TINY_CAPTCHA_PNG;
+    if (sitekey === "pub_cognitive_rotate") {
+      record.payload = {
+        steps: [
+          {
+            family: "rotate_match",
+            kind: "rotate",
+            prompt: "Rotate the image to match the reference",
+            reference: image,
+            image,
+            width: 260,
+            height: 84,
+          },
+        ],
+      };
+      record.expected = { steps: [{ kind: "rotate", angle: 90, tol: 2 }] };
+    } else if (sitekey === "pub_cognitive_chain") {
+      record.payload = {
+        steps: [
+          { family: "path_trace", kind: "point", prompt: "Trace the path", image, width: 260, height: 84 },
+          { family: "rotate_match", kind: "rotate", prompt: "Rotate to match", reference: image, image, width: 260, height: 84 },
+        ],
+      };
+      record.expected = {
+        steps: [
+          { kind: "points", points: [[0.5, 0.5]], tol: 0.06 },
+          { kind: "rotate", angle: 90, tol: 2 },
+        ],
+      };
+    } else {
+      record.payload = {
+        steps: [{ family: "hidden_clicks", kind: "points", prompt: "Click the hidden targets", image, width: 260, height: 84 }],
+      };
+      record.expected = { steps: [{ kind: "points", points: [[0.25, 0.5], [0.7, 0.4]], tol: 0.06 }] };
+    }
   }
   record.expires_at = expiresAt;
   challenges.set(id, record);
@@ -270,6 +307,31 @@ function checkPow(record, answer) {
     threads: p.threads,
   });
   return s === expected;
+}
+
+function checkCogStep(expected, actual) {
+  if (!expected || !actual || typeof actual !== "object") return false;
+  if (expected.kind === "points") {
+    if (!Array.isArray(actual.points) || actual.points.length !== expected.points.length) return false;
+    if (!actual.points.every((p) => Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === "number" && isFinite(v) && v >= 0 && v <= 1))) return false;
+    const used = new Set();
+    for (const ep of expected.points) {
+      const i = actual.points.findIndex((p, idx) => !used.has(idx) && Math.hypot(p[0] - ep[0], p[1] - ep[1]) <= expected.tol);
+      if (i < 0) return false;
+      used.add(i);
+    }
+    return true;
+  }
+  if (expected.kind === "rotate") {
+    return typeof actual.angle === "number" && isFinite(actual.angle) && Math.abs(actual.angle - expected.angle) <= expected.tol;
+  }
+  return false;
+}
+
+function checkCognitive(record, answer) {
+  const exp = record.expected;
+  if (!answer || typeof answer !== "object" || !Array.isArray(answer.steps) || answer.steps.length !== exp.steps.length) return false;
+  return exp.steps.every((s, i) => checkCogStep(s, answer.steps[i]));
 }
 
 async function handleVerify(req, res, id) {
@@ -308,6 +370,8 @@ async function handleVerify(req, res, id) {
         .every((v, i) => v === record.expected.slice().sort()[i]);
   } else if (record.type === "pow") {
     ok = checkPow(record, answer);
+  } else if (record.type === "cognitive") {
+    ok = checkCognitive(record, answer);
   }
   if (!ok) {
     record.attemptsLeft -= 1;

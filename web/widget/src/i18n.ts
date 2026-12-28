@@ -66,6 +66,18 @@ const en = {
   catArchitecture: "architecture",
   catHousehold: "household",
   option: "Option {n}",
+  cogStep: "Step {n} of {total}",
+  cogNext: "Next",
+  cogClear: "Clear",
+  cogRotateLabel: "Rotation angle",
+  cogInstructions: "Click the image to place points",
+  cogImageAlt: "Puzzle image",
+  cogReferenceAlt: "Reference image",
+  cogSubjectAlt: "Image to rotate",
+  cogHiddenPrompt: "Click each target in the image",
+  cogPathPrompt: "Click the matching point in the image",
+  cogRotatePrompt: "Rotate the image to match the reference",
+  cogRemovePoint: "Remove point {n}",
 };
 
 export type StringKey = keyof typeof en;
@@ -136,6 +148,18 @@ const hi: Record<StringKey, string> = {
   catArchitecture: "वास्तुकला",
   catHousehold: "घरेलू सामान",
   option: "विकल्प {n}",
+  cogStep: "चरण {n} में से {total}",
+  cogNext: "अगला",
+  cogClear: "साफ़ करें",
+  cogRotateLabel: "घुमाव कोण",
+  cogInstructions: "अंक लगाने के लिए छवि पर क्लिक करें",
+  cogImageAlt: "पहेली की छवि",
+  cogReferenceAlt: "संदर्भ छवि",
+  cogSubjectAlt: "घुमाने वाली छवि",
+  cogHiddenPrompt: "छवि में प्रत्येक लक्ष्य पर क्लिक करें",
+  cogPathPrompt: "छवि में मेल खाते बिंदु पर क्लिक करें",
+  cogRotatePrompt: "संदर्भ से मिलाने के लिए छवि घुमाएँ",
+  cogRemovePoint: "बिंदु {n} हटाएँ",
 };
 
 const es: Record<StringKey, string> = {
@@ -204,6 +228,18 @@ const es: Record<StringKey, string> = {
   catArchitecture: "arquitectura",
   catHousehold: "hogar",
   option: "Opción {n}",
+  cogStep: "Paso {n} de {total}",
+  cogNext: "Siguiente",
+  cogClear: "Borrar",
+  cogRotateLabel: "Ángulo de rotación",
+  cogInstructions: "Haz clic en la imagen para colocar puntos",
+  cogImageAlt: "Imagen del rompecabezas",
+  cogReferenceAlt: "Imagen de referencia",
+  cogSubjectAlt: "Imagen para girar",
+  cogHiddenPrompt: "Haz clic en cada objetivo de la imagen",
+  cogPathPrompt: "Haz clic en el punto correspondiente de la imagen",
+  cogRotatePrompt: "Gira la imagen para que coincida con la referencia",
+  cogRemovePoint: "Quitar punto {n}",
 };
 
 const fr: Record<StringKey, string> = {
@@ -272,6 +308,18 @@ const fr: Record<StringKey, string> = {
   catArchitecture: "architecture",
   catHousehold: "maison",
   option: "Option {n}",
+  cogStep: "Étape {n} sur {total}",
+  cogNext: "Suivant",
+  cogClear: "Effacer",
+  cogRotateLabel: "Angle de rotation",
+  cogInstructions: "Cliquez sur l’image pour placer des points",
+  cogImageAlt: "Image de l’énigme",
+  cogReferenceAlt: "Image de référence",
+  cogSubjectAlt: "Image à faire pivoter",
+  cogHiddenPrompt: "Cliquez sur chaque cible dans l’image",
+  cogPathPrompt: "Cliquez sur le point correspondant dans l’image",
+  cogRotatePrompt: "Faites pivoter l’image pour correspondre à la référence",
+  cogRemovePoint: "Supprimer le point {n}",
 };
 
 const de: Record<StringKey, string> = {
@@ -340,6 +388,18 @@ const de: Record<StringKey, string> = {
   catArchitecture: "Architektur",
   catHousehold: "Haushalt",
   option: "Option {n}",
+  cogStep: "Schritt {n} von {total}",
+  cogNext: "Weiter",
+  cogClear: "Löschen",
+  cogRotateLabel: "Drehwinkel",
+  cogInstructions: "Klicke auf das Bild, um Punkte zu setzen",
+  cogImageAlt: "Rätselbild",
+  cogReferenceAlt: "Referenzbild",
+  cogSubjectAlt: "Zu drehendes Bild",
+  cogHiddenPrompt: "Klicke auf jedes Ziel im Bild",
+  cogPathPrompt: "Klicke auf den passenden Punkt im Bild",
+  cogRotatePrompt: "Drehe das Bild, bis es zur Referenz passt",
+  cogRemovePoint: "Punkt {n} entfernen",
 };
 
 const pt: Record<StringKey, string> = {
@@ -408,6 +468,18 @@ const pt: Record<StringKey, string> = {
   catArchitecture: "arquitetura",
   catHousehold: "casa",
   option: "Opção {n}",
+  cogStep: "Etapa {n} de {total}",
+  cogNext: "Próximo",
+  cogClear: "Limpar",
+  cogRotateLabel: "Ângulo de rotação",
+  cogInstructions: "Clique na imagem para marcar pontos",
+  cogImageAlt: "Imagem do desafio",
+  cogReferenceAlt: "Imagem de referência",
+  cogSubjectAlt: "Imagem para girar",
+  cogHiddenPrompt: "Clique em cada alvo na imagem",
+  cogPathPrompt: "Clique no ponto correspondente na imagem",
+  cogRotatePrompt: "Gire a imagem para corresponder à referência",
+  cogRemovePoint: "Remover ponto {n}",
 };
 
 export const LOCALES: Record<LocaleCode, Record<StringKey, string>> = { en, hi, es, fr, de, pt };

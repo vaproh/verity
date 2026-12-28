@@ -1,5 +1,6 @@
 // Package cognitive implements procedural, vision-agent-resistant visual
-// puzzles: hidden_clicks, path_trace and rotate_match.
+// puzzles: hidden_clicks, path_trace, rotate_match, click_order, dot_count and
+// block_fit.
 package cognitive
 
 import (
@@ -10,8 +11,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"math/big"
+	"strconv"
 
 	"github.com/vaproh/verity/internal/domain"
 	"github.com/vaproh/verity/internal/providers"
@@ -21,13 +24,22 @@ const (
 	familyHiddenClicks = "hidden_clicks"
 	familyPathTrace    = "path_trace"
 	familyRotateMatch  = "rotate_match"
+	familyClickOrder   = "click_order"
+	familyDotCount     = "dot_count"
+	familyBlockFit     = "block_fit"
 
 	toleranceHiddenClicksPx = 16.0
 	tolerancePathTracePx    = 26.0
+	toleranceClickOrderPx   = 18.0
 	defaultRotateTolerance  = 7.0
+
+	defaultBlockFitOptions = 4
 )
 
-var allFamilies = []string{familyHiddenClicks, familyPathTrace, familyRotateMatch}
+var allFamilies = []string{
+	familyHiddenClicks, familyPathTrace, familyRotateMatch,
+	familyClickOrder, familyDotCount, familyBlockFit,
+}
 
 // Provider implements providers.Provider for cognitive puzzles.
 type Provider struct{}
@@ -83,6 +95,12 @@ func (*Provider) Create(ctx context.Context, in providers.CreateInput) (*provide
 			ps, ss, err = generatePathTrace()
 		case familyRotateMatch:
 			ps, ss, err = generateRotateMatch()
+		case familyClickOrder:
+			ps, ss, err = generateClickOrder()
+		case familyDotCount:
+			ps, ss, err = generateDotCount()
+		case familyBlockFit:
+			ps, ss, err = generateBlockFit()
 		default:
 			err = fmt.Errorf("unknown family %q", family)
 		}
@@ -106,13 +124,14 @@ type publicPayload struct {
 }
 
 type publicStep struct {
-	Family    string `json:"family"`
-	Kind      string `json:"kind"`
-	Prompt    string `json:"prompt"`
-	Reference string `json:"reference,omitempty"`
-	Image     string `json:"image"`
-	Width     int    `json:"width"`
-	Height    int    `json:"height"`
+	Family    string   `json:"family"`
+	Kind      string   `json:"kind"`
+	Prompt    string   `json:"prompt"`
+	Reference string   `json:"reference,omitempty"`
+	Image     string   `json:"image"`
+	Width     int      `json:"width"`
+	Height    int      `json:"height"`
+	Options   []string `json:"options,omitempty"`
 }
 
 type secretPayload struct {
@@ -120,13 +139,16 @@ type secretPayload struct {
 }
 
 type secretStep struct {
-	Family    string   `json:"family"`
-	Targets   [][2]int `json:"targets,omitempty"`
-	Target    *[2]int  `json:"target,omitempty"`
-	Width     int      `json:"width,omitempty"`
-	Height    int      `json:"height,omitempty"`
-	Angle     int      `json:"angle,omitempty"`
-	Tolerance int      `json:"tolerance,omitempty"`
+	Family      string   `json:"family"`
+	Targets     [][2]int `json:"targets,omitempty"`
+	Target      *[2]int  `json:"target,omitempty"`
+	Count       *int     `json:"count,omitempty"`
+	Choice      *int     `json:"choice,omitempty"`
+	OptionCount int      `json:"option_count,omitempty"`
+	Width       int      `json:"width,omitempty"`
+	Height      int      `json:"height,omitempty"`
+	Angle       int      `json:"angle,omitempty"`
+	Tolerance   int      `json:"tolerance,omitempty"`
 }
 
 func normalizeFamilies(in []string) []string {
@@ -146,7 +168,12 @@ func normalizeFamilies(in []string) []string {
 }
 
 func validFamily(f string) bool {
-	return f == familyHiddenClicks || f == familyPathTrace || f == familyRotateMatch
+	for _, fam := range allFamilies {
+		if f == fam {
+			return true
+		}
+	}
+	return false
 }
 
 func pickFamilies(families []string, chain int) ([]string, error) {
@@ -210,6 +237,32 @@ func validateSecret(sec secretPayload) error {
 			if st.Tolerance < 0 {
 				return fmt.Errorf("step %d: invalid rotate_match tolerance", i)
 			}
+		case familyClickOrder:
+			if len(st.Targets) == 0 || st.Width <= 0 || st.Height <= 0 {
+				return fmt.Errorf("step %d: invalid click_order secret", i)
+			}
+			seen := make(map[[2]int]bool, len(st.Targets))
+			for _, t := range st.Targets {
+				if t[0] < 0 || t[0] >= st.Width || t[1] < 0 || t[1] >= st.Height || seen[t] {
+					return fmt.Errorf("step %d: invalid click_order target %v", i, t)
+				}
+				seen[t] = true
+			}
+		case familyDotCount:
+			if st.Count == nil || *st.Count < 0 || st.Width <= 0 || st.Height <= 0 {
+				return fmt.Errorf("step %d: invalid dot_count secret", i)
+			}
+		case familyBlockFit:
+			if st.Choice == nil {
+				return fmt.Errorf("step %d: invalid block_fit choice", i)
+			}
+			optionCount := st.OptionCount
+			if optionCount == 0 {
+				optionCount = defaultBlockFitOptions
+			}
+			if optionCount < 1 || optionCount > 16 || *st.Choice < 0 || *st.Choice >= optionCount {
+				return fmt.Errorf("step %d: invalid block_fit secret", i)
+			}
 		default:
 			return fmt.Errorf("step %d: unknown family %q", i, st.Family)
 		}
@@ -259,6 +312,19 @@ func verifyAnswer(sec secretPayload, raw []byte) (providers.VerifyResult, error)
 			if !matchAngle(float64(ss.Angle), tol, ans.angle) {
 				allCorrect = false
 			}
+		case familyClickOrder:
+			if len(ans.points) != len(ss.Targets) ||
+				!matchClickOrder(ss.Targets, ss.Width, ss.Height, ans.points, toleranceClickOrderPx) {
+				allCorrect = false
+			}
+		case familyDotCount:
+			if !ans.hasCount || ss.Count == nil || ans.count != *ss.Count {
+				allCorrect = false
+			}
+		case familyBlockFit:
+			if !ans.hasChoice || ss.Choice == nil || ans.choice != *ss.Choice {
+				allCorrect = false
+			}
 		default:
 			return providers.VerifyResult{}, fmt.Errorf("cognitive: unknown family %q", ss.Family)
 		}
@@ -271,8 +337,12 @@ func verifyAnswer(sec secretPayload, raw []byte) (providers.VerifyResult, error)
 }
 
 type answerStep struct {
-	points [][2]float64
-	angle  float64
+	points    [][2]float64
+	angle     float64
+	count     int
+	hasCount  bool
+	choice    int
+	hasChoice bool
 }
 
 func parseAnswerSteps(sec secretPayload, raw []byte) ([]answerStep, bool) {
@@ -296,42 +366,114 @@ func parseAnswerSteps(sec secretPayload, raw []byte) ([]answerStep, bool) {
 		if len(rawStep) == 0 || rawStep[0] != '{' {
 			return nil, false
 		}
-		var obj map[string]json.RawMessage
-		if err := json.Unmarshal(rawStep, &obj); err != nil || obj == nil {
+		key, rawValue, ok := parseSingleKeyObject(rawStep)
+		if !ok {
 			return nil, false
 		}
 		switch ss.Family {
-		case familyHiddenClicks, familyPathTrace:
-			if _, hasAngle := obj["angle"]; hasAngle {
+		case familyHiddenClicks, familyPathTrace, familyClickOrder:
+			if key != "points" {
 				return nil, false
 			}
-			rawPoints, ok := obj["points"]
-			if !ok {
-				return nil, false
-			}
-			pts, ok := parsePoints(rawPoints)
+			pts, ok := parsePoints(rawValue)
 			if !ok {
 				return nil, false
 			}
 			out[i].points = pts
 		case familyRotateMatch:
-			if _, hasPoints := obj["points"]; hasPoints {
+			if key != "angle" {
 				return nil, false
 			}
-			rawAngle, ok := obj["angle"]
-			if !ok {
-				return nil, false
-			}
-			angle, ok := parseNumber(rawAngle)
+			angle, ok := parseNumber(rawValue)
 			if !ok {
 				return nil, false
 			}
 			out[i].angle = angle
+		case familyDotCount:
+			if key != "count" {
+				return nil, false
+			}
+			n, ok := parseNonNegInt(rawValue)
+			if !ok {
+				return nil, false
+			}
+			out[i].count = n
+			out[i].hasCount = true
+		case familyBlockFit:
+			if key != "choice" {
+				return nil, false
+			}
+			n, ok := parseNonNegInt(rawValue)
+			if !ok {
+				return nil, false
+			}
+			out[i].choice = n
+			out[i].hasChoice = true
 		default:
 			return nil, false
 		}
 	}
 	return out, true
+}
+
+// parseSingleKeyObject accepts exactly one key/value pair in a JSON object,
+// rejecting duplicate keys and trailing data.
+func parseSingleKeyObject(raw []byte) (string, json.RawMessage, bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	tok, err := dec.Token()
+	if err != nil || tok != json.Delim('{') {
+		return "", nil, false
+	}
+	var (
+		key   string
+		value json.RawMessage
+		count int
+	)
+	for dec.More() {
+		kt, err := dec.Token()
+		if err != nil {
+			return "", nil, false
+		}
+		k, ok := kt.(string)
+		if !ok {
+			return "", nil, false
+		}
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return "", nil, false
+		}
+		key, value = k, v
+		count++
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') || count != 1 {
+		return "", nil, false
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return "", nil, false
+	}
+	return key, value, true
+}
+
+// parseNonNegInt accepts only a JSON non-negative integer literal, rejecting
+// booleans, floats (including 3.0/1e2), negatives, strings and overflow.
+func parseNonNegInt(raw []byte) (int, bool) {
+	t := bytes.TrimSpace(raw)
+	if len(t) == 0 {
+		return 0, false
+	}
+	if len(t) > 1 && t[0] == '0' {
+		return 0, false
+	}
+	for _, b := range t {
+		if b < '0' || b > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.Atoi(string(t))
+	if err != nil || n < 0 {
+		return 0, false
+	}
+	return n, true
 }
 
 func parsePoints(raw []byte) ([][2]float64, bool) {
@@ -428,6 +570,20 @@ func matchHiddenClicks(targets [][2]int, width, height int, pts [][2]float64) bo
 	for t := 0; t < n; t++ {
 		seen := make([]bool, n)
 		if !augment(t, seen) {
+			return false
+		}
+	}
+	return true
+}
+
+// matchClickOrder requires the exact number of points in the required click
+// order, with each point within tol pixels of the corresponding target.
+func matchClickOrder(targets [][2]int, width, height int, pts [][2]float64, tol float64) bool {
+	if len(pts) != len(targets) {
+		return false
+	}
+	for i, target := range targets {
+		if !pointNearTarget(target, width, height, pts[i], tol) {
 			return false
 		}
 	}

@@ -1,6 +1,6 @@
 // Package cognitive implements procedural, vision-agent-resistant visual
 // puzzles: hidden_clicks, path_trace, rotate_match, click_order, dot_count,
-// block_fit and slider_fit.
+// block_fit, slider_fit and sequence_recall.
 package cognitive
 
 import (
@@ -21,13 +21,14 @@ import (
 )
 
 const (
-	familyHiddenClicks = "hidden_clicks"
-	familyPathTrace    = "path_trace"
-	familyRotateMatch  = "rotate_match"
-	familyClickOrder   = "click_order"
-	familyDotCount     = "dot_count"
-	familyBlockFit     = "block_fit"
-	familySliderFit    = "slider_fit"
+	familyHiddenClicks   = "hidden_clicks"
+	familyPathTrace      = "path_trace"
+	familyRotateMatch    = "rotate_match"
+	familyClickOrder     = "click_order"
+	familyDotCount       = "dot_count"
+	familyBlockFit       = "block_fit"
+	familySliderFit      = "slider_fit"
+	familySequenceRecall = "sequence_recall"
 
 	toleranceHiddenClicksPx = 16.0
 	tolerancePathTracePx    = 26.0
@@ -40,6 +41,7 @@ const (
 var allFamilies = []string{
 	familyHiddenClicks, familyPathTrace, familyRotateMatch,
 	familyClickOrder, familyDotCount, familyBlockFit, familySliderFit,
+	familySequenceRecall,
 }
 
 // Provider implements providers.Provider for cognitive puzzles.
@@ -81,7 +83,7 @@ func (*Provider) Create(ctx context.Context, in providers.CreateInput) (*provide
 
 	pub := publicPayload{Steps: make([]publicStep, 0, len(picked))}
 	sec := secretPayload{Steps: make([]secretStep, 0, len(picked))}
-	for _, family := range picked {
+	for stepIndex, family := range picked {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -104,6 +106,8 @@ func (*Provider) Create(ctx context.Context, in providers.CreateInput) (*provide
 			ps, ss, err = generateBlockFit()
 		case familySliderFit:
 			ps, ss, err = generateSliderFit()
+		case familySequenceRecall:
+			ps, ss, err = generateSequenceRecall(stepIndex, chain)
 		default:
 			err = fmt.Errorf("unknown family %q", family)
 		}
@@ -127,17 +131,21 @@ type publicPayload struct {
 }
 
 type publicStep struct {
-	Family      string   `json:"family"`
-	Kind        string   `json:"kind"`
-	Prompt      string   `json:"prompt"`
-	Reference   string   `json:"reference,omitempty"`
-	Image       string   `json:"image"`
-	Piece       string   `json:"piece,omitempty"`
-	Width       int      `json:"width"`
-	Height      int      `json:"height"`
-	PieceWidth  int      `json:"piece_width,omitempty"`
-	PieceHeight int      `json:"piece_height,omitempty"`
-	Options     []string `json:"options,omitempty"`
+	Family         string   `json:"family"`
+	Kind           string   `json:"kind"`
+	Prompt         string   `json:"prompt"`
+	Reference      string   `json:"reference,omitempty"`
+	Image          string   `json:"image"`
+	Piece          string   `json:"piece,omitempty"`
+	Width          int      `json:"width"`
+	Height         int      `json:"height"`
+	PieceWidth     int      `json:"piece_width,omitempty"`
+	PieceHeight    int      `json:"piece_height,omitempty"`
+	Options        []string `json:"options,omitempty"`
+	GridRows       int      `json:"grid_rows,omitempty"`
+	GridCols       int      `json:"grid_cols,omitempty"`
+	SequenceLength int      `json:"sequence_length,omitempty"`
+	DurationMS     int      `json:"duration_ms,omitempty"`
 }
 
 type secretPayload struct {
@@ -155,6 +163,9 @@ type secretStep struct {
 	Height      int      `json:"height,omitempty"`
 	Angle       int      `json:"angle,omitempty"`
 	Tolerance   int      `json:"tolerance,omitempty"`
+	Sequence    []int    `json:"sequence,omitempty"`
+	GridRows    int      `json:"grid_rows,omitempty"`
+	GridCols    int      `json:"grid_cols,omitempty"`
 }
 
 func normalizeFamilies(in []string) []string {
@@ -276,6 +287,21 @@ func validateSecret(sec secretPayload) error {
 			if st.Target[0] < 0 || st.Target[0] >= st.Width || st.Target[1] < 0 || st.Target[1] >= st.Height {
 				return fmt.Errorf("step %d: invalid slider_fit target %v", i, *st.Target)
 			}
+		case familySequenceRecall:
+			if st.GridRows <= 0 || st.GridCols <= 0 {
+				return fmt.Errorf("step %d: invalid sequence_recall grid", i)
+			}
+			if len(st.Sequence) < 2 || len(st.Sequence) > 9 {
+				return fmt.Errorf("step %d: invalid sequence_recall length %d", i, len(st.Sequence))
+			}
+			total := st.GridRows * st.GridCols
+			seen := make(map[int]bool, len(st.Sequence))
+			for _, idx := range st.Sequence {
+				if idx < 0 || idx >= total || seen[idx] {
+					return fmt.Errorf("step %d: invalid sequence_recall index %d", i, idx)
+				}
+				seen[idx] = true
+			}
 		default:
 			return fmt.Errorf("step %d: unknown family %q", i, st.Family)
 		}
@@ -347,6 +373,10 @@ func verifyAnswer(sec secretPayload, raw []byte) (providers.VerifyResult, error)
 				math.Abs(ans.x*float64(ss.Width)-float64(ss.Target[0])) > tol+1e-9 {
 				allCorrect = false
 			}
+		case familySequenceRecall:
+			if !ans.hasSequence || !equalIntSequences(ss.Sequence, ans.sequence) {
+				allCorrect = false
+			}
 		default:
 			return providers.VerifyResult{}, fmt.Errorf("cognitive: unknown family %q", ss.Family)
 		}
@@ -359,14 +389,16 @@ func verifyAnswer(sec secretPayload, raw []byte) (providers.VerifyResult, error)
 }
 
 type answerStep struct {
-	points    [][2]float64
-	angle     float64
-	count     int
-	hasCount  bool
-	choice    int
-	hasChoice bool
-	x         float64
-	hasX      bool
+	points      [][2]float64
+	angle       float64
+	count       int
+	hasCount    bool
+	choice      int
+	hasChoice   bool
+	x           float64
+	hasX        bool
+	sequence    []int
+	hasSequence bool
 }
 
 func parseAnswerSteps(sec secretPayload, raw []byte) ([]answerStep, bool) {
@@ -443,6 +475,16 @@ func parseAnswerSteps(sec secretPayload, raw []byte) ([]answerStep, bool) {
 			}
 			out[i].x = x
 			out[i].hasX = true
+		case familySequenceRecall:
+			if key != "sequence" {
+				return nil, false
+			}
+			seq, ok := parseNonNegIntArray(rawValue)
+			if !ok {
+				return nil, false
+			}
+			out[i].sequence = seq
+			out[i].hasSequence = true
 		default:
 			return nil, false
 		}
@@ -508,6 +550,38 @@ func parseNonNegInt(raw []byte) (int, bool) {
 		return 0, false
 	}
 	return n, true
+}
+
+func parseNonNegIntArray(raw []byte) ([]int, bool) {
+	t := bytes.TrimSpace(raw)
+	if len(t) == 0 || t[0] != '[' {
+		return nil, false
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(t, &items); err != nil {
+		return nil, false
+	}
+	out := make([]int, 0, len(items))
+	for _, item := range items {
+		n, ok := parseNonNegInt(item)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, n)
+	}
+	return out, true
+}
+
+func equalIntSequences(a, b []int) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func parsePoints(raw []byte) ([][2]float64, bool) {

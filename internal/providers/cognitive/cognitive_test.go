@@ -133,7 +133,9 @@ func checkPublicSafety(t *testing.T, pubRaw []byte) {
 		"reference": true, "image": true, "piece": true,
 		"width": true, "height": true,
 		"piece_width": true, "piece_height": true,
-		"options": true,
+		"options":   true,
+		"grid_rows": true, "grid_cols": true,
+		"sequence_length": true, "duration_ms": true,
 	}
 	for i, step := range steps {
 		for k := range step {
@@ -154,7 +156,7 @@ func checkNoLeakKeys(t *testing.T, raw []byte) {
 	forbidden := map[string]bool{
 		"targets": true, "target": true, "angle": true, "tolerance": true,
 		"answer": true, "points": true, "secret": true, "count": true,
-		"choice": true, "option_count": true,
+		"choice": true, "option_count": true, "sequence": true,
 	}
 	var walk func(any, string)
 	walk = func(x any, path string) {
@@ -263,6 +265,15 @@ func buildAnswer(sec secretPayload, modes ...string) []byte {
 				x = math.Min(1, (float64(st.Target[0])+40)/float64(st.Width))
 			}
 			steps = append(steps, map[string]any{"x": x})
+		case familySequenceRecall:
+			seq := append([]int(nil), st.Sequence...)
+			if mode == "wrong" {
+				seq = append([]int(nil), seq...)
+				if len(seq) >= 2 {
+					seq[0], seq[1] = seq[1], seq[0]
+				}
+			}
+			steps = append(steps, map[string]any{"sequence": seq})
 		}
 	}
 	raw, err := json.Marshal(map[string]any{"steps": steps})
@@ -1735,12 +1746,12 @@ func TestNewFamilyHelpersBoundaries(t *testing.T) {
 	}
 }
 
-func TestEmptyFamiliesCoverAllSeven(t *testing.T) {
+func TestEmptyFamiliesCoverAll(t *testing.T) {
 	p := New()
 
-	// Empty Families means all seven; pickFamilies must pick uniformly with
+	// Empty Families means all eight; pickFamilies must pick uniformly with
 	// crypto/rand and never repeat a family in a two-step chain.
-	const samples = 700
+	const samples = 800
 	counts := map[string]int{}
 	for i := 0; i < samples; i++ {
 		picked, err := pickFamilies(nil, 1)

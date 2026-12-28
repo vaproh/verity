@@ -76,7 +76,7 @@ struct SiteVerifyRequest<'a> {
     action: Option<&'a str>,
 }
 
-fn validate_server_url(server_url: &str) -> Result<String, Error> {
+pub(crate) fn validate_server_url(server_url: &str) -> Result<String, Error> {
     if server_url.trim().is_empty() {
         return Err(Error::invalid_config("server URL is required"));
     }
@@ -302,7 +302,7 @@ impl Client {
     }
 }
 
-fn read_body_limited(response: ureq::Response) -> Result<Vec<u8>, Error> {
+pub(crate) fn read_body_limited(response: ureq::Response) -> Result<Vec<u8>, Error> {
     let mut reader = response.into_reader().take(MAX_RESPONSE_BYTES as u64);
     let mut body = Vec::new();
     reader

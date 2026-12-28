@@ -1,5 +1,6 @@
 // Package verity provides a server-side client and net/http middleware for
-// verifying Verity CAPTCHA tokens via POST /api/v1/siteverify.
+// verifying Verity CAPTCHA tokens via POST /api/v1/siteverify, plus a
+// full-scope admin API key client for v3.1 device passport management.
 package verity
 
 import (
@@ -130,13 +131,9 @@ func NewClient(cfg Config) (*Client, error) {
 	if strings.TrimSpace(cfg.SecretKey) == "" {
 		return nil, &Error{Code: CodeInvalidConfig, Message: "secret key is required"}
 	}
-	raw := strings.TrimRight(strings.TrimSpace(cfg.ServerURL), "/")
-	if raw == "" {
-		return nil, &Error{Code: CodeInvalidConfig, Message: "server URL is required"}
-	}
-	u, err := url.Parse(raw)
-	if err != nil || !u.IsAbs() || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return nil, &Error{Code: CodeInvalidConfig, Message: "server URL must be an absolute http(s) URL"}
+	raw, err := normalizeServerURL(cfg.ServerURL)
+	if err != nil {
+		return nil, err
 	}
 	timeout := cfg.Timeout
 	if timeout <= 0 {
@@ -147,6 +144,18 @@ func NewClient(cfg Config) (*Client, error) {
 		hc = &http.Client{}
 	}
 	return &Client{cfg: cfg, serverURL: raw, httpClient: hc, timeout: timeout}, nil
+}
+
+func normalizeServerURL(serverURL string) (string, error) {
+	raw := strings.TrimRight(strings.TrimSpace(serverURL), "/")
+	if raw == "" {
+		return "", &Error{Code: CodeInvalidConfig, Message: "server URL is required"}
+	}
+	u, err := url.Parse(raw)
+	if err != nil || !u.IsAbs() || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", &Error{Code: CodeInvalidConfig, Message: "server URL must be an absolute http(s) URL"}
+	}
+	return raw, nil
 }
 
 // AgentInfo describes the verified agent for agent_policy tokens.

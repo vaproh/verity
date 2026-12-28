@@ -1,8 +1,10 @@
 """Verity CAPTCHA server-side verification SDK.
 
-Core client and framework-neutral helpers are standard-library only. Framework
-integrations live in ``verity.wsgi``, ``verity.flask_ext``, ``verity.django_ext``
-and ``verity.asgi`` and import their framework lazily.
+Core client and framework-neutral helpers are standard-library only; the
+v3.1 ``AdminDevicesClient`` manages gate device passports with a full-scope
+admin API key. Framework integrations live in ``verity.wsgi``,
+``verity.flask_ext``, ``verity.django_ext`` and ``verity.asgi`` and import
+their framework lazily.
 """
 
 from .client import (
@@ -12,6 +14,12 @@ from .client import (
     VerityClient,
     check_response,
     verify_token,
+)
+from .devices import (
+    ADMIN_DEVICES_PATH,
+    AdminDevicesClient,
+    CreateDeviceRequest,
+    Device,
 )
 from .errors import (
     CODE_ACTION_MISMATCH,
@@ -78,12 +86,16 @@ from .integrity import (
 )
 from .wsgi import RESULT_ENVIRON_KEY, VerityMiddleware as VerityWSGIMiddleware
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "__version__",
     "VerityClient",
     "SiteVerifyResponse",
+    "AdminDevicesClient",
+    "CreateDeviceRequest",
+    "Device",
+    "ADMIN_DEVICES_PATH",
     "check_response",
     "verify_token",
     "DEFAULT_TIMEOUT",

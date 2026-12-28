@@ -39,7 +39,7 @@ class StubState:
 class _Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
-    def do_POST(self):
+    def _handle(self):
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
         req = {
@@ -65,6 +65,15 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.write(resp_body)
         except BrokenPipeError:
             pass
+
+    def do_GET(self):
+        self._handle()
+
+    def do_POST(self):
+        self._handle()
+
+    def do_DELETE(self):
+        self._handle()
 
     def log_message(self, fmt, *args):
         pass

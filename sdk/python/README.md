@@ -1,13 +1,16 @@
 # Verity Python SDK
 
-Server-side token verification for Verity CAPTCHA. Mirrors the Go SDK's
-behaviour and API contract.
+Server-side token verification and Verity v3.1 admin device passport helpers
+for Verity CAPTCHA. Mirrors the Go SDK's behaviour and API contract.
 
 - Standard library only in the core (`http.client`); no required runtime
   dependencies.
 - Framework integrations import their framework lazily and are optional extras.
 - `siteverify` requests are sent to `POST {server_url}/api/v1/siteverify`.
-- Tokens and secrets are never logged or included in error responses.
+- `AdminDevicesClient` manages v3.1 gate device passports using a full-scope
+  admin API key (`vak_...`) with `Authorization: Bearer`.
+- Tokens, admin keys and device credentials are never logged or included in
+  error responses.
 
 ## Install
 
@@ -93,6 +96,52 @@ resp, err = verify_token(
 if err is not None:
     print(err.code, err.message, err.status_code)
 ```
+
+## Admin device passports (v3.1)
+
+`AdminDevicesClient` calls `/api/v1/admin/devices` with an admin API key. The
+key must have scope `full` (read/site-scoped keys get `403 scope_forbidden`);
+keys are sent as `Authorization: Bearer <vak_...>` and never appear in `repr`
+or errors.
+
+```python
+import os
+from verity import AdminDevicesClient, CreateDeviceRequest
+
+admin = AdminDevicesClient(
+    os.environ["VERITY_ADMIN_API_KEY"],          # full-scope vak_...
+    server_url=os.environ["VERITY_SERVER_URL"],  # https://captcha.example.com
+)
+
+devices = admin.list_devices()                   # GET /api/v1/admin/devices
+dev = admin.create_device(CreateDeviceRequest(
+    label="Living room TV",
+    host="media.example.com",                    # hostname only, no scheme/port/path
+    mode="url",                                  # "url" or "header"
+    expires_days=90,                             # 1..3650
+))                                               # POST -> 201 {"device": {...}}
+revoked = admin.revoke_device(dev.id)            # DELETE -> {"device": {...}}, credential=""
+```
+
+`AdminDevicesClient(api_key, *, server_url, timeout=5.0)` uses the same total
+deadline transport and error mapping as `VerityClient` (HTTP 429 ->
+`RateLimitedError`, 5xx/transport -> `ServerUnreachableError`, other error
+envelopes keep the server code such as `unauthorized`, `scope_forbidden`,
+`not_found` or `validation_failed`; malformed bodies raise
+`InvalidServerResponseError`). `create_device` accepts a
+`CreateDeviceRequest` or a dict containing `label`, `host`, `mode` and
+`expires_days`.
+
+`Device` mirrors the server JSON fields: `id`, `label`, `host`, `mode`,
+`credential`, `created_at`, `expires_at`, `revoked_at`, `last_seen_at`, plus
+derived `url` and `token` fields and `raw`. `credential` is
+`https://<host>/d/<vd_...>/` in `url` mode or the raw `vd_...` token in
+`header` mode, and is empty for revoked/expired devices. Device passport
+values are admin-issued **capabilities** that bypass the gate's login
+protection (the app must still authenticate users normally): store them as
+secrets and never log them; prefer `header` mode because URL-mode tokens can
+leak through browser history and proxy/CDN logs. Revocation is immediate or
+takes effect within the gate's device-check cache TTL.
 
 ## Token extraction
 
@@ -344,12 +393,16 @@ python3 -m pytest sdk/python/tests -q
 Framework tests skip automatically when Flask/Django/FastAPI are not
 installed. All tests use a local `http.server` stub and require no external
 Verity server.
-## Verity v3 protocol notes
+## Verity v3.1 protocol notes
 
 Server-side verification is unchanged (`POST /api/v1/siteverify` with `secret`,
-`response`, optional `action`/`remoteip`). The browser widget now handles
-memory-bound Argon2id proof of work (`argon2id-memory-bound-v1`, lazy
-`widget-pq.wasm`) and single-use tickets with decimal `ticket_nonce`; this SDK
-passes `assurance`, `access` and `agent` verdicts through so applications can
-enforce floors. No SDK code change is needed for v3 servers beyond using v3
-site keys (`vsk_` is now 512-bit, still prefixed `vsk_`).
+`response`, optional `action`/`remoteip`), and `assurance`/`access`/`agent`
+semantics are unchanged. The browser widget handles memory-bound Argon2id
+proof of work (`argon2id-memory-bound-v1`, lazy `widget-pq.wasm`) and single-use
+tickets with decimal `ticket_nonce`; this SDK passes `assurance`, `access` and
+`agent` verdicts through so applications can enforce floors. Verity v3.1 adds
+procedural cognitive puzzles (seven families: `hidden_clicks`, `path_trace`,
+`rotate_match`, `click_order`, `dot_count`, `block_fit`, `slider_fit`) and
+signed app device passports. Verifiers do not need the cognitive family names
+and need no siteverify changes; the v3.1 SDK addition is `AdminDevicesClient`
+documented above.

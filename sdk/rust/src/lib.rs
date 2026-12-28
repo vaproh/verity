@@ -1,4 +1,5 @@
-//! Server-side token verification for Verity CAPTCHA.
+//! Server-side token verification for Verity CAPTCHA (v3.1) and admin device
+//! passport management.
 //!
 //! The core client and extraction helpers are framework-neutral. Optional
 //! integrations live behind cargo features:
@@ -6,8 +7,11 @@
 //! - `actix-web`: actix-web 4 middleware with the same behaviour.
 //! - [`integrity`]: framework-neutral HTML integrity-marker injection (plus
 //!   optional `axum`/`actix-web` response middleware).
+//! - [`devices`]: full-scope admin API key client for v3.1 gate device
+//!   passports (feature-free).
 
 pub mod client;
+pub mod devices;
 pub mod error;
 pub mod extract;
 pub mod integrity;
@@ -20,6 +24,9 @@ pub mod axum;
 pub use client::{
     check_response, check_response_with_options, AgentInfo, Client, ClientBuilder,
     SiteVerifyResponse, DEFAULT_TIMEOUT, MAX_RESPONSE_BYTES, SITEVERIFY_PATH,
+};
+pub use devices::{
+    AdminClient, AdminClientBuilder, CreateDeviceRequest, Device, ADMIN_DEVICES_PATH,
 };
 pub use error::{
     map_error_codes, status_for_code, Error, CODE_ACTION_MISMATCH, CODE_HOSTNAME_MISMATCH,

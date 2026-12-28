@@ -188,6 +188,7 @@ fn handle_connection(mut stream: TcpStream, state: Arc<Mutex<StubState>>) {
     }
     let reason = match response.status {
         200 => "OK",
+        201 => "Created",
         400 => "Bad Request",
         404 => "Not Found",
         429 => "Too Many Requests",

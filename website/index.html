@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Verity v3 — post-quantum-first, agent-hardened CAPTCHA in one Go binary</title>
-<meta name="description" content="Post-quantum-first, agent-hardened, self-hosted CAPTCHA in one 18.9 MB Go binary: SHA3-512, Argon2id PoW, ML-KEM-1024/ML-DSA strict TLS, explainable risk + policy rules, six challenge providers, 31 KiB widget. No external services.">
+<meta name="description" content="Post-quantum-first, agent-hardened, self-hosted CAPTCHA in one 19.0 MB Go binary: SHA3-512, Argon2id PoW, ML-KEM-1024/ML-DSA strict TLS, explainable risk + policy rules, seven challenge providers, 31 KiB widget. No external services.">
 <meta name="verity-arena-endpoint" content="https://verity.vaproh.space/api/v1/arena/stats">
 <meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101114" media="(prefers-color-scheme: dark)">
@@ -101,7 +101,7 @@
           <a class="btn btn-primary btn-lg" href="docs/">Read the docs <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
           <a class="btn btn-secondary btn-lg" href="https://github.com/vaproh/verity"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>View on GitHub</a>
         </div>
-        <p class="hero-micro mono">18.9 MB binary · SHA3-512 · Argon2id · ML-KEM-1024 / ML-DSA · SQLite only · zero runtime deps</p>
+        <p class="hero-micro mono">19.0 MB binary · SHA3-512 · Argon2id · ML-KEM-1024 / ML-DSA · SQLite only · zero runtime deps</p>
       </div>
       <aside class="spec-plate" aria-label="Verity at a glance">
         <div class="spec-head">
@@ -109,7 +109,7 @@
           <span class="mono spec-tag">measured, not estimated</span>
         </div>
         <dl class="spec-list">
-          <div class="spec-row"><dt>Binary</dt><dd>18.88 <small>MB</small></dd></div>
+          <div class="spec-row"><dt>Binary</dt><dd>19.03 <small>MB</small></dd></div>
           <div class="spec-row"><dt>Idle memory</dt><dd>22.2 <small>MB RSS</small></dd></div>
           <div class="spec-row"><dt>Passive flow</dt><dd>817 <small>flows/s</small></dd></div>
           <div class="spec-row"><dt>Widget JS</dt><dd>31.16 <small>KiB gzip</small> + 4.61 <small>KiB wasm</small></dd></div>
@@ -319,7 +319,7 @@
         </li>
         <li class="claim">
           <div class="claim-title"><span class="claim-no mono">C</span><h3>One binary, no entourage.</h3></div>
-          <p>Server, widget (plus lazy 12 KB Argon2id wasm), dashboard, migrations, fonts, 154 illustrations, audio samples and tests compile into an 18.9 MB Go binary. SQLite in WAL mode is the only datastore. There is no Redis, no Postgres, no ORM and no Node.js in production.</p>
+          <p>Server, widget (plus lazy 12 KB Argon2id wasm), dashboard, migrations, fonts, 154 illustrations, audio samples and tests compile into an 19.0 MB Go binary. SQLite in WAL mode is the only datastore. There is no Redis, no Postgres, no ORM and no Node.js in production.</p>
           <div class="claim-evidence mono"><span>runtime dependencies</span><strong>0</strong></div>
         </li>
         <li class="claim">
@@ -821,7 +821,7 @@ app = VerityWSGIMiddleware(
         <div class="stat">
           <span class="stat-num">18.88 <small>MB</small></span>
           <span class="stat-label mono">stripped linux/amd64 binary · v3.0.0</span>
-          <p>Goal was 15 MB — about 26% over, because pure-Go SQLite, fonts, packs, audio, Argon2id/x-crypto and the embedded widget/wasm are all inside. 18.00 MiB (18,878,624 bytes).</p>
+          <p>Goal was 15 MB — about 26% over, because pure-Go SQLite, fonts, packs, audio, Argon2id/x-crypto and the embedded widget/wasm are all inside. 18.15 MiB (19,030,176 bytes).</p>
         </div>
         <div class="stat">
           <span class="stat-num">22.2 <small>MB</small></span>
@@ -857,7 +857,7 @@ app = VerityWSGIMiddleware(
       </div>
 
       <div class="perf-foot">
-        <p><strong>Method.</strong> Latency: Intel Xeon E3-1240 V2 @ 3.40 GHz (4 cores / 8 threads, 2012-era), 16 GB RAM, Linux amd64, Go 1.27.4, one <code>verity</code> process in dev mode, SQLite on local NVMe, log level <code>warn</code>, loopback HTTP (v3 micro-benchmarks; see performance notes). Load test: 50 closed-loop workers for 15 s with lifted per-IP limits and rotated <code>X-Forwarded-For</code> to simulate independent visitors — earlier host run, describes throughput, not a guarantee for your VPS. Binary size: 18.88 MB / 18.00 MiB (18,878,624 bytes), <code>CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.Version=v3.0.0"</code>, linux/amd64. Argon2id PoW is bounded to 4 concurrent server verifications.</p>
+        <p><strong>Method.</strong> Latency: Intel Xeon E3-1240 V2 @ 3.40 GHz (4 cores / 8 threads, 2012-era), 16 GB RAM, Linux amd64, Go 1.27.4, one <code>verity</code> process in dev mode, SQLite on local NVMe, log level <code>warn</code>, loopback HTTP (v3 micro-benchmarks; see performance notes). Load test: 50 closed-loop workers for 15 s with lifted per-IP limits and rotated <code>X-Forwarded-For</code> to simulate independent visitors — earlier host run, describes throughput, not a guarantee for your VPS. Binary size: 19.03 MB / 18.15 MiB (19,030,176 bytes), <code>CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.Version=v3.0.0"</code>, linux/amd64. Argon2id PoW is bounded to 4 concurrent server verifications.</p>
         <a class="link-arrow" href="docs/PERFORMANCE/">Raw benchmarks, bundle sizes and caveats <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
       </div>
     </div>
@@ -1345,7 +1345,7 @@ WantedBy=multi-user.target</code></pre>
           <span class="sr-only">— back to top</span>
         </a>
         <h2 id="footer-title" class="sr-only">About Verity</h2>
-        <p>Lightweight, self-hostable, agent-hardened adaptive CAPTCHA platform. One small Go binary, six challenge types, an explainable risk engine, privacy-preserving fingerprints and zero external services.</p>
+        <p>Lightweight, self-hostable, agent-hardened adaptive CAPTCHA platform. One small Go binary, seven challenge types, an explainable risk engine, privacy-preserving fingerprints and zero external services.</p>
         <p class="mono footer-license">MIT © 2026 Utkarsh (vaproh)</p>
       </div>
       <nav class="footer-col" aria-label="Product">

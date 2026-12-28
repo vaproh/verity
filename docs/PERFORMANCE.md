@@ -17,7 +17,7 @@ Everything below was measured on the host machine used to build this release. No
 
 | Target | Measured | Verdict |
 |---|---|---|
-| Go binary < 15 MB | **18.88 MB** (18.00 MiB / 18,878,624 bytes) stripped, linux/amd64 (v3.1-dev remeasure; v3.0.0 was 18.74 MB / 17.87 MiB) | ~25 % over. The pure-Go SQLite engine, embedded fonts/packs/audio, Argon2id/x-crypto code and the embedded widget/WASM bundle dominate. Not chased further because a CGO SQLite build would win ~3 MB at the cost of CGO and cross-compilation. |
+| Go binary < 15 MB | **19.03 MB** (18.15 MiB / 19,030,176 bytes) stripped, linux/amd64 (v3.1-dev remeasure; v3.0.0 was 18.74 MB / 17.87 MiB) | ~27 % over. The pure-Go SQLite engine, embedded fonts/packs/audio, Argon2id/x-crypto code and the embedded widget/WASM bundle dominate. Not chased further because a CGO SQLite build would win ~3 MB at the cost of CGO and cross-compilation. |
 | Idle RAM < 30 MB | **22.2 MB RSS** right after startup and seeding (154 assets; v2 measurement) | Met (earlier measurement). PoW verification is bounded to 4 concurrent requests (each up to 256 MiB at difficulty 12). |
 | Widget JS < 35 KB gzipped | **31.16 KiB gzipped** (116.94 KiB / 119,750 bytes raw) + lazy `widget-pq.wasm` 12.32 KB raw / 4.61 KiB gzip | Met. Includes six locales, embedded CSS, Argon2id wasm loader/worker, floating trigger, animations, privacy fingerprint/behavior summaries, popup flow and cognitive click/order/count/choose/rotate/slider/chain renderers. |
 | Config API p95 < 20 ms | **0.35 ms/op** sequential in-process benchmark (v3 remeasure) | Met with >50× margin. |
@@ -113,7 +113,7 @@ Result: 524 → 804–817 flows/s (+53–56 %), challenge p95 133 → 72–74 ms
 | Dashboard fonts (Inter variable, JetBrains Mono regular/semibold, woff2) | 525 KB | — |
 | 154 built-in PNG illustrations + manifest + README | 748 KB | — |
 | Embedded audio digit samples (6 languages × 10 digits) | 748 KB | — |
-| `verity` Linux amd64 binary (stripped, `-trimpath`) | 18.88 MB (18.00 MiB) (v3.1-dev remeasure) | — |
+| `verity` Linux amd64 binary (stripped, `-trimpath`) | 19.03 MB (18.15 MiB) (v3.1-dev remeasure) | — |
 
 The widget bundle is enforced by `web/widget/build.mjs`: `widget.js` build fails above 35 KB gzipped. `widget-pq.wasm` is served lazily beside `widget.js` (`/widget-pq.wasm`, `/v/<alias>/widget-pq.wasm`) and is not embedded.
 

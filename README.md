@@ -54,7 +54,7 @@ No Redis. No Postgres. No third-party verification APIs. No telemetry phoning ho
 
 ## Why Verity
 
-- **One binary, ~18.0 MiB (18.88 MB).** Server, widget (plus the lazy 12 KB Argon2id WASM module), dashboard, migrations, fonts, 154 built-in illustrations, audio samples and tests are compiled in. SQLite (pure Go) is the only datastore.
+- **One binary, ~18.15 MiB (19.03 MB).** Server, widget (plus the lazy 12 KB Argon2id WASM module), dashboard, migrations, fonts, 154 built-in illustrations, audio samples and tests are compiled in. SQLite (pure Go) is the only datastore.
 - **Adaptive, not annoying.** A deterministic risk score chooses between passive approval, a silent proof-of-work, an interactive challenge, a stronger challenge, or a block. Production's agent-hardened profile adds a single-use ticket PoW and a strong first-visit challenge for new client identities, then silent PoW within a small per-client quota for verified humans; `curl`, scripts and unverified agents get tickets, strong visual challenges or blocks.
 - **Explainable by design.** Every decision lists its signals — name, category, value, confidence, availability, disposition, points and a plain-English explanation. No opaque "risk: 0.73".
 - **Six challenge providers.** Memory-bound Argon2id proof of work (web worker + lazy `widget-pq.wasm`), arithmetic, image selection (3 modes), text recognition, an accessibility audio challenge, and **procedural cognitive puzzles** (`hidden_clicks`, `path_trace`, `rotate_match`, `click_order`, `dot_count`, `block_fit`, `slider_fit`) with adaptive 1–2 step chains for strong/risky traffic. All answers, coordinates and angles stay server-side.
@@ -547,7 +547,7 @@ Measured on the development host — an Intel Xeon E3-1240 V2 (8 threads, 2012-e
 
 | Metric | Target | Measured |
 |---|---|---|
-| Binary size (linux/amd64, stripped) | < 15 MB | **18.88 MB** / 18.00 MiB (18,878,624 bytes; v3.1-dev remeasure — pure-Go SQLite + embedded packs/fonts + Argon2id/x-crypto + lazy `widget-pq.wasm`) — ~26 % over target |
+| Binary size (linux/amd64, stripped) | < 15 MB | **19.03 MB** / 18.15 MiB (19,030,176 bytes; v3.1-dev remeasure — pure-Go SQLite + embedded packs/fonts + Argon2id/x-crypto + lazy `widget-pq.wasm`) — ~26 % over target |
 | Idle resident memory | < 30 MB | **22.2 MB** (55.8 MB after a 50-worker load test; v2 measurement) |
 | Widget JS (gzip) | < 35 KB | **31.16 KiB** gzip (116.94 KiB raw; 119,750 bytes; 31,912 bytes gzipped) + lazy `widget-pq.wasm` 12.32 KB raw / 4.61 KiB gzip |
 | Configuration API (sequential) | p95 < 20 ms | **0.35 ms/op** in-process benchmark (incl. loopback HTTP) |
@@ -663,7 +663,7 @@ Tests: Go race tests across providers, risk, engine, SQLite, API, assets and SDK
 
 - **Single admin account.** No multi-user admin, SSO or RBAC. The password can be changed from the dashboard and is then stored hashed in the database.
 - **Single replica.** Scale vertically; SQLite in WAL mode plus local uploads is deliberate for small self-hosted deployments.
-- **Binary is 18.88 MB (18.00 MiB)** on the v3.1-dev tree, over the 15 MB goal, due to the pure-Go SQLite engine, embedded assets, Argon2id/x-crypto code and the embedded widget/WASM module. The Docker image adds ~8 MB of Alpine base.
+- **Binary is 19.03 MB (18.15 MiB)** on the v3.1-dev tree, over the 15 MB goal, due to the pure-Go SQLite engine, embedded assets, Argon2id/x-crypto code and the embedded widget/WASM module. The Docker image adds ~8 MB of Alpine base.
 - **Built-in art is illustration, not photography.** The 154 illustrations are clean and recognizable; if you need domain-specific imagery, upload your own collections.
 - **Audio is a pre-generated TTS corpus**, not a studio voice; it is meant as an accessibility alternative, not a high-security challenge.
 - **Text CAPTCHA is plain Go fonts** with mild distortion; it stops casual bots, not dedicated OCR, and is rated accordingly in the default challenge order.

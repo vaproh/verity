@@ -469,7 +469,7 @@ func generatePathTrace() (publicStep, secretStep, error) {
 		pub := publicStep{
 			Family: familyPathTrace,
 			Kind:   "point",
-			Prompt: fmt.Sprintf("Use the color swatch at the top. Follow the matching %s line from the left to its end, then click the dot at the end.", targetColor.name),
+			Prompt: fmt.Sprintf("Use the color swatch at the top. Follow the %s line from the left to its end, then click the dot at the end.", targetColor.name),
 			Image:  img,
 			Width:  pathWidth,
 			Height: pathHeight,
@@ -670,12 +670,15 @@ func generateRotateMatch() (publicStep, secretStep, error) {
 func drawRotateTile(c *canvas, cx, cy, s float64, cols [8]color.RGBA) {
 	half := 86 * s
 	const borderW = 8.0
-	const topW = 11.0
+	// A single neutral border keeps the tile readable without giving CV
+	// solvers four distinct edge colors to resolve the 90-degree quadrant
+	// ambiguity; orientation comes from the asymmetric interior pattern.
+	border := rgb(0x3A, 0x42, 0x4E)
 	c.rect(cx-half, cy-half, cx+half, cy+half, rgb(0xF8, 0xFA, 0xFC))
-	c.rect(cx-half, cy-half, cx-half+borderW*s, cy+half, cols[1])
-	c.rect(cx+half-borderW*s, cy-half, cx+half, cy+half, cols[2])
-	c.rect(cx-half, cy+half-borderW*s, cx+half, cy+half, cols[3])
-	c.rect(cx-half, cy-half, cx+half, cy-half+topW*s, cols[0])
+	c.rect(cx-half, cy-half, cx-half+borderW*s, cy+half, border)
+	c.rect(cx+half-borderW*s, cy-half, cx+half, cy+half, border)
+	c.rect(cx-half, cy+half-borderW*s, cx+half, cy+half, border)
+	c.rect(cx-half, cy-half, cx+half, cy-half+borderW*s, border)
 
 	pt := func(x, y float64) [2]float64 { return [2]float64{cx + x*s, cy + y*s} }
 	c.polygon([][2]float64{

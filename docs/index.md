@@ -19,7 +19,7 @@ home. No Node.js in production.
 
 ## Why Verity
 
-- **One binary, ~18.0 MiB (18.88 MB).** Server, widget (plus the lazy 12 KB Argon2id WASM
+- **One binary, ~18.15 MiB (19.03 MB).** Server, widget (plus the lazy 12 KB Argon2id WASM
   module), dashboard, migrations, fonts, 154 built-in illustrations, audio
   samples and tests are compiled in. SQLite (pure Go) is the only datastore.
 - **Adaptive, not annoying.** A deterministic risk score chooses between

@@ -372,10 +372,29 @@ Playwright 4/4 `ticket_required`).
   and masking a center radius 48 px still recovered exact angles (`242.5` vs
   `353.9` MSE) in ~0.35 s per 360° scan and yielded a token. So raw-pixel
   alignment is broken, but masked center comparison remains a weakness.
-- **Follow-up fixes in progress:** randomize subject tile scale relative to
-  reference (non-2× ratio) plus independent interior tile texture/decorations so
-  center-masked whole-tile correlation fails while humans still match the
-  obvious orientation cues; remove bright white gap outlines in `slider_fit`,
-  use muted noisy/dashed edges and varied decoy silhouettes/styles.
-- The 120 s challenge TTL again proved tight for slow interactive agents/humans
-  on 2-step puzzles (one earlier six-family cycle expired while inspecting).
+- **Follow-up hardening retest:**
+  - `slider_fit`: bright-outline template matching was removed (0 bright-ring
+    pixels; prior template score 0.0). An adapted solver still matched the
+    transparent piece alpha against dark-cutout luminance contrast in **0.28 s**
+    and got a token on the first verify; no leak (JSON/DOM/PNG metadata) and
+    replay → `409 already_verified`. Gap edges are muted/noisy and decoys have
+    more varied silhouettes/scales, but any visible slide-to-fit silhouette is
+    inherently CV-matchable by a tailored solver.
+  - `rotate_match`: subject scale was randomized non-2× (observed 2.17× and
+    1.85×), interior decorations differed, and the old 0.5-resize + center-mask
+    MSE shortcut degraded to 1°/4° error — still **within the ±7° tolerance**,
+    so the naive shortcut was weakened but not fully rejected. A tailored
+    solver that located the white tile and used the four distinct border-edge
+    colors solved both steps exactly and got a token in **~2.4 s**. Subsequent
+    mitigation: the tile border is now a single neutral color, removing the
+    four-color quadrant cue and leaving the asymmetric interior pattern as the
+    orientation cue (not yet re-trialled; residual interior-geometry CV solvers
+    remain possible).
+  - No token existed before verify; replay always `409`; no answer leaks in the
+    public challenge JSON, Shadow DOM, PNG metadata or storage.
+  - **Control surface:** 120s TTL stays tight for slow humans/agents on 2-step
+    challenges; the two geometric families (`rotate_match`, `slider_fit`) are
+    the weakest against tailored image scripts, while `hidden_clicks`,
+    `path_trace`, `click_order`, `dot_count` and `block_fit` require more
+    reasoning/segmentation and caused the most agent failures/time. Do not
+    configure a site with only a geometric family when assurance matters.

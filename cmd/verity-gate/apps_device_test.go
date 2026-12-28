@@ -122,6 +122,12 @@ func appForTest(modify func(*config), profile string, extraPaths ...string) func
 func TestDeviceURLValidStripsPrefixAndRewritesLocation(t *testing.T) {
 	upSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Location", "web/")
+			w.WriteHeader(http.StatusFound)
+		case "/dir/page":
+			w.Header().Set("Location", "../next?k=1")
+			w.WriteHeader(http.StatusFound)
 		case "/go":
 			w.Header().Set("Location", "/x")
 			w.WriteHeader(http.StatusFound)
@@ -157,6 +163,14 @@ func TestDeviceURLValidStripsPrefixAndRewritesLocation(t *testing.T) {
 	rec = serve(env.handler, http.MethodGet, "http://app.example.com/d/"+token+"/go", "", nil)
 	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/d/"+token+"/x" {
 		t.Fatalf("root-relative Location = %q status=%d", rec.Header().Get("Location"), rec.Code)
+	}
+	rec = serve(env.handler, http.MethodGet, "http://app.example.com/d/"+token, "", nil)
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/d/"+token+"/web/" {
+		t.Fatalf("relative Location without trailing slash = %q status=%d", rec.Header().Get("Location"), rec.Code)
+	}
+	rec = serve(env.handler, http.MethodGet, "http://app.example.com/d/"+token+"/dir/page", "", nil)
+	if rec.Header().Get("Location") != "/d/"+token+"/next?k=1" {
+		t.Fatalf("nested relative Location = %q", rec.Header().Get("Location"))
 	}
 	rec = serve(env.handler, http.MethodGet, "http://app.example.com/d/"+token+"/abs", "", nil)
 	if rec.Header().Get("Location") != "https://app.example.com/d/"+token+"/y?z=1" {

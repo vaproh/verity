@@ -343,9 +343,10 @@ valid passport bypasses the HTML wall and lets protected login endpoints
 through; the gate strips any client-supplied `X-Verity-Device` before upstream.
 
 For URL-mode clients `/d/<token>/<rest>` strips the prefix before proxying
-(upstream sees `/<rest>` or `/`), rewrites root-relative and same-app absolute
-upstream `Location` redirects with the prefix, and redacts the token in gate
-logs. Header-mode clients send `X-Verity-Device`. Protected login/onboarding
+(upstream sees `/<rest>` or `/`), rewrites root-relative, same-app absolute and
+relative upstream `Location` redirects with the prefix (for example Jellyfin's
+`/` → `web/`, including when a client omits the trailing slash), and redacts the
+token in gate logs. Header-mode clients send `X-Verity-Device`. Protected login/onboarding
 requests without a device passport, valid gate cookie or network-window grant
 return `403` JSON `{"error":{"code":"verification_required","message":"verification required"}}`
 with `Cache-Control: no-store`; browser HTML navigations still get the normal
@@ -378,7 +379,12 @@ arbitrary HTML/JS URLs); media, WebSockets and SSE requests pass through the
 proxy unchanged; revocation may lag by up to the check cache TTL; device tokens
 in URL paths can appear in browser history and edge/CDN logs, so prefer header
 mode where possible and redact at the edge; SSH and other non-HTTP protocols
-are out of scope.
+are out of scope. Extensionless `GET` requests with no `Accept` header or
+`Accept: */*` are treated as page navigations and get the wall before reaching
+the upstream app; this includes `git` smart-HTTP `/info/refs` requests and
+extensionless API calls from clients that omit `Accept`, so use a device
+passport or an explicit non-HTML `Accept` header (for example
+`Accept: application/json`).
 
 ## Running
 

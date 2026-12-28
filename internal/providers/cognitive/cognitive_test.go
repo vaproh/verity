@@ -131,6 +131,7 @@ func checkPublicSafety(t *testing.T, pubRaw []byte) {
 	allowed := map[string]bool{
 		"family": true, "kind": true, "prompt": true,
 		"reference": true, "image": true, "width": true, "height": true,
+		"options": true,
 	}
 	for i, step := range steps {
 		for k := range step {
@@ -150,7 +151,8 @@ func checkNoLeakKeys(t *testing.T, raw []byte) {
 	}
 	forbidden := map[string]bool{
 		"targets": true, "target": true, "angle": true, "tolerance": true,
-		"answer": true, "points": true, "secret": true,
+		"answer": true, "points": true, "secret": true, "count": true,
+		"choice": true, "option_count": true,
 	}
 	var walk func(any, string)
 	walk = func(x any, path string) {
@@ -215,6 +217,41 @@ func buildAnswer(sec secretPayload, modes ...string) []byte {
 				angle = math.Mod(angle+15, 360)
 			}
 			steps = append(steps, map[string]any{"angle": angle})
+		case familyClickOrder:
+			pts := make([][2]float64, 0, len(st.Targets))
+			for _, target := range st.Targets {
+				if mode == "wrong" {
+					pts = append(pts, [2]float64{0, 0})
+					continue
+				}
+				pts = append(pts, [2]float64{
+					float64(target[0]) / float64(st.Width),
+					float64(target[1]) / float64(st.Height),
+				})
+			}
+			steps = append(steps, map[string]any{"points": pts})
+		case familyDotCount:
+			n := 0
+			if st.Count != nil {
+				n = *st.Count
+			}
+			if mode == "wrong" {
+				n++
+			}
+			steps = append(steps, map[string]any{"count": n})
+		case familyBlockFit:
+			c := 0
+			if st.Choice != nil {
+				c = *st.Choice
+			}
+			if mode == "wrong" {
+				n := st.OptionCount
+				if n <= 0 {
+					n = defaultBlockFitOptions
+				}
+				c = (c + 1) % n
+			}
+			steps = append(steps, map[string]any{"choice": c})
 		}
 	}
 	raw, err := json.Marshal(map[string]any{"steps": steps})
@@ -302,6 +339,9 @@ func TestFamiliesSubset(t *testing.T) {
 		{[]string{familyHiddenClicks}, 1, []string{familyHiddenClicks}},
 		{[]string{familyPathTrace}, 1, []string{familyPathTrace}},
 		{[]string{familyRotateMatch}, 1, []string{familyRotateMatch}},
+		{[]string{familyClickOrder}, 1, []string{familyClickOrder}},
+		{[]string{familyDotCount}, 1, []string{familyDotCount}},
+		{[]string{familyBlockFit}, 1, []string{familyBlockFit}},
 	}
 	for _, tc := range cases {
 		for i := 0; i < 2; i++ {
@@ -335,7 +375,7 @@ func TestFamiliesSubset(t *testing.T) {
 		}
 	}
 
-	// Unknown families are ignored; empty result falls back to all three.
+	// Unknown families are ignored; empty result falls back to all six.
 	for i := 0; i < 2; i++ {
 		_, _, sec, _, _ := createForTest(t, p, domain.CognitiveConfig{
 			Families: []string{"bogus"},
@@ -828,6 +868,38 @@ func TestChainRequiresAllSteps(t *testing.T) {
 					a = math.Mod(a+15, 360)
 				}
 				steps = append(steps, map[string]any{"angle": a})
+			case familyClickOrder:
+				pts := make([][2]float64, 0, len(st.Targets))
+				for _, tgt := range st.Targets {
+					if mode == "wrong" {
+						pts = append(pts, [2]float64{0, 0})
+						continue
+					}
+					pts = append(pts, [2]float64{float64(tgt[0]) / float64(st.Width), float64(tgt[1]) / float64(st.Height)})
+				}
+				steps = append(steps, map[string]any{"points": pts})
+			case familyDotCount:
+				n := 0
+				if st.Count != nil {
+					n = *st.Count
+				}
+				if mode == "wrong" {
+					n++
+				}
+				steps = append(steps, map[string]any{"count": n})
+			case familyBlockFit:
+				c := 0
+				if st.Choice != nil {
+					c = *st.Choice
+				}
+				if mode == "wrong" {
+					n := st.OptionCount
+					if n <= 0 {
+						n = defaultBlockFitOptions
+					}
+					c = (c + 1) % n
+				}
+				steps = append(steps, map[string]any{"choice": c})
 			}
 		}
 		raw, _ := json.Marshal(map[string]any{"steps": steps})
@@ -938,7 +1010,7 @@ func TestContextCancellation(t *testing.T) {
 func TestConcurrentCreateAndVerify(t *testing.T) {
 	p := New()
 	ctx := context.Background()
-	families := []string{familyHiddenClicks, familyPathTrace, familyRotateMatch}
+	families := allFamilies
 	const goroutines = 6
 	const perGoroutine = 2
 
@@ -991,5 +1063,694 @@ func TestConcurrentCreateAndVerify(t *testing.T) {
 	close(errCh)
 	for err := range errCh {
 		t.Fatal(err)
+	}
+}
+
+func parseClickOrderPrompt(prompt string) (shape, direction string, ok bool) {
+	const prefix = "Click the "
+	if !strings.HasPrefix(prompt, prefix) {
+		return "", "", false
+	}
+	rest := strings.TrimPrefix(prompt, prefix)
+	idx := strings.Index(rest, " from ")
+	if idx <= 0 {
+		return "", "", false
+	}
+	plural := rest[:idx]
+	direction = rest[idx+1:]
+	shape = strings.TrimSuffix(plural, "s")
+	if shape == plural {
+		return "", "", false
+	}
+	if direction != "from smallest to largest." && direction != "from largest to smallest." {
+		return "", "", false
+	}
+	return shape, direction, true
+}
+
+func parseDotCountPrompt(prompt string) (colorName, shape string, ok bool) {
+	if !strings.HasPrefix(prompt, "How many ") || !strings.HasSuffix(prompt, " are visible?") {
+		return "", "", false
+	}
+	middle := strings.TrimSuffix(strings.TrimPrefix(prompt, "How many "), " are visible?")
+	parts := strings.Fields(middle)
+	if len(parts) != 2 {
+		return "", "", false
+	}
+	shape = strings.TrimSuffix(parts[1], "s")
+	if shape == parts[1] {
+		return "", "", false
+	}
+	return parts[0], shape, true
+}
+
+func containsASCIIDigit(s string) bool {
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			return true
+		}
+	}
+	return false
+}
+
+func validShapeName(kind string) bool {
+	for _, k := range shapeKinds {
+		if k == kind {
+			return true
+		}
+	}
+	return false
+}
+
+func validColorName(name string) bool {
+	for _, c := range namedShapeColors {
+		if c.name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func TestNewFamiliesCreateAndVerify(t *testing.T) {
+	p := New()
+	for _, family := range []string{familyClickOrder, familyDotCount, familyBlockFit} {
+		for _, chain := range []int{1, 2} {
+			t.Run(fmt.Sprintf("%s_chain%d", family, chain), func(t *testing.T) {
+				const count = 1
+				seenImages := map[string]bool{}
+				for i := 0; i < count; i++ {
+					res, pub, sec, secRaw, pubRaw := createForTest(t, p, domain.CognitiveConfig{
+						Families:    []string{family},
+						Chain:       chain,
+						MaxAttempts: 4,
+					})
+					if res.MaxAttempts != 4 || res.Difficulty != 0 {
+						t.Fatalf("result meta = attempts %d difficulty %d", res.MaxAttempts, res.Difficulty)
+					}
+					if len(pub.Steps) != chain || len(sec.Steps) != chain {
+						t.Fatalf("steps = public %d secret %d, want %d", len(pub.Steps), len(sec.Steps), chain)
+					}
+					checkPublicSafety(t, pubRaw)
+					for si, ps := range pub.Steps {
+						ss := sec.Steps[si]
+						if ps.Family != family || ss.Family != family {
+							t.Fatalf("step %d families = %q/%q, want %q", si, ps.Family, ss.Family, family)
+						}
+						if ps.Prompt == "" {
+							t.Fatalf("step %d empty prompt", si)
+						}
+						img := decodeDataURI(t, ps.Image, 420, 300)
+						seenImages[string(img)] = true
+						switch family {
+						case familyClickOrder:
+							if ps.Kind != "order" || ps.Width != 420 || ps.Height != 300 {
+								t.Fatalf("click_order public step = %+v", ps)
+							}
+							if len(ps.Options) != 0 || ps.Reference != "" {
+								t.Fatalf("click_order has unexpected public fields: %+v", ps)
+							}
+							if len(ss.Targets) < 5 || len(ss.Targets) > 7 {
+								t.Fatalf("click_order targets = %d, want 5..7", len(ss.Targets))
+							}
+							if !validClickOrderTargets(ss.Targets, 420, 300) {
+								t.Fatalf("invalid click_order targets %v", ss.Targets)
+							}
+							if ss.Width != 420 || ss.Height != 300 {
+								t.Fatalf("click_order secret size = %dx%d", ss.Width, ss.Height)
+							}
+							if ss.Target != nil || ss.Count != nil || ss.Choice != nil || ss.Angle != 0 || ss.Tolerance != 0 {
+								t.Fatalf("click_order secret has unexpected fields: %+v", ss)
+							}
+							if containsASCIIDigit(ps.Prompt) {
+								t.Fatalf("click_order prompt leaks digits: %q", ps.Prompt)
+							}
+							shape, _, ok := parseClickOrderPrompt(ps.Prompt)
+							if !ok || !validShapeName(shape) {
+								t.Fatalf("click_order prompt malformed: %q", ps.Prompt)
+							}
+						case familyDotCount:
+							if ps.Kind != "count" || ps.Width != 420 || ps.Height != 300 {
+								t.Fatalf("dot_count public step = %+v", ps)
+							}
+							if len(ps.Options) != 0 || ps.Reference != "" {
+								t.Fatalf("dot_count has unexpected public fields: %+v", ps)
+							}
+							if ss.Count == nil || *ss.Count < 3 || *ss.Count > 8 {
+								t.Fatalf("dot_count secret count = %v, want 3..8", ss.Count)
+							}
+							if ss.Width != 420 || ss.Height != 300 {
+								t.Fatalf("dot_count secret size = %dx%d", ss.Width, ss.Height)
+							}
+							if ss.Targets != nil || ss.Target != nil || ss.Choice != nil || ss.Angle != 0 || ss.Tolerance != 0 {
+								t.Fatalf("dot_count secret has unexpected fields: %+v", ss)
+							}
+							if containsASCIIDigit(ps.Prompt) {
+								t.Fatalf("dot_count prompt leaks digits: %q", ps.Prompt)
+							}
+							colorName, shape, ok := parseDotCountPrompt(ps.Prompt)
+							if !ok || !validColorName(colorName) || !validShapeName(shape) {
+								t.Fatalf("dot_count prompt malformed: %q", ps.Prompt)
+							}
+						case familyBlockFit:
+							if ps.Kind != "choose" || ps.Width != 420 || ps.Height != 300 {
+								t.Fatalf("block_fit public step = %+v", ps)
+							}
+							if ps.Prompt != "Which tile completes the pattern?" {
+								t.Fatalf("block_fit prompt = %q", ps.Prompt)
+							}
+							if ps.Reference != "" {
+								t.Fatalf("block_fit unexpected reference")
+							}
+							if len(ps.Options) != defaultBlockFitOptions {
+								t.Fatalf("block_fit options = %d, want %d", len(ps.Options), defaultBlockFitOptions)
+							}
+							uniq := map[string]bool{}
+							for _, opt := range ps.Options {
+								decodeDataURI(t, opt, 84, 84)
+								if uniq[opt] {
+									t.Fatalf("block_fit duplicate option image")
+								}
+								uniq[opt] = true
+							}
+							if ss.Choice == nil || *ss.Choice < 0 || *ss.Choice >= defaultBlockFitOptions {
+								t.Fatalf("block_fit secret choice = %v", ss.Choice)
+							}
+							if ss.OptionCount != defaultBlockFitOptions {
+								t.Fatalf("block_fit secret option_count = %d", ss.OptionCount)
+							}
+							if ss.Targets != nil || ss.Target != nil || ss.Count != nil || ss.Width != 0 || ss.Height != 0 || ss.Angle != 0 || ss.Tolerance != 0 {
+								t.Fatalf("block_fit secret has unexpected fields: %+v", ss)
+							}
+						}
+					}
+
+					if vr := verifyRaw(t, p, secRaw, buildAnswer(sec)); !vr.Correct || vr.Reason != "ok" {
+						t.Fatalf("correct answer rejected: %+v", vr)
+					}
+					if wr := verifyRaw(t, p, secRaw, buildAnswer(sec, repeatMode("wrong", chain)...)); wr.Correct || wr.Reason != "incorrect" {
+						t.Fatalf("wrong answer accepted: %+v", wr)
+					}
+				}
+				if len(seenImages) < (count*chain)/2 {
+					t.Fatalf("generated images not varied: %d unique out of %d puzzles", len(seenImages), count*chain)
+				}
+			})
+		}
+	}
+}
+
+func TestNewFamiliesVariety(t *testing.T) {
+	p := New()
+	const perFamily = 20 // 60 new-family puzzles in total.
+
+	t.Run("click_order", func(t *testing.T) {
+		shapes := map[string]bool{}
+		dirs := map[string]bool{}
+		counts := map[int]bool{}
+		prompts := map[string]bool{}
+		images := map[string]bool{}
+		for i := 0; i < perFamily; i++ {
+			_, pub, sec, _, pubRaw := createForTest(t, p, domain.CognitiveConfig{Families: []string{familyClickOrder}})
+			checkPublicSafety(t, pubRaw)
+			st := sec.Steps[0]
+			if len(st.Targets) < 5 || len(st.Targets) > 7 {
+				t.Fatalf("click_order targets = %d, want 5..7", len(st.Targets))
+			}
+			counts[len(st.Targets)] = true
+			prompts[pub.Steps[0].Prompt] = true
+			images[pub.Steps[0].Image] = true
+			shape, dir, ok := parseClickOrderPrompt(pub.Steps[0].Prompt)
+			if !ok || !validShapeName(shape) {
+				t.Fatalf("malformed click_order prompt: %q", pub.Steps[0].Prompt)
+			}
+			shapes[shape] = true
+			dirs[dir] = true
+		}
+		if len(shapes) < 3 {
+			t.Fatalf("click_order target shapes not varied: %v", shapes)
+		}
+		if len(dirs) != 2 {
+			t.Fatalf("click_order directions not varied: %v", dirs)
+		}
+		if len(counts) < 2 {
+			t.Fatalf("click_order target counts not varied: %v", counts)
+		}
+		if len(prompts) < 4 {
+			t.Fatalf("click_order prompts not varied: %d unique", len(prompts))
+		}
+		if len(images) < perFamily/2 {
+			t.Fatalf("click_order images not varied: %d unique of %d", len(images), perFamily)
+		}
+	})
+
+	t.Run("dot_count", func(t *testing.T) {
+		colors := map[string]bool{}
+		shapes := map[string]bool{}
+		counts := map[int]bool{}
+		prompts := map[string]bool{}
+		images := map[string]bool{}
+		for i := 0; i < perFamily; i++ {
+			_, pub, sec, _, pubRaw := createForTest(t, p, domain.CognitiveConfig{Families: []string{familyDotCount}})
+			checkPublicSafety(t, pubRaw)
+			st := sec.Steps[0]
+			if st.Count == nil {
+				t.Fatalf("dot_count missing count")
+			}
+			counts[*st.Count] = true
+			prompts[pub.Steps[0].Prompt] = true
+			images[pub.Steps[0].Image] = true
+			colorName, shape, ok := parseDotCountPrompt(pub.Steps[0].Prompt)
+			if !ok || !validColorName(colorName) || !validShapeName(shape) {
+				t.Fatalf("malformed dot_count prompt: %q", pub.Steps[0].Prompt)
+			}
+			colors[colorName] = true
+			shapes[shape] = true
+		}
+		if len(colors) < 4 {
+			t.Fatalf("dot_count colors not varied: %v", colors)
+		}
+		if len(shapes) < 3 {
+			t.Fatalf("dot_count shapes not varied: %v", shapes)
+		}
+		if len(counts) < 3 {
+			t.Fatalf("dot_count counts not varied: %v", counts)
+		}
+		if len(prompts) < 8 {
+			t.Fatalf("dot_count prompts not varied: %d unique", len(prompts))
+		}
+		if len(images) < perFamily/2 {
+			t.Fatalf("dot_count images not varied: %d unique of %d", len(images), perFamily)
+		}
+	})
+
+	t.Run("block_fit", func(t *testing.T) {
+		choices := map[int]int{}
+		correctTiles := map[string]bool{}
+		matrixImages := map[string]bool{}
+		allOptions := map[string]bool{}
+		for i := 0; i < perFamily; i++ {
+			_, pub, sec, _, pubRaw := createForTest(t, p, domain.CognitiveConfig{Families: []string{familyBlockFit}})
+			checkPublicSafety(t, pubRaw)
+			st := sec.Steps[0]
+			if st.Choice == nil {
+				t.Fatalf("block_fit missing choice")
+			}
+			choice := *st.Choice
+			if choice < 0 || choice >= defaultBlockFitOptions {
+				t.Fatalf("block_fit choice out of range: %d", choice)
+			}
+			choices[choice]++
+			opts := pub.Steps[0].Options
+			if len(opts) != defaultBlockFitOptions {
+				t.Fatalf("block_fit options = %d", len(opts))
+			}
+			uniq := map[string]bool{}
+			for _, opt := range opts {
+				if uniq[opt] {
+					t.Fatalf("block_fit duplicate option within instance")
+				}
+				uniq[opt] = true
+				allOptions[opt] = true
+			}
+			correctTiles[opts[choice]] = true
+			matrixImages[pub.Steps[0].Image] = true
+		}
+		if len(choices) < 3 {
+			t.Fatalf("block_fit choices not varied across %d creates: %v", perFamily, choices)
+		}
+		if len(correctTiles) < perFamily/2 {
+			t.Fatalf("block_fit correct tile images not varied: %d unique", len(correctTiles))
+		}
+		if len(matrixImages) < perFamily/2 {
+			t.Fatalf("block_fit matrix images not varied: %d unique", len(matrixImages))
+		}
+		if len(allOptions) < perFamily*2 {
+			t.Fatalf("block_fit option images not varied: %d unique", len(allOptions))
+		}
+	})
+}
+
+func TestNewFamiliesStrictAnswersAndSecrets(t *testing.T) {
+	p := New()
+	_, _, secClick, secClickRaw, _ := createForTest(t, p, domain.CognitiveConfig{Families: []string{familyClickOrder}})
+	_, _, secDot, secDotRaw, _ := createForTest(t, p, domain.CognitiveConfig{Families: []string{familyDotCount}})
+	_, _, secBlock, secBlockRaw, _ := createForTest(t, p, domain.CognitiveConfig{Families: []string{familyBlockFit}})
+	if len(secClick.Steps) != 1 || len(secDot.Steps) != 1 || len(secBlock.Steps) != 1 {
+		t.Fatal("unexpected generated secrets")
+	}
+
+	t.Run("click_order", func(t *testing.T) {
+		st := secClick.Steps[0]
+		exact := make([][2]float64, 0, len(st.Targets))
+		edge := make([][2]float64, 0, len(st.Targets))
+		far := make([][2]float64, 0, len(st.Targets))
+		for i, target := range st.Targets {
+			tx, ty := float64(target[0]), float64(target[1])
+			exact = append(exact, [2]float64{tx / 420, ty / 300})
+			dx, dy := tx, ty
+			if i == 0 {
+				dx += 18.0
+			}
+			edge = append(edge, [2]float64{dx / 420, dy / 300})
+			dx2, dy2 := tx, ty
+			if i == 0 {
+				dx2 += 18.2
+			}
+			far = append(far, [2]float64{dx2 / 420, dy2 / 300})
+		}
+		mk := func(pts [][2]float64) []byte {
+			raw, _ := json.Marshal(map[string]any{"steps": []map[string]any{{"points": pts}}})
+			return raw
+		}
+		if vr := verifyRaw(t, p, secClickRaw, mk(exact)); !vr.Correct || vr.Reason != "ok" {
+			t.Fatalf("exact click_order rejected: %+v", vr)
+		}
+		if vr := verifyRaw(t, p, secClickRaw, mk(edge)); !vr.Correct || vr.Reason != "ok" {
+			t.Fatalf("click_order at 18.0px rejected: %+v", vr)
+		}
+		if vr := verifyRaw(t, p, secClickRaw, mk(far)); vr.Correct || vr.Reason != "incorrect" {
+			t.Fatalf("click_order at 18.2px accepted: %+v", vr)
+		}
+		reversed := make([][2]float64, len(exact))
+		for i := range exact {
+			reversed[i] = exact[len(exact)-1-i]
+		}
+		if vr := verifyRaw(t, p, secClickRaw, mk(reversed)); vr.Correct || vr.Reason != "incorrect" {
+			t.Fatalf("click_order reversed order accepted: %+v", vr)
+		}
+		if vr := verifyRaw(t, p, secClickRaw, mk(exact[:len(exact)-1])); vr.Correct || vr.Reason != "incorrect" {
+			t.Fatalf("click_order missing point accepted: %+v", vr)
+		}
+		if vr := verifyRaw(t, p, secClickRaw, mk(append(append([][2]float64(nil), exact...), [2]float64{0.5, 0.5}))); vr.Correct || vr.Reason != "incorrect" {
+			t.Fatalf("click_order extra point accepted: %+v", vr)
+		}
+		swapped := append([][2]float64(nil), exact...)
+		swapped[0], swapped[1] = swapped[1], swapped[0]
+		if vr := verifyRaw(t, p, secClickRaw, mk(swapped)); vr.Correct || vr.Reason != "incorrect" {
+			t.Fatalf("click_order swapped points accepted: %+v", vr)
+		}
+		malformed := []string{
+			`{"steps":[]}`,
+			`{"steps":[{}]}`,
+			`{"steps":[{"angle":10}]}`,
+			`{"steps":[{"points":null}]}`,
+			`{"steps":[{"points":{}}]}`,
+			`{"steps":[{"points":"nope"}]}`,
+			`{"steps":[{"points":[[0.5,0.5]],"count":1}]}`,
+			`{"steps":[{"points":[[0.5,0.5]],"choice":0}]}`,
+			`{"steps":[{"points":[[0.5,0.5]],"points":[[0.5,0.5]]}]}`,
+			`{"steps":[{"points":[[0.5,1.2]]}]}`,
+			`{"steps":[{"points":[[0.5,-0.1]]}]}`,
+			`{"steps":[{"points":[["0.5",0.5]]}]}`,
+			`{"steps":[{"points":[[0.5,0.5]]},{"points":[[0.5,0.5]]}]}`,
+		}
+		for _, ans := range malformed {
+			vr := verifyRaw(t, p, secClickRaw, []byte(ans))
+			if vr.Correct || vr.Reason != "malformed" {
+				t.Errorf("click_order malformed answer %s -> %+v, want malformed", ans, vr)
+			}
+		}
+	})
+
+	t.Run("dot_count", func(t *testing.T) {
+		n := *secDot.Steps[0].Count
+		mk := func(count int) []byte {
+			raw, _ := json.Marshal(map[string]any{"steps": []map[string]any{{"count": count}}})
+			return raw
+		}
+		if vr := verifyRaw(t, p, secDotRaw, mk(n)); !vr.Correct || vr.Reason != "ok" {
+			t.Fatalf("exact dot_count rejected: %+v", vr)
+		}
+		for _, bad := range []int{n + 1, n - 1} {
+			if vr := verifyRaw(t, p, secDotRaw, mk(bad)); vr.Correct || vr.Reason != "incorrect" {
+				t.Fatalf("dot_count %d accepted for answer %d: %+v", bad, n, vr)
+			}
+		}
+		malformed := []string{
+			`{"steps":[]}`,
+			`{"steps":[{}]}`,
+			`{"steps":[{"points":[[0.5,0.5]]}]}`,
+			`{"steps":[{"angle":10}]}`,
+			`{"steps":[{"choice":0}]}`,
+			`{"steps":[{"count":true}]}`,
+			`{"steps":[{"count":3.0}]}`,
+			`{"steps":[{"count":3.5}]}`,
+			`{"steps":[{"count":1e2}]}`,
+			`{"steps":[{"count":-1}]}`,
+			`{"steps":[{"count":"3"}]}`,
+			`{"steps":[{"count":null}]}`,
+			`{"steps":[{"count":[3]}]}`,
+			`{"steps":[{"count":03}]}`,
+			`{"steps":[{"count":3,"points":[]}]}`,
+			`{"steps":[{"count":3,"choice":0}]}`,
+			`{"steps":[{"count":999999999999999999999999999999}]}`,
+			`{"steps":[{"count":3,"count":3}]}`,
+			`{"steps":[{"count":3},{"count":3}]}`,
+		}
+		for _, ans := range malformed {
+			vr := verifyRaw(t, p, secDotRaw, []byte(ans))
+			if vr.Correct || vr.Reason != "malformed" {
+				t.Errorf("dot_count malformed answer %s -> %+v, want malformed", ans, vr)
+			}
+		}
+	})
+
+	t.Run("block_fit", func(t *testing.T) {
+		choice := *secBlock.Steps[0].Choice
+		mk := func(c int) []byte {
+			raw, _ := json.Marshal(map[string]any{"steps": []map[string]any{{"choice": c}}})
+			return raw
+		}
+		if vr := verifyRaw(t, p, secBlockRaw, mk(choice)); !vr.Correct || vr.Reason != "ok" {
+			t.Fatalf("exact block_fit rejected: %+v", vr)
+		}
+		for _, bad := range []int{(choice + 1) % defaultBlockFitOptions, choice + defaultBlockFitOptions, 99} {
+			if vr := verifyRaw(t, p, secBlockRaw, mk(bad)); vr.Correct || vr.Reason != "incorrect" {
+				t.Fatalf("block_fit choice %d accepted for answer %d: %+v", bad, choice, vr)
+			}
+		}
+		malformed := []string{
+			`{"steps":[]}`,
+			`{"steps":[{}]}`,
+			`{"steps":[{"points":[[0.5,0.5]]}]}`,
+			`{"steps":[{"angle":10}]}`,
+			`{"steps":[{"count":0}]}`,
+			`{"steps":[{"choice":true}]}`,
+			`{"steps":[{"choice":1.0}]}`,
+			`{"steps":[{"choice":1e0}]}`,
+			`{"steps":[{"choice":-1}]}`,
+			`{"steps":[{"choice":"1"}]}`,
+			`{"steps":[{"choice":null}]}`,
+			`{"steps":[{"choice":[1]}]}`,
+			`{"steps":[{"choice":1,"count":1}]}`,
+			`{"steps":[{"choice":1,"points":[]}]}`,
+			`{"steps":[{"choice":1,"choice":1}]}`,
+			`{"steps":[{"choice":1},{"choice":1}]}`,
+		}
+		for _, ans := range malformed {
+			vr := verifyRaw(t, p, secBlockRaw, []byte(ans))
+			if vr.Correct || vr.Reason != "malformed" {
+				t.Errorf("block_fit malformed answer %s -> %+v, want malformed", ans, vr)
+			}
+		}
+	})
+
+	t.Run("secret validation", func(t *testing.T) {
+		badSecrets := []string{
+			`{"steps":[{"family":"click_order"}]}`,
+			`{"steps":[{"family":"click_order","targets":[],"width":420,"height":300}]}`,
+			`{"steps":[{"family":"click_order","targets":[[10,10]],"width":0,"height":300}]}`,
+			`{"steps":[{"family":"click_order","targets":[[500,10]],"width":420,"height":300}]}`,
+			`{"steps":[{"family":"click_order","targets":[[10,10],[10,10]],"width":420,"height":300}]}`,
+			`{"steps":[{"family":"dot_count","width":420,"height":300}]}`,
+			`{"steps":[{"family":"dot_count","count":-1,"width":420,"height":300}]}`,
+			`{"steps":[{"family":"dot_count","count":3,"width":0,"height":300}]}`,
+			`{"steps":[{"family":"dot_count","count":3,"width":420,"height":0}]}`,
+			`{"steps":[{"family":"block_fit"}]}`,
+			`{"steps":[{"family":"block_fit","choice":-1}]}`,
+			`{"steps":[{"family":"block_fit","choice":4}]}`,
+			`{"steps":[{"family":"block_fit","choice":4,"option_count":4}]}`,
+			`{"steps":[{"family":"block_fit","choice":0,"option_count":-1}]}`,
+			`{"steps":[{"family":"block_fit","choice":0,"option_count":20}]}`,
+		}
+		for _, secret := range badSecrets {
+			_, err := p.Verify(context.Background(), providers.VerifyInput{
+				Challenge: &domain.Challenge{Payload: []byte(secret)},
+				Answer:    []byte(`{"steps":[{"choice":0}]}`),
+			})
+			if err == nil {
+				t.Errorf("Verify with malformed secret %s returned nil error", secret)
+			}
+		}
+
+		// Boundary secrets: choice 0 without option_count defaults to 4 options;
+		// count 0 is a valid non-negative dot_count secret.
+		for _, tc := range []struct {
+			secret, answer string
+		}{
+			{`{"steps":[{"family":"block_fit","choice":0}]}`, `{"steps":[{"choice":0}]}`},
+			{`{"steps":[{"family":"dot_count","count":0,"width":420,"height":300}]}`, `{"steps":[{"count":0}]}`},
+			{`{"steps":[{"family":"click_order","targets":[[210,150],[105,75]],"width":420,"height":300}]}`, `{"steps":[{"points":[[0.5,0.5],[0.25,0.25]]}]}`},
+		} {
+			vr := verifyRaw(t, p, []byte(tc.secret), []byte(tc.answer))
+			if !vr.Correct || vr.Reason != "ok" {
+				t.Errorf("boundary secret %s answer %s -> %+v, want ok", tc.secret, tc.answer, vr)
+			}
+		}
+	})
+}
+
+func TestNewFamilyHelpersBoundaries(t *testing.T) {
+	targets := [][2]int{{100, 100}, {200, 100}}
+	if !matchClickOrder(targets, 420, 300, [][2]float64{
+		{118.0 / 420, 100.0 / 300},
+		{200.0 / 420, 100.0 / 300},
+	}, 18) {
+		t.Fatal("click_order at exactly 18px offset should match")
+	}
+	if matchClickOrder(targets, 420, 300, [][2]float64{
+		{118.1 / 420, 100.0 / 300},
+		{200.0 / 420, 100.0 / 300},
+	}, 18) {
+		t.Fatal("click_order at 18.1px offset should not match")
+	}
+	if matchClickOrder(targets, 420, 300, [][2]float64{
+		{200.0 / 420, 100.0 / 300},
+		{100.0 / 420, 100.0 / 300},
+	}, 18) {
+		t.Fatal("click_order reversed order should not match")
+	}
+	if matchClickOrder(targets, 420, 300, [][2]float64{
+		{100.0 / 420, 100.0 / 300},
+		{200.0 / 420, 100.0 / 300},
+		{150.0 / 420, 150.0 / 300},
+	}, 18) {
+		t.Fatal("click_order extra point should not match")
+	}
+	if matchClickOrder(targets, 420, 300, [][2]float64{
+		{100.0 / 420, 100.0 / 300},
+	}, 18) {
+		t.Fatal("click_order missing point should not match")
+	}
+	// Vertical offset uses height for pixel conversion (300 not 420).
+	if !matchClickOrder(targets, 420, 300, [][2]float64{
+		{100.0 / 420, 118.0 / 300},
+		{200.0 / 420, 100.0 / 300},
+	}, 18) {
+		t.Fatal("click_order vertical 18px offset should match")
+	}
+
+	// Deterministic occluder coverage checks.
+	rect := occluder{kind: "rect", cx: 100, cy: 100, rx: 40, ry: 30}
+	if !occluderCoversShape(rect, 100, 100, 10) {
+		t.Fatal("rect centered on shape size 10 should cover it")
+	}
+	if occluderCoversShape(rect, 130, 100, 10) {
+		t.Fatal("rect should not cover an offset shape crossing its edge")
+	}
+	if occluderContains(rect, 100, 100, 45) {
+		t.Fatal("rect inset larger than half-width should be empty")
+	}
+	ell := occluder{kind: "ellipse", cx: 100, cy: 100, rx: 50, ry: 40}
+	if !occluderCoversShape(ell, 100, 100, 10) {
+		t.Fatal("ellipse centered on shape size 10 should cover it")
+	}
+	if occluderCoversShape(ell, 138, 100, 10) {
+		t.Fatal("ellipse should not cover shape near its edge")
+	}
+	hex := occluder{kind: "hexagon", cx: 100, cy: 100, rx: 50, ry: 45}
+	if !occluderCoversShape(hex, 100, 100, 10) {
+		t.Fatal("hexagon centered on shape size 10 should cover it")
+	}
+	if occluderCoversShape(hex, 140, 100, 10) {
+		t.Fatal("hexagon should not cover shape crossing its edge")
+	}
+	if !circleIntersectsOccluder(rect, 140, 100, 5) || circleIntersectsOccluder(rect, 200, 100, 5) {
+		t.Fatal("circleIntersectsOccluder boundary wrong")
+	}
+
+	// Sizes span [14,38] with adjacent gaps >= 4px.
+	for n := 5; n <= 7; n++ {
+		for i := 0; i < 15; i++ {
+			sizes, err := randomOrderSizes(n)
+			if err != nil {
+				t.Fatalf("randomOrderSizes(%d): %v", n, err)
+			}
+			if len(sizes) != n || math.Abs(sizes[0]-14) > 1e-9 || math.Abs(sizes[n-1]-38) > 1e-9 {
+				t.Fatalf("randomOrderSizes(%d) = %v", n, sizes)
+			}
+			for j := 1; j < n; j++ {
+				if sizes[j]-sizes[j-1] < 4-1e-9 {
+					t.Fatalf("randomOrderSizes(%d) = %v: gap < 4px", n, sizes)
+				}
+			}
+		}
+	}
+}
+
+func TestEmptyFamiliesCoverAllSix(t *testing.T) {
+	p := New()
+
+	// Empty Families means all six; pickFamilies must pick uniformly with
+	// crypto/rand and never repeat a family in a two-step chain.
+	const samples = 600
+	counts := map[string]int{}
+	for i := 0; i < samples; i++ {
+		picked, err := pickFamilies(nil, 1)
+		if err != nil {
+			t.Fatalf("pickFamilies(nil, 1): %v", err)
+		}
+		if len(picked) != 1 || !validFamily(picked[0]) {
+			t.Fatalf("pickFamilies(nil, 1) = %v", picked)
+		}
+		counts[picked[0]]++
+	}
+	for _, fam := range allFamilies {
+		if counts[fam] < 60 {
+			t.Fatalf("family %s picked only %d times in %d draws: %v", fam, counts[fam], samples, counts)
+		}
+	}
+
+	pairs := map[[2]string]bool{}
+	for i := 0; i < 300; i++ {
+		picked, err := pickFamilies(nil, 2)
+		if err != nil {
+			t.Fatalf("pickFamilies(nil, 2): %v", err)
+		}
+		if len(picked) != 2 || !validFamily(picked[0]) || !validFamily(picked[1]) || picked[0] == picked[1] {
+			t.Fatalf("pickFamilies(nil, 2) = %v", picked)
+		}
+		pairs[[2]string{picked[0], picked[1]}] = true
+	}
+	if len(pairs) < 20 {
+		t.Fatalf("chain=2 family pairs not varied: %d unique", len(pairs))
+	}
+
+	// Single-family chain=2 repeats that family.
+	for _, fam := range allFamilies {
+		picked, err := pickFamilies([]string{fam}, 2)
+		if err != nil {
+			t.Fatalf("pickFamilies(%s, 2): %v", fam, err)
+		}
+		if len(picked) != 2 || picked[0] != fam || picked[1] != fam {
+			t.Fatalf("single-family chain=2 picked %v, want [%s %s]", picked, fam, fam)
+		}
+	}
+
+	// End-to-end smoke: default empty config returns a valid single step, and
+	// a configured chain of 2 returns two distinct families.
+	_, pub, sec, _, pubRaw := createForTest(t, p, domain.CognitiveConfig{})
+	checkPublicSafety(t, pubRaw)
+	if len(pub.Steps) != 1 || len(sec.Steps) != 1 || !validFamily(sec.Steps[0].Family) {
+		t.Fatalf("empty config chain=1 steps = %+v", sec.Steps)
+	}
+	_, pub, sec, _, pubRaw = createForTest(t, p, domain.CognitiveConfig{Chain: 2})
+	checkPublicSafety(t, pubRaw)
+	if len(pub.Steps) != 2 || len(sec.Steps) != 2 {
+		t.Fatalf("empty config chain=2 steps = %d/%d", len(pub.Steps), len(sec.Steps))
+	}
+	a, b := sec.Steps[0].Family, sec.Steps[1].Family
+	if !validFamily(a) || !validFamily(b) || a == b {
+		t.Fatalf("empty config chain=2 families = %q,%q", a, b)
 	}
 }

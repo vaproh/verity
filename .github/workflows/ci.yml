@@ -89,6 +89,9 @@ jobs:
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
 
+      - name: Website demo interaction check
+        run: node website/tests/demo-check.mjs
+
       - name: Widget e2e
         run: npm run test:e2e:widget
 

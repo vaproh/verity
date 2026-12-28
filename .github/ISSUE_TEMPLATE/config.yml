@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/vaproh/verity/security/advisories/new
+    about: Report vulnerabilities privately — do not open a public issue with exploit details.
+  - name: Documentation & demo
+    url: https://vaproh.github.io/verity/docs/
+    about: Setup, API, integration, page-gate and attack-lab documentation.
+  - name: Live showcase & interactive demo
+    url: https://vaproh.github.io/verity/demo.html
+    about: Try the cognitive puzzles and widget demo.

@@ -30,6 +30,7 @@ No Redis. No Postgres. No third-party verification APIs. No telemetry phoning ho
 ## Table of contents
 
 - [Why Verity](#why-verity)
+- [How Verity compares (open-source, self-hosted only)](#how-verity-compares-open-source-self-hosted-only)
 - [Quick start](#quick-start)
 - [Embed the widget](#embed-the-widget)
 - [Verify tokens on your backend](#verify-tokens-on-your-backend)
@@ -64,6 +65,40 @@ No Redis. No Postgres. No third-party verification APIs. No telemetry phoning ho
 - **Post-quantum-first cryptography.** SHA3-512 hashes/ETags/manifests, HMAC-SHA3-512 MACs and key derivation, SHAKE256 salts, Argon2id PHC admin passwords and memory-bound Argon2id proof of work. Strict default TLS profile (`pq-strict`: ML-KEM-1024, ML-DSA-87 CA / ML-DSA-65 leaf, `TLS_AES_256_GCM_SHA384`); an explicit non-PQ `compat` profile is available for mainstream browsers, CDNs and GitHub Pages.
 - **Self-hosting is the happy path.** Docker image, Compose examples (plain + Caddy), systemd unit, standalone cross-platform binaries, YAML + environment overrides (including merged config directories), `verity config show`, `verity pki`, and production safety checks that refuse to start with weak defaults.
 - **Native/TV/mobile apps without app changes.** `verity-gate` protects browser HTML and app login endpoints, and the dashboard **Devices** page issues manual signed device URLs or `X-Verity-Device` headers for Jellyfin, Gitea, Immich, Nextcloud and similar clients — no Quick Connect dependency.
+
+## How Verity compares (open-source, self-hosted only)
+
+Only **OSI open-source projects that can be self-hosted end to end** are listed
+here (project facts checked 2026-12-28). Proprietary SaaS and hosted-only
+verification are excluded, as are source-available licences that are not open
+source: **PrivateCaptcha** (PolyForm Noncommercial) and **Friendly Captcha**
+(hosted verification). Adjacent anti-crawler tools such as iocaine/Nepenthes
+(poison/tarpits) are not CAPTCHAs and are not compared here.
+
+| Project (licence) | Challenge model | Self-host shape | Temporal sequence-memory puzzle? |
+|---|---|---|---|
+| **Verity (MIT)** | Adaptive risk + Argon2id PoW/tickets + image/text/arithmetic/audio + **8 procedural cognitive families** with 1–2 step chains | Single Go binary + SQLite; widget, dashboard, SDKs, `verity-gate`, Devices built in | **Yes — `sequence_recall`**: an animated 3×3 grid lights tiles in order; the visitor clicks them back in the same order |
+| **Anubis** (MIT) | Whole-site crawler gate with proof-of-work challenges, rule/CEL policy, honeypot maze | Go reverse proxy in front of a site | No visual puzzles |
+| **Cap** (Apache-2.0) | Background proof-of-work + JS instrumentation, Gate, named-agent rules | Bun + Valkey self-hosted stack | No visual puzzles |
+| **ALTCHA** (MIT) | PoW widget (PBKDF2/SHA, memory-hard Argon2/scrypt), accessible image-code + audio fallback | Self-hosted widget + server libraries | No |
+| **mCaptcha** (AGPL-3.0) | SHA-256 PoW; difficulty rises under load | Backend + PostgreSQL/Redis stack | No |
+| **Procaptcha / Prosopo** (Apache-2.0) | `pow`, `puzzle`, `frictionless` (frictionless detection library is closed; pow/puzzle are open) | Docker Compose self-host | No temporal/animated recall |
+| **go-captcha** (Apache-2.0) | Interactive click / slide / drag-drop / rotate | Go library + image assets, bring your own server | No |
+| **tianai-captcha** (Apache-2.0) | Slider, rotate, concat swipe-restore, word click, PoW | Java/Spring Boot (plus Go/other implementations) | No |
+| **AJ-Captcha** (Apache-2.0) | Slider puzzle + word click | Java backend + JS/native frontends | No |
+| **Nawa Captcha** (MIT) | Server-rendered pixel puzzles: 38 types incl. static ordering (`order-*`, `tap-order`, `story`, `trace`), `pattern`, `maze`, slider/rotate, audio, PoW; adaptive ladder | Node.js server (+ ASP.NET Core port), small/new project | No animated temporal-memory family; its order/story/pattern puzzles are static reasoning |
+| **Classic image/audio libraries** (MIT/BSD: dchest/captcha, Gregwar/Captcha, lepture/captcha, Laravel captcha) | Distorted text images + audio | Library embedded in your app | No adaptive risk or temporal puzzles |
+
+**Where `sequence_recall` fits.** None of the open-source, self-hostable
+projects above ships a temporal observe → remember → reproduce tile-order
+puzzle. Verity is the only one in this set that combines it with adaptive risk
+scoring, PoW, 2-step cognitive chains and an agent-economics/gate layer. It is
+not magic: the animation is a one-shot GIF whose frames a dedicated script can
+decode, but a generic multimodal agent has to capture and reason across frames
+rather than classify one screenshot. Nawa has the widest puzzle catalogue;
+Anubis/Cap/ALTCHA/mCaptcha/Procaptcha lead on proof-of-work-first anti-bot; Verity
+aims to be the self-hosted suite with the strongest mix of interactive,
+temporal and adaptive verification.
 
 ## Quick start
 

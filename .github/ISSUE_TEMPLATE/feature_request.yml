@@ -1,0 +1,50 @@
+name: Feature request
+description: Suggest an improvement for Verity.
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / use case
+      description: What are you trying to protect or operate, and what is missing today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior you want. Note whether it affects config, public API, widget, gate or SDKs.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Existing workarounds, other open-source/self-hosted tools, or trade-offs.
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - challenges / cognitive puzzles
+        - risk engine / policy
+        - widget
+        - dashboard
+        - gate / devices
+        - SDKs / frameworks
+        - cryptography / deployment
+        - docs / website / demo
+        - other
+    validations:
+      required: true
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Project fit
+      options:
+        - label: I have read the "How Verity compares (open-source, self-hosted only)" section in README.md
+        - label: This stays self-hostable with no required third-party SaaS or phone-home
+        - label: This does not rely on classic elliptic-curve/RSA/SHA-256 primitives in first-party code

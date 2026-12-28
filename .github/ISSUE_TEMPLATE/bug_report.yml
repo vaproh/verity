@@ -1,0 +1,65 @@
+name: Bug report
+description: Report a reproducible problem in Verity, the widget, dashboard, gate or SDKs.
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please do **not** include secrets (`vsk_`, `vak_`, `whsec_`, session cookies), private hostnames/IPs or unredacted audit data. Report security vulnerabilities privately via the Security link on the new-issue page.
+  - type: input
+    id: version
+    attributes:
+      label: Verity version / commit
+      description: Output of `verity version`, or the commit SHA / image tag.
+      placeholder: v3.1.0 or 6c07fce
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - verity-core / API
+        - widget
+        - admin dashboard
+        - verity-gate / devices
+        - SDK (Go / Python / Rust)
+        - docs / website / demo
+        - deployment (Docker / systemd / TLS)
+        - other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Include the expected behavior and the actual behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include a minimal config/site settings or request sequence. Redact secrets.
+      placeholder: |
+        1. Create a site with ...
+        2. Open ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted logs / decision trace / screenshots
+      render: shell
+    validations:
+      required: false
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, browser, Go version, deployment mode/topology, TLS profile.
+      placeholder: Linux amd64, Chromium 141, Docker, compat via Caddy
+    validations:
+      required: false

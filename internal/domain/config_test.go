@@ -329,8 +329,18 @@ func TestCognitiveConfigValidation(t *testing.T) {
 			t.Fatalf("invalid patch accepted: %s", patch)
 		}
 	}
-	merged, err := MergeConfig(DefaultSiteConfig(), []byte(`{"challenge":{"cognitive":{"families":["hidden_clicks","rotate_match","click_order","dot_count","block_fit","path_trace","slider_fit"],"chain":2,"max_attempts":4}}}`))
-	if err != nil || merged.Validate() != nil || merged.Challenge.Cognitive.Chain != 2 || len(merged.Challenge.Cognitive.Families) != 7 {
+	merged, err := MergeConfig(DefaultSiteConfig(), []byte(`{"challenge":{"cognitive":{"families":["hidden_clicks","rotate_match","click_order","dot_count","block_fit","path_trace","slider_fit","sequence_recall"],"chain":2,"max_attempts":4}}}`))
+	if err != nil || merged.Validate() != nil || merged.Challenge.Cognitive.Chain != 2 || len(merged.Challenge.Cognitive.Families) != 8 {
 		t.Fatalf("valid cognitive patch = %+v, %v", merged.Challenge.Cognitive, err)
+	}
+	tooMany := DefaultSiteConfig()
+	tooMany.Challenge.Cognitive.Families = []string{"hidden_clicks", "path_trace", "rotate_match", "click_order", "dot_count", "block_fit", "slider_fit", "sequence_recall", "path_trace"}
+	if err := tooMany.Validate(); err == nil {
+		t.Fatal("cognitive families over max entries accepted")
+	}
+	dup := DefaultSiteConfig()
+	dup.Challenge.Cognitive.Families = []string{"sequence_recall", "sequence_recall"}
+	if err := dup.Validate(); err == nil {
+		t.Fatal("duplicate sequence_recall family accepted")
 	}
 }

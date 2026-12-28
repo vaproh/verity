@@ -172,10 +172,13 @@ verdict bypass while keeping Argon2id ticket + trust state as the gate.
 ## Cognitive puzzles (v3.1-dev)
 
 Static image, text and object-choice challenges remain the weak point of any
-CAPTCHA against multimodal browser agents. The `cognitive` provider adds three
-procedural puzzle families aimed at the 2025–2026 "cognitive gap" findings
-(fine-grained localization, counting, topology and interactive orientation) and
-is now the first entry in the default strong order `["cognitive","image","text"]`:
+CAPTCHA against multimodal browser agents. The `cognitive` provider was
+introduced with three procedural puzzle families aimed at the 2025–2026
+"cognitive gap" findings (fine-grained localization, counting, topology and
+interactive orientation), then expanded to seven (`click_order`, `dot_count`,
+`block_fit`, `slider_fit` were added later in the same line) and is the first
+entry in the default strong order `["cognitive","image","text"]`. The table
+below is the original three-family set; later sections cover all seven:
 
 | Family | Task | Answer kept server-side |
 |---|---|---|
@@ -210,6 +213,9 @@ is now the first entry in the default strong order `["cognitive","image","text"]
   alternative remains available.
 
 ### v3.1-dev attack-lab and isolated trial results
+
+These first trials ran before the remaining four families and camouflage
+hardening below were added; they document the initial three-family ceiling.
 
 **Attack lab** (bounded 12 attempts, 150 ms spacing, production-hardened local
 instance with `interactive_order` / `strong_order` set to `cognitive` only):
@@ -392,9 +398,14 @@ Playwright 4/4 `ticket_required`).
     remain possible).
   - No token existed before verify; replay always `409`; no answer leaks in the
     public challenge JSON, Shadow DOM, PNG metadata or storage.
+  - **Human baseline is unmeasured.** The trials above measure agents, not
+    people; measure human accuracy and false-positive/abandonment rates per
+    family before tightening a site's cognitive families or chain.
   - **Control surface:** 120s TTL stays tight for slow humans/agents on 2-step
     challenges; the two geometric families (`rotate_match`, `slider_fit`) are
-    the weakest against tailored image scripts, while `hidden_clicks`,
-    `path_trace`, `click_order`, `dot_count` and `block_fit` require more
-    reasoning/segmentation and caused the most agent failures/time. Do not
-    configure a site with only a geometric family when assurance matters.
+    the weakest against tailored image scripts (a tailored solver solved them
+    in ~2.4 s / 0.28 s), while `hidden_clicks`, `path_trace`, `click_order`,
+    `dot_count` and `block_fit` require more reasoning/segmentation and caused
+    the most agent failures/time. Generic vision agents are slow but still
+    solve instances; do not configure a site with only a geometric family when
+    assurance matters.

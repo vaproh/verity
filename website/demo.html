@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cognitive puzzle demo — Verity</title>
+<meta name="description" content="Interactive local demo of Verity's seven procedural cognitive CAPTCHA families: hidden clicks, path trace, rotate match, click order, dot count, block fit and slide-to-fit. Samples rendered by the real Go provider; nothing is sent to a server.">
+<meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101114" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
+<link rel="preload" href="assets/fonts/LibertinusSerif-Semibold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/css/site.css">
+<link rel="stylesheet" href="assets/css/demo.css">
+<script>
+  (function () {
+    try {
+      var t = localStorage.getItem("verity-site-theme");
+      if (t !== "light" && t !== "dark") {
+        t = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      }
+      document.documentElement.dataset.theme = t;
+    } catch (e) {}
+  })();
+</script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-github" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></g></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M20 14.2A8.2 8.2 0 0 1 9.8 4a8.2 8.2 0 1 0 10.2 10.2z"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.6 4.6L19 7.5"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4.5 12h15M13 5.5l6.5 6.5-6.5 6.5"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4.2h-4.2"/></g></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5h.01"/></g></symbol>
+</svg>
+
+<header class="site-header" id="top">
+  <div class="wrap header-inner">
+    <a class="brand" href="index.html">
+      <img src="assets/img/logo.svg" alt="" width="32" height="32">
+      <span class="brand-word">Verity</span>
+      <span class="brand-tag mono" aria-hidden="true">v3</span>
+      <span class="sr-only">— Verity v3 home</span>
+    </a>
+    <nav class="site-nav" id="site-nav" aria-label="Primary">
+      <a href="index.html#features">Features</a>
+      <a href="index.html#hardened">Hardened</a>
+      <a href="index.html#crypto">Crypto</a>
+      <a href="index.html#how">How it works</a>
+      <a href="index.html#packs">Packs</a>
+      <a href="index.html#arena">Arena</a>
+      <a href="demo.html" aria-current="page" class="is-current">Demo</a>
+      <a href="docs/">Docs</a>
+      <a class="nav-gh" href="https://github.com/vaproh/verity"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>GitHub</a>
+      <a class="btn btn-primary btn-sm nav-cta" href="index.html#deploy">Quick start</a>
+    </nav>
+    <div class="header-tools">
+      <button type="button" class="icon-btn theme-toggle" id="theme-toggle" aria-label="Switch to dark theme" title="Switch theme">
+        <svg class="icon icon-sun" aria-hidden="true"><use href="#i-sun"/></svg>
+        <svg class="icon icon-moon" aria-hidden="true"><use href="#i-moon"/></svg>
+      </button>
+      <a class="btn btn-primary btn-sm header-cta" href="index.html#deploy">Quick start</a>
+      <button type="button" class="icon-btn menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="site-nav" aria-label="Open menu">
+        <svg class="icon icon-menu" aria-hidden="true"><use href="#i-menu"/></svg>
+        <svg class="icon icon-close" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <section class="demo-hero" aria-labelledby="demo-title">
+    <div class="wrap demo-hero-grid">
+      <div class="demo-hero-copy">
+        <p class="overline"><span class="ov-mark" aria-hidden="true"></span>Interactive demo · seven cognitive families · v3.1</p>
+        <h1 id="demo-title">The instrument, <em>opened.</em></h1>
+        <p class="lede">Verity's <code>cognitive</code> provider renders fresh raster puzzles server-side and keeps every answer out of the public payload. This page puts all seven families on the bench with real samples generated by the actual Go provider — then lets you point a real <code>widget.js</code> at your own instance.</p>
+        <div class="demo-actions">
+          <a class="btn btn-primary btn-lg" href="#workbench">Try the seven puzzles <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+          <a class="btn btn-secondary btn-lg" href="docs/API/">Payload reference</a>
+        </div>
+        <p class="hero-micro mono">hidden_clicks · path_trace · rotate_match · click_order · dot_count · block_fit · slider_fit</p>
+      </div>
+      <aside class="demo-notice" aria-label="About this demo">
+        <div class="demo-notice-head">
+          <span class="mono">Read me first</span>
+          <span class="demo-pill mono">local only</span>
+        </div>
+        <p class="demo-notice-lead"><strong>This is a local UI demo — not connected to a server.</strong> Nothing is submitted, stored or checked by Verity here.</p>
+        <ul>
+          <li>Puzzle images and prompts come from the real provider, generated once with chain&nbsp;1.</li>
+          <li>Demo answer keys live in this page's JavaScript on purpose. A real deployment keeps coordinates, counts, choices, angles and slider targets server-side.</li>
+          <li>Validation mirrors the provider tolerances (±16&nbsp;px clicks, ±7° rotation, ±18&nbsp;px slider, exact count/order/choice).</li>
+        </ul>
+        <p class="demo-notice-foot">New to the model? Read <a href="docs/ATTACK_LAB/">the attack-lab report</a> and <a href="docs/SECURITY/">the honest limits</a>.</p>
+      </aside>
+    </div>
+  </section>
+
+  <section class="section demo-workbench-section" id="workbench" aria-labelledby="wb-title">
+    <div class="wrap">
+      <div class="wb-head">
+        <div>
+          <p class="overline"><span class="ov-mark" aria-hidden="true"></span>The workbench · all seven families</p>
+          <h2 id="wb-title">Pick a family, <em>solve one sample.</em></h2>
+        </div>
+        <p class="wb-lede">Each sample below is a PNG rendered by <code>internal/providers/cognitive</code> from crypto randomness and checked by the provider itself before it was exported. Interactive samples are intentionally finite: the real provider mints a new instance for every challenge.</p>
+      </div>
+
+      <div class="wb-shell" id="workbench-shell">
+        <div class="wb-tabs" role="tablist" aria-label="Cognitive puzzle families" id="family-tabs"></div>
+        <div class="wb-body">
+          <div class="wb-puzzle" id="puzzle-panel" role="tabpanel" tabindex="0"></div>
+          <aside class="wb-meta" aria-label="Puzzle details" id="puzzle-meta"></aside>
+        </div>
+      </div>
+
+      <div class="wb-foot">
+        <p><strong>Demo, not a verdict.</strong> A successful local check only means your interaction matches this sample's public answer key. Production Verity issues a short-lived, single-use token only after the server verifies the answer, binds it to the site/action/hostname, and still relies on token budgets and policy — a tailored CV script can solve <code>rotate_match</code> or <code>slider_fit</code>, generic vision agents are slower, and human baseline error rates across families are not yet measured. See <a href="docs/ATTACK_LAB/">docs/ATTACK_LAB.md</a>.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section-sunk" id="try-live" aria-labelledby="live-title">
+    <div class="wrap live-grid">
+      <div class="live-copy">
+        <p class="overline"><span class="ov-mark" aria-hidden="true"></span>Try it live · your own instance</p>
+        <h2 id="live-title">Point it at <em>your Verity.</em></h2>
+        <p class="lede">The hosted demo ships no shared server and makes no network requests by default. To see the real widget — checkbox, popup, ticket proof-of-work, Argon2id WASM and all — run Verity yourself and load its <code>/widget.js</code> below.</p>
+        <ol class="live-steps">
+          <li><span class="mono">01</span><p>Run <code>verity serve</code> and create a site in <code>/admin/</code>. Add this page's origin to the site's allowed <strong>Origins</strong> and leave the action as <code>signup</code> (or use your own action).</p></li>
+          <li><span class="mono">02</span><p>Paste the Verity base URL and the site's public key (<code>pub_…</code>) here. Never paste a secret key (<code>vsk_…</code>) into a browser form.</p></li>
+          <li><span class="mono">03</span><p>Press <strong>Load live widget</strong>. The browser fetches <code>/widget.js</code> and <code>/widget-pq.wasm</code> from your server; the resulting token is displayed briefly for inspection only.</p></li>
+        </ol>
+        <p class="live-note">CSP pages need <code>worker-src 'self' blob:</code> and <code>'wasm-unsafe-eval'</code> on your Verity origin. If your server or network blocks the script, the panel reports the error instead of pretending to work.</p>
+      </div>
+
+      <div class="live-card">
+        <form class="live-form" id="live-form" novalidate>
+          <div class="live-form-head">
+            <p class="mono live-form-label">Live widget loader</p>
+            <span class="demo-pill mono">opt-in network</span>
+          </div>
+          <div class="demo-field">
+            <label for="live-api">Verity API base URL</label>
+            <input class="demo-input mono" id="live-api" name="api" type="url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://captcha.example.com">
+            <p class="demo-hint">Where <code>/widget.js</code> and <code>/api/v1/*</code> are served. <code>http://localhost:8080</code> works for local tests.</p>
+          </div>
+          <div class="demo-field">
+            <label for="live-sitekey">Public sitekey</label>
+            <input class="demo-input mono" id="live-sitekey" name="sitekey" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="pub_your_public_key">
+          </div>
+          <div class="live-form-row">
+            <div class="demo-field">
+              <label for="live-action">Action</label>
+              <input class="demo-input mono" id="live-action" name="action" type="text" value="signup" autocomplete="off" spellcheck="false" pattern="[A-Za-z0-9_.:-]{1,64}">
+            </div>
+            <div class="demo-field">
+              <label for="live-theme">Theme</label>
+              <select class="demo-input demo-select" id="live-theme" name="theme">
+                <option value="auto">Auto</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </div>
+          </div>
+          <div class="live-form-actions">
+            <button class="btn btn-primary" type="submit" id="live-submit">Load live widget</button>
+            <button class="btn btn-secondary" type="button" id="live-clear">Clear</button>
+          </div>
+          <p class="live-status" id="live-status" role="status" aria-live="polite">No live server configured. Nothing has been requested.</p>
+        </form>
+
+        <div class="live-mount" id="live-mount" hidden>
+          <p class="mono live-mount-label">Rendered by your Verity</p>
+          <div id="live-widget"></div>
+          <p class="live-token mono" id="live-token" aria-live="polite"></p>
+        </div>
+        <p class="live-fineprint">The hosted demo has no server of its own; live checks require your instance. Query parameters <code>?api=…&amp;sitekey=…</code> prefill the form but still wait for your click. No tokens, keys or analytics leave this page.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section demo-limits" id="what-is-real" aria-labelledby="real-title">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <p class="overline"><span class="ov-mark" aria-hidden="true"></span>What is real here</p>
+          <h2 id="real-title">Real puzzles. <em>Honest boundaries.</em></h2>
+        </div>
+        <p class="lede">The point of the cognitive provider is to raise the cost of a vision-agent solve through fresh raster scenes and server-only answers — not to prove humanity. Keep that ceiling in view.</p>
+      </div>
+      <div class="demo-limits-grid">
+        <article class="demo-limit">
+          <p class="mono demo-limit-label">real</p>
+          <h3>Rendered by the Go provider</h3>
+          <p>Every PNG and prompt came from <code>internal/providers/cognitive</code> via <code>scripts/gen-demo-assets</code>, which also verified each sample against the provider's own <code>Verify</code> before exporting it. Camouflage backgrounds, occlusion rules, rotation scale differences and randomized prompts/options are intact.</p>
+        </article>
+        <article class="demo-limit">
+          <p class="mono demo-limit-label">demo only</p>
+          <h3>Answers are public in JS</h3>
+          <p>The answer key for each static sample sits in <code>assets/demo/samples.js</code> so the browser can check you locally. In production, only prompts and PNG data URIs are sent to the widget; coordinates, counts, choices, angles and slider targets stay in the server-side challenge row.</p>
+        </article>
+        <article class="demo-limit">
+          <p class="mono demo-limit-label">limits</p>
+          <h3>Cost raiser, not a wall</h3>
+          <p>Isolated trials show cognitive puzzles and two-step chains slow a generic vision agent to minutes per token, while tailored CV scripts can solve <code>rotate_match</code> and <code>slider_fit</code>. Human baseline error rates per family are unmeasured; keep audio/text alternatives and measure before tightening a site.</p>
+        </article>
+      </div>
+      <div class="demo-links">
+        <a class="link-arrow" href="docs/ARCHITECTURE/">Architecture <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        <a class="link-arrow" href="docs/SECURITY/">Threat model &amp; limits <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        <a class="link-arrow" href="docs/ATTACK_LAB/">Attack-lab report <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        <a class="link-arrow" href="docs/API/">API reference <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        <a class="link-arrow" href="docs/PAGE_GATE/">Page gate &amp; devices <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer" aria-labelledby="footer-title">
+  <div class="wrap">
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <a class="brand" href="index.html">
+          <img src="assets/img/logo.svg" alt="" width="32" height="32">
+          <span class="brand-word">Verity</span>
+          <span class="sr-only">— home</span>
+        </a>
+        <h2 id="footer-title" class="sr-only">About Verity</h2>
+        <p>Lightweight, self-hostable, agent-hardened adaptive CAPTCHA platform. One small Go binary, six challenge providers with seven cognitive puzzle families, an explainable risk engine, privacy-preserving fingerprints and zero external services.</p>
+        <p class="mono footer-license">MIT © 2026 Utkarsh (vaproh)</p>
+      </div>
+      <nav class="footer-col" aria-label="Product">
+        <h3 class="mono">Product</h3>
+        <ul>
+          <li><a href="index.html#features">Features</a></li>
+          <li><a href="index.html#hardened">Hardened for agents</a></li>
+          <li><a href="index.html#decision">The decision bench</a></li>
+          <li><a href="index.html#providers">Challenge providers</a></li>
+          <li><a href="demo.html">Interactive demo</a></li>
+          <li><a href="index.html#packs">Image packs</a></li>
+          <li><a href="index.html#arena">Arena</a></li>
+          <li><a href="index.html#security">Security</a></li>
+        </ul>
+      </nav>
+      <nav class="footer-col" aria-label="Documentation">
+        <h3 class="mono">Documentation</h3>
+        <ul>
+          <li><a href="docs/">Docs home</a></li>
+          <li><a href="docs/API/">API reference</a></li>
+          <li><a href="docs/ARCHITECTURE/">Architecture</a></li>
+          <li><a href="docs/INTEGRATIONS/">Integrations</a></li>
+          <li><a href="docs/SECURITY/">Security</a></li>
+          <li><a href="docs/PQC/">Post-quantum crypto</a></li>
+          <li><a href="docs/MIGRATION_V3/">Migrate v2 → v3</a></li>
+          <li><a href="docs/POLICY_RULES/">Policy rules</a></li>
+          <li><a href="docs/PLATFORM/">Platform</a></li>
+          <li><a href="docs/ATTACK_LAB/">Attack lab</a></li>
+          <li><a href="docs/PAGE_GATE/">Page gate</a></li>
+          <li><a href="docs/PERFORMANCE/">Performance</a></li>
+          <li><a href="docs/RELEASING/">Releasing</a></li>
+        </ul>
+      </nav>
+      <nav class="footer-col" aria-label="Project">
+        <h3 class="mono">Project</h3>
+        <ul>
+          <li><a href="https://github.com/vaproh/verity">GitHub repository</a></li>
+          <li><a href="https://github.com/vaproh/verity/releases/latest">Releases</a></li>
+          <li><a href="https://github.com/vaproh/verity/blob/main/CONTRIBUTING.md">Contributing</a></li>
+          <li><a href="https://github.com/vaproh/verity/tree/main/packs">Add-on packs</a></li>
+          <li><a href="https://github.com/vaproh/verity/security/advisories/new">Report a vulnerability</a></li>
+          <li><a href="https://github.com/vaproh/verity/blob/main/LICENSE">MIT licence</a></li>
+        </ul>
+      </nav>
+    </div>
+    <div class="footer-bottom">
+      <p>Built as a static page with no trackers, no CDNs and no external fonts. The seven puzzle samples are rendered by Verity's own Go provider; see <code>scripts/gen-demo-assets</code>. <a href="https://github.com/vaproh/verity/tree/main/website">Source</a>.</p>
+      <p class="mono">Type: Libertinus Serif · Inter · JetBrains Mono — SIL OFL 1.1</p>
+    </div>
+  </div>
+</footer>
+
+<script src="assets/demo/samples.js" defer></script>
+<script src="assets/js/site.js" defer></script>
+<script src="assets/js/demo.js" defer></script>
+</body>
+</html>

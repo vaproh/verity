@@ -8,7 +8,7 @@ Open a private security advisory on GitHub (`Security → Report a vulnerability
 
 | Threat | Mitigation |
 |---|---|
-| Challenge answer extraction | Answers live only in the server-side challenge row (`payload`); public payloads contain only what the challenge needs. No endpoint returns secret payloads. |
+| Challenge answer extraction | Answers live only in the server-side challenge row (`payload`); public payloads contain only what the challenge needs (for cognitive puzzles: prompts, PNG data URIs and randomized options, never target coordinates, counts, choices, angles or slider targets). No endpoint returns secret payloads. |
 | Token replay | Tokens are single-use and consumed with an atomic conditional `UPDATE`. Only one concurrent redemption can succeed. |
 | Token theft / cross-site use | 384-bit random opaque tokens, stored as SHA3-512 hashes, short-lived (120 s default), bound to site, session, action and hostname. Siteverify requires the matching 512-bit site secret (stored as a SHA3-512 hash). |
 | Challenge replay / concurrent verify | State machine guarded by conditional updates; a challenge issues at most one token (`UNIQUE(challenge_id)`). |
@@ -202,8 +202,7 @@ humans: a script can forge the fields. The enforced layers are server-side:
 client identities are signed, scoped per site and tracked as unknown → `new`
 (after a consumed ticket) → `verified` (only after solving a bound challenge
 of assurance ≥ 2 with the matching `client_id`). A new identity solves a
-single-use ticket PoW and then a strong interactive challenge (odd-one-out
-image for `mixed` sites) on first use. Verified returning clients get the
+single-use ticket PoW and then a strong challenge (the default `strong_order` leads with procedural `cognitive` puzzles and falls back to `image`/`text`; mixed image sites use unlabeled odd-one-out) on first use. Verified returning clients get the
 site's action policy (`pow` default) only within a small per-client
 cheap-token quota (3/min, 10/hour); past it they must clear another strong
 visual challenge, so an agent cannot amortize one vision solve across many
@@ -239,8 +238,12 @@ The `/v/<alias>/...` route prefix and widget `storage_tag` are derived from the 
 - A real browser driven by a competent automation stack, or a human solving
   one token, can pass a single challenge. Isolated trials against production
   hardening blocked HTTP-only scripts (`browser_required`) and showed a
-  multimodal agent driving real Chromium still passed one unlabeled
-  odd-one-out image challenge in ~70 s (see `docs/ATTACK_LAB.md`). High-value
+  multimodal agent driving real Chromium passed a static image challenge in
+  ~70–120 s, while cognitive puzzles with two-step chains slowed a generic
+  vision agent to 20–111 s per cycle and minutes for one token; tailored CV
+  scripts can still solve `rotate_match` and `slider_fit` in seconds. Human
+  baseline error rates across cognitive families are not yet measured (see
+  `docs/ATTACK_LAB.md`). High-value
   actions should still require account authentication, business rate limits and
   a post-quantum step-up (one-time code + ML-DSA-65 token, see
   `examples/step-up`); ECC-based passkey flows are excluded in v3. Use SDK
@@ -249,7 +252,11 @@ The `/v/<alias>/...` route prefix and widget `storage_tag` are derived from the 
 - Residential/mobile proxies defeat datacenter feeds; subnet/ASN/site budgets,
   tickets and canaries carry that tier.
 - Simple image/text CAPTCHAs are solvable by OCR/LLM solvers; treat them as
-  cost raisers only. Proof of work and mint quotas are the primary toll.
+  cost raisers only. Cognitive puzzles raise the number of screenshot/reason/act
+  cycles but are not a proof of humanity: generic vision agents still solve
+  them slowly, tailored CV solvers can solve the geometric `rotate_match` /
+  `slider_fit` families, and human baseline error rates are unmeasured. Proof
+  of work and mint quotas are the primary toll.
 - Automatic traffic escalation state is per process with a 5-minute cool-down;
   manual overrides and mode transitions persist in SQLite and reload after
   restart.
@@ -259,8 +266,8 @@ The `/v/<alias>/...` route prefix and widget `storage_tag` are derived from the 
 
 ## Cognitive puzzles, chains and app devices (v3.1)
 
-- **Vision-agent economics, not bot-proofing:** cognitive puzzles are procedural raster challenges with server-only answers; they target localization/counting/topology/orientation and are chained (two independent puzzles) under strong/risky conditions. A determined vision-capable browser agent can still solve individual instances; the goal is more reasoning cycles and cost per token, bounded by budgets, traffic modes and short token TTLs. Do not put a cognitive puzzle as the only recovery path for accessibility-critical flows; keep the audio/text alternative and measure human false positives before raising difficulty.
-- **No answer leakage:** public payloads contain prompts and PNG data URIs only; coordinates, target counts and rotation angles never appear in HTML/DOM IDs/URLs. Puzzle generation uses crypto randomness; images are rasterized server-side.
-- **Device passports are capabilities, not app login:** a passport only lets a client reach the app's own login/API; the app still authenticates credentials. The token is shown once per active device in the admin console (which is Verity-protected), stored in the admin-only database, signed with HMAC-SHA3-512 under `gate.device_secret` (32–512 chars), bound to host/mode/expiry and revocable. Treat the credential like a password: HTTPS only, redact `/d/<token>/` in gate logs, rotate `gate.device_secret` to invalidate all devices. `siteverify` and app sessions are never exposed to the token automatically.
+- **Vision-agent economics, not bot-proofing:** cognitive puzzles are procedural raster challenges with server-only answers; they target localization/counting/topology/orientation and are chained (two independent puzzles) under strong/risky conditions. A determined vision-capable browser agent can still solve individual instances; the goal is more reasoning cycles and cost per token, bounded by budgets, traffic modes and short token TTLs. Tailored CV scripts can solve `rotate_match` and `slider_fit` (geometric families) once adapted, while generic agents are much slower; human baseline error rates per family are unmeasured. Do not put a cognitive puzzle as the only recovery path for accessibility-critical flows; keep the audio/text alternative and measure human false positives before raising difficulty.
+- **No answer leakage:** public payloads contain prompts and PNG data URIs only; coordinates, target counts, rotation angles, choices and slider targets never appear in HTML/DOM IDs/URLs. Puzzle generation uses crypto randomness; images are rasterized server-side.
+- **Device passports are capabilities, not app login:** a passport only lets a client reach the app's own login/API; the app still authenticates credentials. The token is shown once per active device in the admin console (which is Verity-protected), stored in the admin-only database, signed with HMAC-SHA3-512 under `gate.device_secret` (32–512 non-whitespace chars, not a placeholder; configured via `gate.device_secret` / `VERITY_GATE_DEVICE_SECRET`), bound to host/mode/expiry and revocable. Treat the credential like a password: HTTPS only, redact `/d/<token>/` in gate logs, rotate `gate.device_secret` to invalidate all devices. `siteverify` and app sessions are never exposed to the token automatically.
 - **Gate check hardening:** `/api/v1/gate/device-check` takes no cookies, sends no CORS headers, returns only a boolean and is not useful without a valid signed token; invalid/tampered tokens short-circuit before any DB lookup. The gate caches active results for a short TTL and fails closed on check errors; remote revocation is bounded by that TTL.
 - **Native app login protection:** `verity-gate` covers login/signup/install endpoints per profile; network-window grants are opt-in (`VERITY_GATE_NETWORK_WINDOW_SECONDS`), time-boxed, IP-bound and only authorize login attempts, never HTML wall bypass or existing sessions. Quick Connect polling is open by protocol, while browser authorization requires the gate cookie. Without device passport/window/cookie, protected login requests return generic `verification_required`.

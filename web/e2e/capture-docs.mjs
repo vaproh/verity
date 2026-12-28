@@ -21,6 +21,7 @@ const CUSTOMER = "http://localhost:8099";
 const PASSWORD = "docs-capture-password";
 const DESKTOP_UA =
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
+const DEVICE_SECRET = "docs-capture-gate-device-secret-9f2c4b7e8a1d6c30";
 const CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const PY_UA = "python-requests/2.32.3";
 const CURL_UA = "curl/8.7.1";
@@ -93,6 +94,7 @@ async function main() {
       VERITY_DATA_DIR: path.join(TMP, "data"),
       VERITY_ADMIN_USERNAME: "admin",
       VERITY_ADMIN_PASSWORD: PASSWORD,
+      VERITY_GATE_DEVICE_SECRET: DEVICE_SECRET,
       VERITY_TRUSTED_PROXIES: "127.0.0.1/32",
       VERITY_LOG_LEVEL: "warn",
     },
@@ -145,6 +147,20 @@ async function main() {
       arithmetic: { operations: ["add", "sub"], difficulty: "easy" },
     },
   });
+  const cognitiveSite = await createSite("Cognitive Puzzles", {
+    origins: [CUSTOMER],
+    risk: INTERACTIVE_RISK,
+    challenge: {
+      force_challenge: "cognitive",
+      interactive_order: ["cognitive"],
+      strong_order: ["cognitive"],
+      cognitive: { families: ["hidden_clicks"], chain: 1, max_attempts: 3 },
+    },
+  });
+
+  // Two enrolled native/app devices for the Devices page (plus one enrolled via UI later).
+  await adminFetch("POST", "/api/v1/admin/devices", { label: "Living room TV", host: "media.example.com", mode: "url", expires_days: 90 });
+  await adminFetch("POST", "/api/v1/admin/devices", { label: "Automation scripts", host: "git.example.com", mode: "header", expires_days: 365 });
 
   // --- Seed realistic traffic for the analytics/dashboard screenshots ---
   const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString("base64url");
@@ -217,15 +233,26 @@ async function main() {
   const executablePath = process.env.VERITY_CHROMIUM_PATH || (existsSync(cachedChrome) ? cachedChrome : undefined);
   const browser = await chromium.launch({ executablePath, args: ["--no-sandbox"] });
 
-  // 1. Passive embed page (with an ordinary desktop Chrome UA so the risk engine approves it).
+  // 1. Checkbox idle states (dark host-theme fix) and passive verification.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1120, height: 760 }, deviceScaleFactor: 2, colorScheme: "dark" });
+    const page = await ctx.newPage();
+    await page.goto(`${CUSTOMER}/embed.html?sitekey=${primary.publicKey}&api=${encodeURIComponent(API)}&action=signup&theme=dark`);
+    await page.locator("[data-act=start]").waitFor({ timeout: 20000 });
+    await page.waitForTimeout(350);
+    await page.locator(".v-root").screenshot({ path: path.join(TMP, "state-checkbox.png") });
+    await ctx.close();
+  }
   {
     const ctx = await browser.newContext({ userAgent: DESKTOP_UA, viewport: { width: 1120, height: 760 }, deviceScaleFactor: 2 });
     const page = await ctx.newPage();
     await page.goto(`${CUSTOMER}/embed.html?sitekey=${primary.publicKey}&api=${encodeURIComponent(API)}&action=signup`);
+    await page.locator("[data-act=start]").waitFor({ timeout: 20000 });
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: path.join(OUT, "widget-embed.png") });
     await page.locator("[data-act=start]").click({ timeout: 20000 }).catch(() => {});
     await page.waitForFunction(() => window.__verity && window.__verity.tokens.length >= 1, null, { timeout: 20000 });
     await page.waitForTimeout(350);
-    await page.screenshot({ path: path.join(OUT, "widget-embed.png") });
     await page.locator(".v-root").screenshot({ path: path.join(TMP, "state-passive.png") });
     await ctx.close();
   }
@@ -278,8 +305,66 @@ async function main() {
     await ctx.close();
   }
 
-  // Compose the three widget states into one strip with Pillow.
-  execFileSync("python3", [path.join(ROOT, "web/e2e/compose-strip.py"), TMP, path.join(OUT, "widget-states.png")], { stdio: "inherit" });
+  // 4. Cognitive puzzle popups for all seven families.
+  {
+    async function waitDialogImages(pg) {
+      for (let i = 0; i < 80; i++) {
+        const ok = await pg.locator(".v-dialog img").evaluateAll((imgs) => imgs.length > 0 && imgs.every((img) => img.complete && img.naturalWidth > 0));
+        if (ok) return;
+        await sleep(100);
+        if (i === 79) throw new Error("cognitive dialog images did not finish loading");
+      }
+    }
+    const clickStage = async (pg, fx, fy) => {
+      const stage = pg.locator(".v-cog-stage").first();
+      const box = await stage.boundingBox();
+      if (!box) throw new Error("cognitive stage has no box");
+      await stage.click({ position: { x: box.width * fx, y: box.height * fy } });
+    };
+    const setRange = async (pg, value) => {
+      await pg.locator(".v-cog-slider").evaluate((el, v) => {
+        el.value = String(v);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      }, value);
+    };
+    const states = [
+      { family: "hidden_clicks", file: "state-hidden.png", wait: ".v-cog-stage", interact: async (pg) => { await clickStage(pg, 0.35, 0.45); await clickStage(pg, 0.68, 0.52); } },
+      { family: "path_trace", file: "state-path.png", wait: ".v-cog-stage", interact: async (pg) => { await clickStage(pg, 0.74, 0.56); } },
+      { family: "rotate_match", file: "state-rotate.png", wait: ".v-cog-slider", interact: async (pg) => { await setRange(pg, 128); } },
+      { family: "click_order", file: "state-order.png", wait: ".v-cog-stage", interact: async (pg) => { await clickStage(pg, 0.38, 0.42); await clickStage(pg, 0.63, 0.58); } },
+      { family: "dot_count", file: "state-count.png", wait: ".v-cog-count", interact: async (pg) => { await pg.locator(".v-cog-count").fill("3"); } },
+      { family: "block_fit", file: "state-choose.png", wait: ".v-cog-opt", interact: async (pg) => { await pg.locator(".v-cog-opt").nth(1).click(); } },
+      { family: "slider_fit", file: "state-slider.png", wait: ".v-cog-piece", interact: async (pg) => { await setRange(pg, 540); } },
+    ];
+    for (const st of states) {
+      await adminFetch("PATCH", `/api/v1/admin/sites/${cognitiveSite.id}`, {
+        config: {
+          challenge: {
+            force_challenge: "cognitive",
+            interactive_order: ["cognitive"],
+            strong_order: ["cognitive"],
+            cognitive: { families: [st.family], chain: 1, max_attempts: 3 },
+          },
+        },
+      });
+      const ctx = await browser.newContext({ viewport: { width: 1120, height: 900 }, deviceScaleFactor: 2 });
+      const page = await ctx.newPage();
+      await page.goto(`${CUSTOMER}/embed.html?sitekey=${cognitiveSite.publicKey}&api=${encodeURIComponent(API)}&action=signup`);
+      await page.locator("[data-act=start]").click({ timeout: 20000 }).catch(() => {});
+      await page.locator(".v-dialog").waitFor({ timeout: 20000 });
+      await page.locator(st.wait).first().waitFor({ timeout: 20000 });
+      await waitDialogImages(page);
+      if (st.interact) await st.interact(page);
+      await page.waitForTimeout(300);
+      await page.locator(".v-dialog").screenshot({ path: path.join(TMP, st.file) });
+      await ctx.close();
+      console.log(`captured cognitive ${st.family}`);
+    }
+  }
+
+  // Compose widget state strips with Pillow.
+  execFileSync("python3", [path.join(ROOT, "web/e2e/compose-strip.py"), TMP, path.join(OUT, "widget-states.png"), "states"], { stdio: "inherit" });
+  execFileSync("python3", [path.join(ROOT, "web/e2e/compose-strip.py"), TMP, path.join(OUT, "widget-cognitive.png"), "cognitive"], { stdio: "inherit" });
 
   // --- Dashboard screenshots against the real backend ---
   {
@@ -321,6 +406,12 @@ async function main() {
     await tp.screenshot({ path: path.join(OUT, "dashboard-analytics.png"), fullPage: false });
 
     // Appearance editor with live preview (normal viewport height).
+    await tp.goto(`${API}/admin/#/challenges`);
+    await tp.locator(".provider-block", { hasText: "Cognitive puzzles" }).first().waitFor({ timeout: 15000 });
+    await tp.locator(".provider-block", { hasText: "Cognitive puzzles" }).first().evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await tp.waitForTimeout(900);
+    await tp.screenshot({ path: path.join(OUT, "dashboard-challenges.png"), fullPage: false });
+
     await tp.goto(`${API}/admin/#/appearance`);
     await tp.locator("[data-preview-mount][data-rendered='1']").waitFor({ timeout: 15000 });
     await tp.waitForTimeout(1000);
@@ -366,6 +457,29 @@ async function main() {
     await tp.locator(".card", { hasText: "Scoped API keys" }).first().waitFor({ timeout: 15000 });
     await tp.waitForTimeout(1000);
     await tp.screenshot({ path: path.join(OUT, "dashboard-integrations.png"), fullPage: false });
+
+    // v3.1 Devices page + enrolled-device credential modal (created via the real admin API/UI).
+    await tp.goto(`${API}/admin/#/devices`);
+    await tp.locator("#top-action").getByRole("button", { name: "Enroll device" }).waitFor({ timeout: 15000 });
+    await tp.locator("[data-devices] tbody tr").first().waitFor({ timeout: 15000 });
+    await tp.waitForTimeout(700);
+    await tp.locator("#top-action").getByRole("button", { name: "Enroll device" }).click();
+    const enrollDlg = tp.getByRole("dialog", { name: "Enroll device" });
+    await enrollDlg.waitFor({ timeout: 15000 });
+    await enrollDlg.getByLabel("Device label").fill("Bedroom tablet");
+    await enrollDlg.getByLabel("App host").fill("media.example.com");
+    const postDevice = tp.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/api/v1/admin/devices"));
+    await enrollDlg.getByRole("button", { name: "Enroll device" }).click();
+    const postRes = await postDevice;
+    if (postRes.status() !== 201) throw new Error(`device enroll failed: ${postRes.status()} ${await postRes.text()}`);
+    const credDlg = tp.getByRole("dialog", { name: "Device enrolled" });
+    await credDlg.waitFor({ timeout: 15000 });
+    await tp.waitForTimeout(600);
+    await tp.screenshot({ path: path.join(OUT, "dashboard-devices-modal.png"), fullPage: false });
+    await credDlg.getByRole("button", { name: "Done" }).click();
+    await credDlg.waitFor({ state: "hidden", timeout: 10000 }).catch(() => {});
+    await tp.waitForTimeout(700);
+    await tp.screenshot({ path: path.join(OUT, "dashboard-devices.png"), fullPage: false });
 
     // v3 Accounts risk reporting page.
     await tp.goto(`${API}/admin/#/accounts`);

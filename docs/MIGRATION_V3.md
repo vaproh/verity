@@ -1,4 +1,4 @@
-# Migrating Verity v2 to v3 (cryptographic cutover)
+# Migrating v2 to v3 (cryptographic cutover)
 
 v3 is a deliberate breaking cryptographic epoch. The v2 primitives (SHA-256
 hashes, HMAC-SHA256, PBKDF2-HMAC-SHA256 admin passwords, SHA-256 proof of work,
@@ -69,3 +69,42 @@ Pages infrastructure still use their external toolchains and are not changed by
 this migration (see `docs/PQC.md`). Go's linked standard library still contains
 classical TLS code paths even in the strict profile; the external OpenSSL
 terminator enforces the pure PQ wire profile.
+
+## v3.1 additions (no crypto cutover)
+
+The v3.1 line is additive on top of the v3 database — there is no new cipher,
+key format or password/hash migration, and the automatic v2→v3 steps above run
+unchanged. On first start of a v3.1 binary:
+
+1. **Migration `0009_gate_devices.sql`** adds the `gate_devices` table for
+   signed verity-gate device passports. Existing sites, keys, tokens and
+   configs are preserved.
+2. **Cognitive puzzles** (`internal/providers/cognitive`) are registered as a
+   challenge provider with seven families (`hidden_clicks`, `path_trace`,
+   `rotate_match`, `click_order`, `dot_count`, `block_fit`, `slider_fit`) and
+   adaptive 1–2 step chains. New sites default `strong_order` to
+   `["cognitive","image","text"]`; sites created on an older binary keep their
+   stored order, so open **Challenges** and add `cognitive` if you want it
+   used. Public payloads stay `{"steps":[...]}`; the widget bundle gains the
+   matching click/order/count/choose/rotate/slider renderers, so self-hosted
+   `widget.js` copies must be replaced as in step 4 above.
+3. **Devices / gate**: configure the same 32–512-character secret on Verity
+   (`gate.device_secret` / `VERITY_GATE_DEVICE_SECRET`) and `verity-gate`
+   (`VERITY_GATE_DEVICE_SECRET`) to enable device passports. If unset, device
+   enrollment returns 503 and the gate continues with wall-cookie protection
+   only. Multi-app routing (`VERITY_GATE_APPS_FILE`), app profiles
+   (`generic`, `jellyfin`, `gitea`), login protection and the opt-in same-IP
+   network window (`VERITY_GATE_NETWORK_WINDOW_SECONDS`) are configured in
+   the gate; see [PAGE_GATE.md](PAGE_GATE.md).
+4. **Widget flow**: the default `widget.verification_mode: "checkbox"` shows an
+   "I'm not a bot" checkbox and opens challenges in a popup; site configs that
+   want the auto-start inline panel can set `verification_mode: "inline"` (or
+   pass `verificationMode: "inline"` to `Verity.render`). The checkbox bar
+   follows host theme colors in dark mode.
+5. **Audio alternative**: `preferred_type: "audio"` is honoured on forced
+   cognitive/strong paths when `audio_alternative` is enabled, and audio
+   remains the accessibility fallback for visual puzzles.
+
+Rollback for v3.1 to v3.0 is a binary downgrade; the additive `gate_devices`
+table can remain (older binaries ignore it). Revoke any issued device
+passports before downgrading if you relied on them.

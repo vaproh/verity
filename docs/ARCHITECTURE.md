@@ -4,7 +4,7 @@ Verity is a single Go binary with three independently usable parts:
 
 1. **verity-core** (`internal/engine`, `internal/providers`, `internal/risk`, `internal/token`) — verification lifecycle, challenge providers, risk scoring and token issuing. It has no dependency on HTTP handlers, HTML, CSS or SQLite.
 2. **verity-server** (`internal/api`, `internal/storage`, `internal/assets`, `cmd/verity`) — JSON API, SQLite persistence, admin surface and asset storage.
-3. **verity-widget** (`web/widget`) — standalone TypeScript browser widget isolated in a Shadow DOM. It only knows the public HTTP API. In its default `checkbox` verification mode it first fetches the public site config, shows an "I'm not a bot" checkbox and sends no challenge request until the visitor clicks it; interactive challenges (image, text, arithmetic, audio) and proof-of-work then open in an accessible modal popup (`role="dialog"`, `aria-modal="true"`), with a close button/Escape returning to the idle checkbox. Passing `inline` (site config `widget.verification_mode` or render option `verificationMode`) restores the auto-start inline panel.
+3. **verity-widget** (`web/widget`) — standalone TypeScript browser widget isolated in a Shadow DOM. It only knows the public HTTP API. In its default `checkbox` verification mode it first fetches the public site config, shows an "I'm not a bot" checkbox and sends no challenge request until the visitor clicks it; interactive challenges (image, text, arithmetic, audio, cognitive puzzles with all seven interaction kinds and chained steps) and proof-of-work then open in an accessible modal popup (`role="dialog"`, `aria-modal="true"`), with a close button/Escape returning to the idle checkbox. Passing `inline` (site config `widget.verification_mode` or render option `verificationMode`) restores the auto-start inline panel.
 
 Everything is embedded into the binary: widget, dashboard, database migrations, built-in image packs, audio samples and Go fonts. Node.js is only needed for development.
 
@@ -35,7 +35,7 @@ Your backend ──POST /siteverify──▶ Engine ──▶ atomic single-use 
 
 The image provider asks the engine's `AssetSource` for categories and tiles filtered by `challenge.image.packs` (when non-empty) as well as `challenge.image.categories`, so a site can draw only from selected asset packs (built-in packs or uploaded/imported packs such as `photos-cc0`). Pack names are validated on save against the packs available to the site (`Store.AssetPacks`).
 
-Each site can also set `challenge.force_challenge` to always require a specific provider (`image`, `text`, `arithmetic`, `audio`, `pow`) or `auto` (any interactive challenge). When set, passive approval and the silent monitor flow are skipped for non-blocked requests, while the risk score, band and decision log are still computed and stored as usual; block-band requests remain blocked. The `challenge.issued` audit entry records `force_challenge` when the override changed the decision.
+Each site can also set `challenge.force_challenge` to always require a specific provider (`image`, `text`, `arithmetic`, `audio`, `cognitive`, `pow`) or `auto` (any interactive challenge). When set, passive approval and the silent monitor flow are skipped for non-blocked requests, while the risk score, band and decision log are still computed and stored as usual; block-band requests remain blocked. The `challenge.issued` audit entry records `force_challenge` when the override changed the decision.
 
 Scores are sums of deterministic rule contributions (`points × confidence × weight`). Every signal records name, category, value, confidence, availability, disposition (`normal`, `suspicious`, `confirmed_abuse`, `unknown`) and explanation. Unavailable signals contribute zero; missing evidence never increases risk by itself. Rules live in `internal/risk/policies`; collectors live in `internal/risk/collectors`.
 
@@ -58,6 +58,7 @@ Once `BeginChallengeVerify` commits, the rest of verification runs on a detached
 | Image selection | `image` | tile ids | modes `select_category`, `odd_one_out`, `pairs` over built-in and per-site assets (154 original PNG illustrations + uploads) |
 | Text recognition | `text` | string | PNG rendered server-side with embedded Go fonts, noise and lines; never exposes the code in the payload |
 | Audio | `audio` | digits | concatenated embedded TTS digit samples with noise; no runtime TTS dependency |
+| Cognitive puzzles | `cognitive` | normalized points / count / choice / angle / slider x | seven randomized procedural raster PNG families (`hidden_clicks`, `path_trace`, `rotate_match`, `click_order`, `dot_count`, `block_fit`, `slider_fit`), server-only answers, optional 1–2 step chains; see [Cognitive puzzles and app device passports](#cognitive-puzzles-and-app-device-passports-v31) |
 
 Providers implement one interface:
 
@@ -73,7 +74,7 @@ type Provider interface {
 
 ## Storage
 
-SQLite (pure-Go `modernc.org/sqlite`, WAL, foreign keys, busy timeout, bounded connections). Tables: `sites`, `site_keys`, `site_configs`, `challenges`, `verification_tokens`, `assets`, `sessions`, `rate_limits`, `audit_logs`, plus `schema_migrations` and `meta`. Image bytes live on the filesystem (`<data>/assets/uploads/...`); built-in packs are embedded and read-only. Migrations are embedded SQL files applied in order inside a transaction.
+SQLite (pure-Go `modernc.org/sqlite`, WAL, foreign keys, busy timeout, bounded connections). Tables: `sites`, `site_keys`, `site_configs`, `challenges`, `verification_tokens`, `assets`, `sessions`, `rate_limits`, `audit_logs`, plus hardening/platform tables (`tickets_used`, `usage_counters`, `site_traffic`, `integrity_markers`, `admin_api_keys`, `webhooks`, `share_links`, `accounts`, `form_destinations`, `gate_devices`) and `schema_migrations` / `meta`. Image bytes live on the filesystem (`<data>/assets/uploads/...`); built-in packs are embedded and read-only. Migrations are embedded SQL files applied in order inside a transaction.
 
 ## Security model (summary)
 
@@ -196,7 +197,7 @@ All public routes are registered both at their original root paths and under `/v
 
 The `cognitive` provider (`internal/providers/cognitive`) generates fresh raster PNG puzzles per challenge instead of picking from a fixed image corpus. Seven families target fine-grained localization, counting, topology, ordering, pattern reasoning, interactive orientation and slider fitting:
 
-- `hidden_clicks` — click every visible eye on overlapping stylized cat faces (targets hidden by later faces are not counted).
+- `hidden_clicks` — click every **fully visible** eye on overlapping stylized cat faces (targets hidden by later faces are not counted; prompt asks for fully visible eyes).
 - `path_trace` — follow one named-color Bézier path through crossings and click its endpoint.
 - `rotate_match` — rotate a pre-rotated asymmetric tile with a slider until it matches the upright reference.
 - `click_order` — click scattered matching shapes in smallest-to-largest (or reverse) order; decoys and layout/color/size vary every time.
@@ -206,7 +207,7 @@ The `cognitive` provider (`internal/providers/cognitive`) generates fresh raster
 
 All seven are generated fresh from crypto randomness (no fixed answer corpus), and mixed-family 1–2 step chains are supported. Backgrounds and scenes use procedural camouflage (mosaic patches, stripes, dots, speckle) and `rotate_match` renders its reference at a different raster scale with an independent noisy background, so raw pixel-correlation solvers do not apply directly. `hidden_clicks` covers non-target eyes completely and asks for fully visible eyes.
 
-Public payloads carry only `steps[]` with prompts, PNG data URIs (plus `reference` for rotation and randomized `options` images for pattern choice); seeds, answer coordinates, target counts, choices and angles stay in the server-side challenge payload. The widget renders click markers, ordered pins, count input, option tiles or the rotation slider in the existing challenge popup, chains steps with a Next button, and submits `{"steps":[...]}`. A two-step chain asks two independent puzzles in one challenge (`challenge.cognitive.chain`, max 2); the engine raises the chain from 1 to 2 when the request is strong-band/suspicious, a policy makes it harder, or a verified client has spent its cheap-token quota. The block band still wins before puzzle selection. All strong-order defaults now lead with `cognitive` (`["cognitive","image","text"]`); operators can remove it or restrict families, and the audio alternative remains available for accessibility. Static image, text and audio providers are unchanged and still act as fallbacks when the cognitive provider is not registered or image assets are unusable.
+Public payloads carry only `steps[]` with prompts, PNG data URIs (plus `reference` for rotation and randomized `options` images for pattern choice); seeds, answer coordinates, target counts, choices, angles and slider targets stay in the server-side challenge payload. The widget renders click markers, ordered pins, count input, option tiles, the rotation slider and the slide-to-fit slider in the existing challenge popup, chains steps with a Next button, and submits `{"steps":[...]}`. A two-step chain asks two independent puzzles in one challenge (`challenge.cognitive.chain`, max 2); the engine raises the chain from 1 to 2 when the request is strong-band/suspicious, a policy makes it harder, or a verified client has spent its cheap-token quota. The block band still wins before puzzle selection. All strong-order defaults lead with `cognitive` (`["cognitive","image","text"]`); operators can remove it or restrict families, and the audio alternative remains available for accessibility (including on forced cognitive/strong paths). Static image, text and audio providers are unchanged and still act as fallbacks when the cognitive provider is not registered or image assets are unusable. Honest limits: generic vision agents still solve cognitive instances slowly, tailored CV solvers can solve `rotate_match`/`slider_fit`, and human baseline error rates per family are unmeasured (see [ATTACK_LAB.md](ATTACK_LAB.md)).
 
 ### Native/mobile/TV apps without app changes
 

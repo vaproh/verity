@@ -439,7 +439,7 @@ export function mount(ctx: PageCtx): void {
     const cognitiveFamiliesGroup = groupBlock({
       label: "Puzzle families",
       control: cognitiveFamilies.el,
-      hint: "Choose one or more families, or leave empty to use all six.",
+      hint: "Choose one or more families, or leave empty to use all seven.",
     });
     const cognitiveChain = segmented<string>({
       options: COGNITIVE_CHAINS.map((c) => ({ value: String(c.value), label: c.label })),
@@ -459,7 +459,7 @@ export function mount(ctx: PageCtx): void {
       "div",
       { class: "provider-block provider-block--wide" },
       h("div", { class: "provider-block__head" }, h("h3", { class: "provider-block__title", text: "Cognitive puzzles" }), h("span", { class: "provider-block__tag", text: "Visual" })),
-      h("p", { class: "provider-block__desc", text: "Procedural visual puzzles designed to resist vision agents: hidden object count, trace the line, match rotation, order by size, count the shapes and complete the pattern." }),
+      h("p", { class: "provider-block__desc", text: "Procedural visual puzzles designed to resist vision agents: hidden object count, trace the line, match rotation, order by size, count the shapes, complete the pattern and slide to fit." }),
       cognitiveFamiliesGroup.el,
       h("div", { class: "field-row" }, cognitiveChainGroup.el, cognitiveAttemptsField),
     );

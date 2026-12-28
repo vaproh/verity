@@ -491,7 +491,7 @@ test("data: defaults match the documented site config", () => {
 test("data: cognitive challenge config normalizes families, chain and attempts", () => {
   const d = m.data;
   assert.ok(d.INTERACTIVE_TYPES.includes("cognitive"));
-  const allFamilies = ["hidden_clicks", "path_trace", "rotate_match", "click_order", "dot_count", "block_fit"];
+  const allFamilies = ["hidden_clicks", "path_trace", "rotate_match", "click_order", "dot_count", "block_fit", "slider_fit"];
   assert.deepEqual(d.COGNITIVE_FAMILIES.map((f) => f.value), allFamilies);
   assert.deepEqual(d.COGNITIVE_FAMILIES.map((f) => f.label), [
     "Hidden object count",
@@ -500,13 +500,16 @@ test("data: cognitive challenge config normalizes families, chain and attempts",
     "Order by size",
     "Count the shapes",
     "Complete the pattern",
+    "Slide to fit",
   ]);
+  assert.equal(d.COGNITIVE_FAMILIES.find((f) => f.value === "slider_fit").description, "Slide the puzzle piece into the matching gap.");
   assert.ok(d.COGNITIVE_FAMILIES.every((f) => typeof f.description === "string" && f.description.length > 0));
   assert.equal(d.validCognitiveFamilies([]), true);
   assert.equal(d.validCognitiveFamilies(allFamilies), true);
   assert.equal(d.validCognitiveFamilies(["hidden_clicks", "hidden_clicks"]), false);
   assert.equal(d.validCognitiveFamilies(["hidden_clicks", "unknown"]), false);
   assert.equal(d.validCognitiveFamilies([...allFamilies, "hidden_clicks"]), false);
+  assert.equal(d.validCognitiveFamilies([...allFamilies, "slider_fit"]), false);
   const cfg = d.normalizeChallengeConfig({
     strong_order: ["cognitive", "image"],
     force_challenge: "cognitive",
@@ -517,8 +520,8 @@ test("data: cognitive challenge config normalizes families, chain and attempts",
   assert.deepEqual(cfg.cognitive, { families: allFamilies, chain: 2, max_attempts: 5 });
   const fallback = d.normalizeChallengeConfig({ cognitive: { families: "bad", chain: 9, max_attempts: "x" } });
   assert.deepEqual(fallback.cognitive, { families: [], chain: 1, max_attempts: 3 });
-  const viaConfig = d.normalizeConfig({ challenge: { cognitive: { families: ["click_order", "dot_count", "block_fit"], chain: 1, max_attempts: 2 } } });
-  assert.deepEqual(viaConfig.challenge.cognitive, { families: ["click_order", "dot_count", "block_fit"], chain: 1, max_attempts: 2 });
+  const viaConfig = d.normalizeConfig({ challenge: { cognitive: { families: ["click_order", "dot_count", "block_fit", "slider_fit"], chain: 1, max_attempts: 2 } } });
+  assert.deepEqual(viaConfig.challenge.cognitive, { families: ["click_order", "dot_count", "block_fit", "slider_fit"], chain: 1, max_attempts: 2 });
 });
 
 test("data: device normalizers, statuses and input validation", () => {

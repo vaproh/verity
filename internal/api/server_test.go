@@ -179,6 +179,11 @@ func testPackFS(t testing.TB) fstest.MapFS {
 
 func newAPITest(t testing.TB, tweak func(*config.Config)) *apiTest {
 	t.Helper()
+	return newAPITestWithProviders(t, tweak)
+}
+
+func newAPITestWithProviders(t testing.TB, tweak func(*config.Config), extra ...providers.Provider) *apiTest {
+	t.Helper()
 	dir := t.TempDir()
 	cfg := config.Default()
 	cfg.Env = "development"
@@ -207,6 +212,9 @@ func newAPITest(t testing.TB, tweak func(*config.Config)) *apiTest {
 
 	registry := providers.NewRegistry()
 	registry.MustRegister(pow.New(), arithmetic.New(), imageprov.New(), text.New(), audio.New())
+	for _, p := range extra {
+		registry.MustRegister(p)
+	}
 
 	packFS := testPackFS(t)
 	var logOut io.Writer = io.Discard

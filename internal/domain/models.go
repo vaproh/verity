@@ -5,6 +5,22 @@ import (
 	"time"
 )
 
+// GateDevice is a manually enrolled native/mobile app client credential.
+// Token is a signed device passport shown in the admin console and verified
+// by verity-gate; TokenHash is used for lookup and revocation.
+type GateDevice struct {
+	ID         string     `json:"id"`
+	Label      string     `json:"label"`
+	Host       string     `json:"host"`
+	Mode       string     `json:"mode"` // url or header
+	Token      string     `json:"-"`
+	TokenHash  string     `json:"-"`
+	CreatedAt  time.Time  `json:"created_at"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
+	LastSeenAt *time.Time `json:"last_seen_at,omitempty"`
+}
+
 // Site is a customer application that embeds the widget.
 type Site struct {
 	ID        string    `json:"id"`

@@ -299,3 +299,38 @@ func TestWidgetVerificationModeValidation(t *testing.T) {
 		t.Fatal("expected bogus verification_mode merge patch to fail")
 	}
 }
+
+func TestCognitiveConfigValidation(t *testing.T) {
+	cfg := DefaultSiteConfig()
+	if cfg.Challenge.Cognitive.Chain != 1 || len(cfg.Challenge.StrongOrder) == 0 || cfg.Challenge.StrongOrder[0] != ProviderCognitive {
+		t.Fatalf("default cognitive/strong order = %+v / %v", cfg.Challenge.Cognitive, cfg.Challenge.StrongOrder)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, patch := range []string{
+		`{"challenge":{"cognitive":{"chain":3}}}`,
+		`{"challenge":{"cognitive":{"families":["unknown"]}}}`,
+		`{"challenge":{"cognitive":{"families":["path_trace","path_trace"]}}}`,
+		`{"challenge":{"cognitive":{"max_attempts":0}}}`,
+		`{"challenge":{"force_challenge":"cognitive","audio_alternative":true}}`,
+	} {
+		merged, err := MergeConfig(DefaultSiteConfig(), []byte(patch))
+		if strings.Contains(patch, "force_challenge") {
+			if err != nil {
+				t.Fatalf("valid cognitive force patch rejected: %v", err)
+			}
+			if err := merged.Validate(); err != nil {
+				t.Fatalf("valid cognitive force patch rejected: %v", err)
+			}
+			continue
+		}
+		if err == nil && merged.Validate() == nil {
+			t.Fatalf("invalid patch accepted: %s", patch)
+		}
+	}
+	merged, err := MergeConfig(DefaultSiteConfig(), []byte(`{"challenge":{"cognitive":{"families":["hidden_clicks","rotate_match"],"chain":2,"max_attempts":4}}}`))
+	if err != nil || merged.Validate() != nil || merged.Challenge.Cognitive.Chain != 2 || len(merged.Challenge.Cognitive.Families) != 2 {
+		t.Fatalf("valid cognitive patch = %+v, %v", merged.Challenge.Cognitive, err)
+	}
+}

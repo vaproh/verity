@@ -5,14 +5,14 @@
 <h1 align="center">Verity</h1>
 
 <p align="center"><strong>Lightweight, self-hostable, adaptive CAPTCHA platform.</strong><br>
-One small Go binary. Post-quantum-first cryptography. Five challenge types. An explainable risk engine and policy rules. Zero external services.</p>
+One small Go binary. Post-quantum-first cryptography. Six challenge types. An explainable risk engine and policy rules. Zero external services.</p>
 
 <p align="center">
   <a href="https://github.com/vaproh/verity/actions/workflows/ci.yml"><img src="https://github.com/vaproh/verity/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/vaproh/verity/releases/latest"><img src="https://img.shields.io/github/v/release/vaproh/verity?color=4f46e5" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4f46e5.svg" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white" alt="Go 1.27+">
-  <img src="https://img.shields.io/badge/widget-26.40%20KB%20gzip-15803d" alt="Widget JS 26.40 KiB gzipped + lazy 4.6 KiB wasm">
+  <img src="https://img.shields.io/badge/widget-29.39%20KB%20gzip-15803d" alt="Widget JS 29.39 KiB gzipped + lazy 4.6 KiB wasm">
   <img src="https://img.shields.io/badge/runtime%20deps-0-15803d" alt="No runtime dependencies">
   <a href="https://vaproh.github.io/verity/"><img src="https://img.shields.io/badge/docs-vaproh.github.io%2Fverity-4f46e5" alt="Documentation"></a>
 </p>
@@ -54,15 +54,16 @@ No Redis. No Postgres. No third-party verification APIs. No telemetry phoning ho
 
 ## Why Verity
 
-- **One binary, ~17.9 MB.** Server, widget (plus the lazy 12 KB Argon2id WASM module), dashboard, migrations, fonts, 154 built-in illustrations, audio samples and tests are compiled in. SQLite (pure Go) is the only datastore.
+- **One binary, ~18.0 MiB (18.88 MB).** Server, widget (plus the lazy 12 KB Argon2id WASM module), dashboard, migrations, fonts, 154 built-in illustrations, audio samples and tests are compiled in. SQLite (pure Go) is the only datastore.
 - **Adaptive, not annoying.** A deterministic risk score chooses between passive approval, a silent proof-of-work, an interactive challenge, a stronger challenge, or a block. Production's agent-hardened profile adds a single-use ticket PoW and a strong first-visit challenge for new client identities, then silent PoW within a small per-client quota for verified humans; `curl`, scripts and unverified agents get tickets, strong visual challenges or blocks.
 - **Explainable by design.** Every decision lists its signals — name, category, value, confidence, availability, disposition, points and a plain-English explanation. No opaque "risk: 0.73".
-- **Five challenge providers.** Memory-bound Argon2id proof of work (web worker + lazy `widget-pq.wasm`), arithmetic, image selection (3 modes), text recognition and an accessibility audio challenge. All answers stay server-side.
-- **Beautiful, accessible, customizable widget.** 26.40 KiB gzipped JS plus a lazy 12.32 KB `widget-pq.wasm` (4.61 KiB gzipped), Shadow DOM isolated, light/dark/auto themes, inline or floating trigger, four corners, density/shape presets, accent alias, success animation/micro-interactions, six languages, keyboard-first, reduced-motion aware, audio alternative. Passes axe with zero violations.
+- **Six challenge providers.** Memory-bound Argon2id proof of work (web worker + lazy `widget-pq.wasm`), arithmetic, image selection (3 modes), text recognition, an accessibility audio challenge, and **procedural cognitive puzzles** (`hidden_clicks`, `path_trace`, `rotate_match`) with adaptive 1–2 step chains for strong/risky traffic. All answers, coordinates and angles stay server-side.
+- **Beautiful, accessible, customizable widget.** 29.39 KiB gzipped JS plus a lazy 12.32 KB `widget-pq.wasm` (4.61 KiB gzipped), Shadow DOM isolated, light/dark/auto themes, inline or floating trigger, four corners, density/shape presets, accent alias, success animation/micro-interactions, six languages, keyboard-first, reduced-motion aware, audio alternative. Passes axe with zero violations. The checkbox bar follows host theme colors in dark mode; chained cognitive puzzles use click markers and a rotation slider.
 - **Privacy-first.** The widget sends a bounded environment vector (timezone, languages, screen/hardware buckets, `webdriver`, hashed canvas/WebGL digests) and aggregate interaction summaries; the server stores only a salted per-install keyed hash, never raw values. No cross-site device IDs, no audio/font probing, no accessibility gating, no cookies on the public API, no external runtime requests. IPs and user agents are stored only as keyed hashes (IPv6 grouped by /64).
 - **Serious about tokens.** 384-bit opaque verification tokens, stored only as SHA3-512 hashes, site/action/session/hostname-bound, single-use, atomically consumed in SQLite. Secret site keys are 512-bit and sessions 36 bytes. A replay test with 40 concurrent requests yields exactly one winner.
 - **Post-quantum-first cryptography.** SHA3-512 hashes/ETags/manifests, HMAC-SHA3-512 MACs and key derivation, SHAKE256 salts, Argon2id PHC admin passwords and memory-bound Argon2id proof of work. Strict default TLS profile (`pq-strict`: ML-KEM-1024, ML-DSA-87 CA / ML-DSA-65 leaf, `TLS_AES_256_GCM_SHA384`); an explicit non-PQ `compat` profile is available for mainstream browsers, CDNs and GitHub Pages.
 - **Self-hosting is the happy path.** Docker image, Compose examples (plain + Caddy), systemd unit, standalone cross-platform binaries, YAML + environment overrides (including merged config directories), `verity config show`, `verity pki`, and production safety checks that refuse to start with weak defaults.
+- **Native/TV/mobile apps without app changes.** `verity-gate` protects browser HTML and app login endpoints, and the dashboard **Devices** page issues manual signed device URLs or `X-Verity-Device` headers for Jellyfin, Gitea, Immich, Nextcloud and similar clients — no Quick Connect dependency.
 
 ## Quick start
 
@@ -415,8 +416,13 @@ cost, throughput caps and token scope.
 | **Image selection** (`image`) | Three modes: **select all matching objects**, **find the odd one out**, **match identical pairs** | Server-side randomization and answer sets; tile labels never reveal categories (`alt=""`, accessible name "Option N"). Uses built-in packs plus per-site uploads, optionally restricted to specific asset packs with `challenge.image.packs` (for example only `photos-cc0` or `kenney-cc0`). Tiles are real `<button>`s with `aria-pressed` and a visible selection badge. |
 | **Text recognition** (`text`) | Reads 4–8 unambiguous characters from a server-rendered PNG | Rendered with embedded Go fonts (sans, bold, mono, mono-bold), soft tinted backgrounds, mild per-character rotation, thin lines and dots. Case-insensitive, 4 fonts × 3 backgrounds, 3 attempts. |
 | **Audio** (`audio`) | Listens and types the digits | Bundled eSpeak NG voice samples for English, Hindi, Spanish, French, German and Portuguese; concatenated at runtime with gain variation and low-level noise into a 16 kHz WAV data URL. No external TTS API. Offered as an accessibility alternative on image and text challenges. |
+| **Cognitive puzzles** (`cognitive`) | Click every visible eye on overlapping cats (`hidden_clicks`), trace the named crossing path and click its end (`path_trace`), or rotate an asymmetric tile to match its upright reference (`rotate_match`) | Procedural raster PNGs generated fresh per challenge; no semantic DOM, asset IDs, target counts, coordinates or angles in public payloads. Up to two independent steps are chained in one challenge; the engine raises the chain to 2 in the strong band, under suspicious telemetry, after a policy `harder` step, or when a verified client is past its cheap-token quota. Families/chain/max attempts are configurable per site; audio fallback remains available. Designed to raise vision-agent cost, not to prove humanity alone. |
 
 All providers implement one small interface (`Type()`, `Create()`, `Verify()`); the orchestrator owns expiry, attempt limits, state transitions and token issuance. See [`internal/providers`](internal/providers).
+
+### Native apps, TV and mobile clients (`verity-gate` + Devices)
+
+`verity-gate` blocks raw HTML scraping with the wall cookie, and now also covers native login/onboarding endpoints per app profile (`generic`, `jellyfin`, `gitea`). Open the dashboard **Devices** page, create a device for an app host, and paste the issued **device URL** (`https://app.example.com/d/vd_.../`) into the TV/mobile app's Server URL field (or send the token as `X-Verity-Device` for API clients). The app still performs its own username/password/login; the device passport only gets the client past Verity's login protection. No Quick Connect flow or app fork is required, though Jellyfin Quick Connect browser approval is supported too. Enrollments, last-seen time, expiry and revocation live in the dashboard; revocation is enforced immediately locally and within the gate check-cache TTL via `POST /api/v1/gate/device-check`. Media streams, WebSockets, SSE and authenticated app APIs are not re-challenged; closed clients can use the opt-in same-IP network window or stay on LAN/VPN. Operators can also configure multiple apps (`VERITY_GATE_APPS_FILE`) and protected paths; full setup, caveats and native-client fallbacks are in [`docs/PAGE_GATE.md`](docs/PAGE_GATE.md).
 
 ## Risk engine & browser intelligence
 
@@ -486,12 +492,13 @@ Admin accounts are protected by default: passwords must be **12–200 characters
 | **Overview** | 24-hour metrics, activity chart, challenge mix, recent risk decisions, quick start. |
 | **Sites** | Create, inspect and delete sites. The secret key is revealed **once** at creation. |
 | **API keys** | Public key, key history, rotation (old keys revoked immediately) and copy-ready snippets for HTML, React, Vue, Svelte, Go and cURL. |
-| **Challenges** | Passive approval, **always require a challenge per site** (any interactive, or a fixed image/text/arithmetic/audio/proof-of-work challenge), **image asset-pack selection** (restrict tiles to chosen packs), interactive/strong orders, every provider's settings (Argon2id memory-cost exponent 4–12 for PoW), origins and hostnames. |
+| **Challenges** | Passive approval, **always require a challenge per site** (any interactive, or a fixed image/text/arithmetic/audio/cognitive/proof-of-work challenge), **image asset-pack selection** (restrict tiles to chosen packs), **cognitive puzzles** (families, chain 1 or 2, max attempts), interactive/strong orders, every provider's settings (Argon2id memory-cost exponent 4–12 for PoW), origins and hostnames. |
 | **Appearance** | Live preview using the real widget; theme, size, **verification flow** (checkbox + popup or inline), trigger (inline/floating), density, shape, floating position, accent alias, success animation, palette, radius, font, logo, background, branding and locale; embed snippet. |
 | **Policies** | Ordered site policy rules, presets, shared lists, weighted rules and evaluation preview (`POST /api/v1/admin/sites/{id}/policies/evaluate`). |
 | **Browser intelligence** | Risk band meter with editable thresholds, collector toggles, weight overrides, decision feed with expandable signal explanations. |
 | **Assets** | Built-in packs gallery, uploads (single image, ZIP collection, or multi-category pack with `pack.json`), quota meter, search, delete. |
 | **Analytics** | Requests, issued/verified/failed, success rate, blocked & rate-limited, challenge-type distribution, verify latency, completion p50/p95, top actions. |
+| **Devices** | Manually enroll native/mobile/TV app clients: label, app host, device URL or `X-Verity-Device` header, lifetime 1–3650 days, copy credential, status/last seen, revoke. |
 | **Security** | Posture summary (HTTPS, cookie flags, TTLs, trusted proxies, limits), password change with live policy checks, **Sign-in protection** (optional Verity challenge on admin login, hidden internal site), audit log with filters. |
 
 <p align="center">
@@ -540,15 +547,15 @@ Measured on the development host — an Intel Xeon E3-1240 V2 (8 threads, 2012-e
 
 | Metric | Target | Measured |
 |---|---|---|
-| Binary size (linux/amd64, stripped) | < 15 MB | **18.74 MB** / 17.87 MiB (18,739,360 bytes; v3.0.0 remeasure — pure-Go SQLite + embedded packs/fonts + Argon2id/x-crypto + lazy `widget-pq.wasm`) — ~25 % over target |
+| Binary size (linux/amd64, stripped) | < 15 MB | **18.88 MB** / 18.00 MiB (18,878,624 bytes; v3.1-dev remeasure — pure-Go SQLite + embedded packs/fonts + Argon2id/x-crypto + lazy `widget-pq.wasm`) — ~26 % over target |
 | Idle resident memory | < 30 MB | **22.2 MB** (55.8 MB after a 50-worker load test; v2 measurement) |
-| Widget JS (gzip) | < 35 KB | **26.40 KiB** gzip (94.69 KiB raw; 96,960 bytes; 27,029 bytes gzipped) + lazy `widget-pq.wasm` 12.32 KB raw / 4.61 KiB gzip |
+| Widget JS (gzip) | < 35 KB | **29.39 KiB** gzip (108.25 KiB raw; 110,848 bytes; 30,094 bytes gzipped) + lazy `widget-pq.wasm` 12.32 KB raw / 4.61 KiB gzip |
 | Configuration API (sequential) | p95 < 20 ms | **0.35 ms/op** in-process benchmark (incl. loopback HTTP) |
 | Token verification `siteverify` (sequential) | p95 < 10 ms | **0.90 ms/op** |
 | Challenge creation (sequential) | p95 < 30 ms | **1.88–2.10 ms/op** (passive and bot paths) |
 | Full passive flow under load | — | **817 completed flows/s** (1,634 HTTP req/s; earlier v1/v2 host run) at 50 concurrent workers; p50 30 ms / p95 74 ms for challenge creation, p50 17 ms / p95 61 ms for `siteverify`; 0 errors in a 15 s run |
 
-What makes it fast: a single process, no ORM, no Redis, embedded assets, an in-memory limiter, one-transaction passive flow, batched audit writes (off the request path), bounded SQLite connections, and a 26 KiB widget (Argon2id work only runs when a PoW challenge/ticket is issued, bounded server-side to 4 concurrent verifications). The host is older than most laptops; on current hardware expect proportionally more throughput. The load-test figures use lifted per-IP limits with `X-Forwarded-For` rotation to simulate many independent visitors — they describe throughput, not a guarantee for your VPS.
+What makes it fast: a single process, no ORM, no Redis, embedded assets, an in-memory limiter, one-transaction passive flow, batched audit writes (off the request path), bounded SQLite connections, and a 29 KiB widget (Argon2id work only runs when a PoW challenge/ticket is issued, bounded server-side to 4 concurrent verifications). The host is older than most laptops; on current hardware expect proportionally more throughput. The load-test figures use lifted per-IP limits with `X-Forwarded-For` rotation to simulate many independent visitors — they describe throughput, not a guarantee for your VPS.
 
 ## Documentation
 
@@ -656,7 +663,7 @@ Tests: Go race tests across providers, risk, engine, SQLite, API, assets and SDK
 
 - **Single admin account.** No multi-user admin, SSO or RBAC. The password can be changed from the dashboard and is then stored hashed in the database.
 - **Single replica.** Scale vertically; SQLite in WAL mode plus local uploads is deliberate for small self-hosted deployments.
-- **Binary is 18.74 MB (17.87 MiB)** on v3.0.0, over the 15 MB goal, due to the pure-Go SQLite engine, embedded assets, Argon2id/x-crypto code and the embedded widget/WASM module. The Docker image adds ~8 MB of Alpine base.
+- **Binary is 18.88 MB (18.00 MiB)** on the v3.1-dev tree, over the 15 MB goal, due to the pure-Go SQLite engine, embedded assets, Argon2id/x-crypto code and the embedded widget/WASM module. The Docker image adds ~8 MB of Alpine base.
 - **Built-in art is illustration, not photography.** The 154 illustrations are clean and recognizable; if you need domain-specific imagery, upload your own collections.
 - **Audio is a pre-generated TTS corpus**, not a studio voice; it is meant as an accessibility alternative, not a high-security challenge.
 - **Text CAPTCHA is plain Go fonts** with mild distortion; it stops casual bots, not dedicated OCR, and is rated accordingly in the default challenge order.

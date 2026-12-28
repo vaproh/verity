@@ -142,6 +142,7 @@ Public payloads by provider (`challenge.payload`):
 | `image` | `{"mode":"select_category"\|"odd_one_out"\|"pairs","category":"animals","prompt":"...","columns":3,"tiles":[{"id":"t0","image":"/api/v1/assets/ast_.../image"}]}` | array of selected tile ids |
 | `text` | `{"image":"data:image/png;base64,...","width":260,"height":84,"prompt":"..."}` | string, case-insensitive |
 | `audio` | `{"audio":"data:audio/wav;base64,...","language":"en","length":5,"prompt":"..."}` | digit string |
+| `cognitive` | `{"steps":[{"family":"hidden_clicks","kind":"points","prompt":"...","image":"data:image/png;base64,...","width":420,"height":300},…]}` | `{"steps":[{"points":[[x,y],…]}]}` for click steps, `{"steps":[{"angle":95}]}` for rotation; `x`,`y` normalized 0..1, max 2 steps |
 
 Proof of work (`argon2id-memory-bound-v1`): `difficulty` is the Argon2id
 memory-cost exponent (validation range 4..12, default 8 = 16 MiB, 2 passes,
@@ -161,6 +162,14 @@ Image modes:
 - `select_category`: select every tile whose image belongs to `category`.
 - `odd_one_out`: select the one tile that does not belong with the others.
 - `pairs`: select the two tiles that show the same image.
+
+Cognitive puzzles (provider `cognitive`):
+
+- `hidden_clicks` (`kind: "points"`): a raster scene with overlapping stylized cat faces; click every **visible** eye. The public payload never contains target coordinates or a target count. `answer` is `{"steps":[{"points":[[x,y],…]}]}` with normalized image coordinates.
+- `path_trace` (`kind: "point"`): four crossing colored paths from START to endpoints; follow the named color and click its end dot. `points` has exactly one normalized coordinate.
+- `rotate_match` (`kind: "rotate"`): an asymmetric pattern pre-rotated by a random angle plus an upright `reference` data URI; drag the 0–359° slider until the subject matches. `answer` is `{"steps":[{"angle":95}]}`; tolerance is ±7°.
+- `steps` contains 1 or 2 puzzles. Adaptive chaining raises it to 2 in the strong band, under suspicious browser telemetry, after a policy `harder`/escalated traffic mode, or when a verified client is past its cheap-token quota. All steps share the challenge state and attempts; every step must be correct. Images are PNG data URIs rasterized server-side, generated fresh per challenge from the install/PQ PRNG with no semantic DOM or asset IDs.
+- `challenge.cognitive` config: `families` (subset of `hidden_clicks`, `path_trace`, `rotate_match`; empty = all), `chain` (`1` or `2`, default `1`; the engine may raise it to 2), `max_attempts` 1–5 (default 3).
 
 ### `POST /api/v1/challenges/{id}/verify`
 
@@ -194,13 +203,19 @@ Server-to-server token redemption. Accepts JSON or `application/x-www-form-urlen
 
 Failure codes: `missing-input-secret`, `invalid-input-secret`, `missing-input-response`, `invalid-input-response`, `timeout-or-duplicate`. Tokens are single-use: only the first of any number of concurrent redemptions succeeds. This endpoint is server-to-server only: it sends no CORS headers and answers `OPTIONS` preflights with `404`, so browser scripts cannot read it even if a secret were mistakenly placed in frontend code.
 
+### `POST /api/v1/gate/device-check`
+
+Server-to-server endpoint used by `verity-gate` (never CORS-preflighted). Body `{"token":"vd_..."}`; returns `200 {"active":true|false}` with `Cache-Control: no-store`. A token must carry a valid HMAC-SHA3-512 signature under `gate.device_secret`, have a matching unrevoked DB record, matching `id`/`host`/`mode`, and not be expired. Active checks update `last_seen_at`. Requires `gate.device_secret` (32–512 non-whitespace chars), otherwise 503.
+
+Device passport token format: `vd_<base64url(payload JSON)>.<base64url(HMAC-SHA3-512(secret,"verity-gate-device-v1:"+payloadB64))>` with payload `{"id","host","label","exp","mode"}` (exp in Unix seconds). Dashboard displays `https://<host>/d/<token>/` for `url` mode or the raw token for `header` mode.
+
 ### `GET /api/v1/assets/{id}/image`
 
 Serves a built-in or uploaded image (`image/png`, `image/jpeg` or `image/webp`) with `ETag` and long-lived cache headers. Asset IDs are unguessable (`ast_` + 128-bit random for uploads). Never upload sensitive images: anyone holding the URL can view it.
 
 ### `GET /widget.js`, `GET /api/v1/widget.js`, `GET /widget.css`, `GET /api/v1/widget.css`, `GET /widget-pq.wasm`
 
-The embeddable widget runtime (`widget.js`, 94.69 KiB / 96,960 bytes raw / 26.40 KiB gzip), its optional standalone stylesheet (`widget.css`, 648 B raw) and the lazy Argon2id proof-of-work WebAssembly module (`widget-pq.wasm`, 12.32 KB raw / 4.61 KiB gzip). `widget-pq.wasm` is served at `/widget-pq.wasm`, `/api/v1/widget-pq.wasm` and under `/v/<alias>/widget-pq.wasm`, `/v/<alias>/api/v1/widget-pq.wasm`. The widget fetches the module lazily on the first ticket/PoW solve; serve it from the same origin as `widget.js`.
+The embeddable widget runtime (`widget.js`, 108.25 KiB / 110,848 bytes raw / 29.39 KiB gzip), its optional standalone stylesheet (`widget.css`, 648 B raw) and the lazy Argon2id proof-of-work WebAssembly module (`widget-pq.wasm`, 12.32 KB raw / 4.61 KiB gzip). `widget-pq.wasm` is served at `/widget-pq.wasm`, `/api/v1/widget-pq.wasm` and under `/v/<alias>/widget-pq.wasm`, `/v/<alias>/api/v1/widget-pq.wasm`. The widget fetches the module lazily on the first ticket/PoW solve; serve it from the same origin as `widget.js`.
 
 ## Admin endpoints
 
@@ -229,6 +244,9 @@ All admin endpoints live under `/api/v1/admin`. When `admin.host` is configured,
 | GET | `/admin/policies/presets` | Built-in policy presets (`balanced`, `strict`, `privacy`, `permissive`) |
 | POST | `/admin/sites/{id}/policies/evaluate` | Read-only policy/expression evaluation preview (`policy` draft, `request`, optional `expression`) |
 | POST | `/admin/security/login-challenge` | `{enabled}` — enable/disable the optional Verity challenge on admin sign-in |
+| GET | `/admin/devices` | List enrolled native/app device passports (requires cookie session or API key scope `full`; `credential` is blank for revoked/expired devices) |
+| POST | `/admin/devices` | `{label, host, mode: "url"|"header", expires_days: 1..3650}` → 201 `{device:{id,label,host,mode,credential,created_at,expires_at,revoked_at,last_seen_at}}`; requires `gate.device_secret` (else 503) |
+| DELETE | `/admin/devices/{id}` | Revoke immediately → `{device:{…}}` with `credential:""` |
 
 ### Admin account protection
 
@@ -256,13 +274,14 @@ All admin endpoints live under `/api/v1/admin`. When `admin.host` is configured,
     "passive_approval": true,
     "force_challenge": "",
     "interactive_order": ["arithmetic", "image", "text"],
-    "strong_order": ["image", "text"],
+    "strong_order": ["cognitive", "image", "text"],
     "audio_alternative": true,
     "pow": { "difficulty": 8 },
     "arithmetic": { "operations": ["add", "sub", "mul"], "difficulty": "easy" },
     "image": { "mode": "mixed", "categories": ["animals","vehicles","food","nature","objects","architecture","household"], "packs": [], "grid_size": 9, "max_attempts": 3 },
     "text": { "length": 5, "font": "sans", "background": "light", "max_attempts": 3 },
-    "audio": { "language": "en", "length": 5, "max_attempts": 3 }
+    "audio": { "language": "en", "length": 5, "max_attempts": 3 },
+    "cognitive": { "families": [], "chain": 1, "max_attempts": 3 }
   },
   "risk": {
     "thresholds": { "passive_approve": 20, "monitor": 40, "challenge": 70, "strong": 90 },
@@ -282,10 +301,10 @@ All admin endpoints live under `/api/v1/admin`. When `admin.host` is configured,
 - `force_challenge`: optional manual override, empty by default (adaptive). When set, every request in a non-blocked band must complete a challenge even if the risk score would allow passive approval or the silent monitor flow; the risk score, band and decision log are still computed and recorded unchanged. Values:
   - `""` — off (normal adaptive behaviour);
   - `"auto"` — any interactive challenge from `interactive_order` (the strong order is still used for the strong band);
-  - `"arithmetic"`, `"image"`, `"text"`, `"audio"` — always that specific provider (regardless of the order lists; `"audio"` requires `audio_alternative: true`);
+  - `"arithmetic"`, `"image"`, `"text"`, `"audio"`, `"cognitive"` — always that specific provider (regardless of the order lists; `"audio"` requires `audio_alternative: true`);
   - `"pow"` — always the silent proof-of-work challenge.
   Requests in the block band (score at or above the strong threshold) are still blocked; forcing never bypasses a block. The `challenge.issued` audit entry includes `force_challenge` when the override was used.
-- `interactive_order` / `strong_order`: the providers allowed for that band. One of the listed providers is selected **at random** for each challenge (it is a set, not a priority list).
+- `interactive_order` / `strong_order`: the providers allowed for that band. One of the listed providers is selected **at random** for each challenge; new sites default `strong_order` to `["cognitive","image","text"]` so procedural puzzles lead strong challenges. Forced strong paths (new clients, scripted agents, quota-exceeded verified clients) use the first registered configured strong provider, falling back to `image` when cognitive is not registered.
 - `image.packs`: optional asset-pack allowlist for image challenges (empty = every available pack and upload). Names are the built-in packs (`animals`, `vehicles`, `food`, `nature`, `objects`, `architecture`, `household`) or packs uploaded/imported to the site (for example `photos-cc0`, `kenney-cc0`, or a custom `pack` name from the Assets upload form). Up to 20 names, each 1–40 letters/digits/`-`/`_`, unique. When set, every challenge tile comes from one of the selected packs; the configured `image.categories` still applies as an additional filter. Packs must exist for that site when the config is saved (`PATCH` returns `422 validation_failed` for an unknown pack). `GET /admin/sites/{id}` returns the site's available pack names as `packs`.
 - `widget.verification_mode`: `checkbox` (default) or `inline`. `checkbox` shows an "I'm not a bot" checkbox; clicking it starts verification and every challenge (image, text, arithmetic, audio, proof of work) opens in a modal popup (`role="dialog"`, `aria-modal="true"`); passive approval completes inline without a popup. `inline` starts verification automatically when the widget loads and renders challenges inside the widget. This is the same value as the widget's `verificationMode` option, which overrides the site config per embed.
 - `origins`: allowed browser origins (`https://app.example.com`). Empty allows any origin for this public site key. Non-browser requests without an `Origin` header are unaffected.
@@ -507,7 +526,7 @@ Successful responses keep every existing field and may include:
 }
 ```
 
-- `assurance`: `0` passive, `1` proof of work / policy token, `2` interactive (arithmetic, image, text, audio), `3` strong-band or strong-forced challenge.
+- `assurance`: `0` passive, `1` proof of work / policy token, `2` interactive (arithmetic, image, text, audio, cognitive), `3` strong-band or strong-forced challenge.
 - `access`: omitted for normal tokens, `full` for policy-`allow`, `limited` for policy-`limited`.
 - `agent`: present on crawler/agent policy tokens.
 - New failure codes: `action-mismatch`, `ip-mismatch`, `missing-input-remoteip`.

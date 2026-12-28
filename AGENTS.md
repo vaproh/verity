@@ -29,18 +29,18 @@ CI (`.github/workflows/ci.yml`) runs all of the above; push to `v*` tags trigger
 
 ## Layout
 
-- `cmd/verity` — binary: `serve`, `backup`, `hash-password` (Argon2id PHC), `config show`, `pki init|sign|verify` (ML-DSA), `version`.
+- `cmd/verity` — binary: `serve`, `backup`, `hash-password` (Argon2id PHC), `config show`, `pki init|sign|verify` (ML-DSA), `version`; `cmd/verity-gate` — reverse-proxy HTML gate with app profiles, signed device passports and login protection.
 - `internal/domain` — shared types: site config, challenge states, risk signals, analytics.
 - `internal/config` — YAML (file or alphabetically merged config directory) + env config, production safety validation, TLS profile (`pq-strict` default / non-PQ `compat` opt-in).
 - `internal/engine` — challenge orchestration, lifecycle, risk → action, verification, siteverify.
-- `internal/providers` — `pow`, `arithmetic`, `image`, `text`, `audio` providers.
+- `internal/providers` — `pow`, `arithmetic`, `image`, `text`, `audio` and procedural `cognitive` (`hidden_clicks`, `path_trace`, `rotate_match`; adaptive 1–2 step chains) providers.
 - `internal/risk` — collectors and deterministic scoring policy.
 - `internal/policy` — ordered first-match site policy rules engine (`docs/POLICY_RULES.md`), exposed through site config `policies`, admin evaluate/presets endpoints; the risk block band still wins before policy evaluation.
 - `internal/pq` — the only first-party crypto surface: SHA3-512, HMAC-SHA3-512, SHAKE256, Argon2id passwords and memory-bound PoW, ML-DSA PKI, ML-KEM helpers; `internal/geoip` optional offline CSV lookup.
 - `internal/assets` — image validation, uploads, ZIP/pack import (`pack.json` manifests), built-in pack seeding.
 - `internal/storage` + `internal/storage/sqlite` — store interface, SQLite implementation, embedded SQL migrations.
 - `internal/api` — public + admin HTTP handlers, middleware, embedded dashboard serving.
-- `internal/token`, `internal/ratelimit` — CSPRNG tokens/hashing/Argon2id passwords (delegating to `internal/pq`), in-memory limiter.
+- `internal/token`, `internal/ratelimit`, `internal/gatedevice` — CSPRNG tokens/hashing/Argon2id passwords (delegating to `internal/pq`), in-memory limiter, signed verity-gate device passport helpers.
 - `web/widget` — TypeScript widget (Shadow DOM, esbuild) with `dist/widget.js`, `dist/widget.css` and lazy `dist/widget-pq.wasm` committed; `/widget-pq.wasm` and `/v/<alias>/widget-pq.wasm` are served by the binary.
 - `web/dashboard` — TypeScript admin SPA (no framework, strict CSP) with `dist/` committed.
 - `web/assets/packs` — built-in illustration packs (generated, committed).
@@ -60,7 +60,8 @@ CI (`.github/workflows/ci.yml`) runs all of the above; push to `v*` tags trigger
 ## Security guardrails (do not regress)
 
 - Never trust client-provided verification, risk scores, browser telemetry or forwarded headers. Browser reports can only add friction, never lower server-observed risk; forwarded headers are honoured only from `trusted_proxies`.
-- Never expose challenge answers in public payloads; answers, tokens hashes and secrets stay server-side.
+- Never expose challenge answers in public payloads (including cognitive target coordinates/counts/rotation angles); answers, tokens hashes and secrets stay server-side.
+- Device passports (`gate.device_secret`, `vd_` tokens) are admin-issued capabilities for native apps: verify HMAC, host, mode and expiry; never log `/d/<token>/`; keep device management cookie/`full`-scope only; revocation must take effect in gate immediately/within its check cache; never let a passport replace the app's own authentication.
 - Verification tokens: 384-bit random, stored only as SHA3-512 hashes, single-use atomic redemption, bound to site/session/action/hostname; secret site keys 512-bit, sessions 36 bytes. Admin passwords are Argon2id PHC only (`docs/PQC.md`); no legacy hash/KDF or classical ECC/RSA primitives in first-party code. Session/CSRF: admin mutations require same-origin + CSRF header.
 - Proof of work/tickets: `argon2id-memory-bound-v1` (difficulty = memory-cost exponent 4..12, default 8, 2 passes; bounded server verifier semaphore max 4; `widget-pq.wasm` lazy-loaded; no fallback if WebAssembly is unavailable — show the localized error). Ticket/proof bindings: `verity-ticket-v3:<ticket>` / `ticket:<ticket>` and `verity-pow-v3:<challenge>:<session>:<expires_at>` / `<challenge>:<session>`; answers/`ticket_nonce` are decimal first 8 bytes of the Argon2id output.
 - TLS: default `tls.profile: pq-strict` (ML-KEM-1024, ML-DSA-87 CA/ML-DSA-65 leaf from `verity pki init`, `TLS_AES_256_GCM_SHA384` via `deployments/pq-tls`); mainstream browsers/CDNs/GitHub Pages need explicit non-PQ `compat`. Never describe `compat` as post-quantum.

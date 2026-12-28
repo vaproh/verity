@@ -91,3 +91,8 @@ risk:
 retention:
   audit_days: 30
   cleanup_interval_minutes: 30
+
+# Shared device-passport secret for manually enrolled native/mobile app clients.
+# Must match VERITY_GATE_DEVICE_SECRET on verity-gate (32+ chars, no whitespace).
+# gate:
+#   device_secret: "replace-with-openssl-rand-hex-32"

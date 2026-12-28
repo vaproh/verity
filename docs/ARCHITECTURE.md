@@ -188,3 +188,26 @@ All public routes are registered both at their original root paths and under `/v
   markers record audit rows but do not escalate traffic modes.
 - Agent summary outcomes are aggregated in SQL from audit events; challenge
   decisions are audited as `agent.policy_decision` as well as allow/limited.
+
+
+## Cognitive puzzles and app device passports (v3.1)
+
+### Vision-agent-resistant strong challenges
+
+The `cognitive` provider (`internal/providers/cognitive`) generates fresh raster PNG puzzles per challenge instead of picking from a fixed image corpus. Three families target fine-grained localization, counting, topology and interactive orientation:
+
+- `hidden_clicks` — click every visible eye on overlapping stylized cat faces (targets hidden by later faces are not counted).
+- `path_trace` — follow one named-color Bézier path through crossings and click its endpoint.
+- `rotate_match` — rotate a pre-rotated asymmetric tile with a slider until it matches the upright reference.
+
+Public payloads carry only `steps[]` with prompts and PNG data URIs (plus `reference` for rotation); seeds, answer coordinates, target counts and angles stay in the server-side challenge payload. The widget renders click markers or the rotation slider in the existing challenge popup, chains steps with a Next button, and submits `{"steps":[...]}`. A two-step chain asks two independent puzzles in one challenge (`challenge.cognitive.chain`, max 2); the engine raises the chain from 1 to 2 when the request is strong-band/suspicious, a policy makes it harder, or a verified client has spent its cheap-token quota. The block band still wins before puzzle selection. All strong-order defaults now lead with `cognitive` (`["cognitive","image","text"]`); operators can remove it or restrict families, and the audio alternative remains available for accessibility. Static image, text and audio providers are unchanged and still act as fallbacks when the cognitive provider is not registered or image assets are unusable.
+
+### Native/mobile/TV apps without app changes
+
+`verity-gate` protects browser HTML navigations with the existing wall cookie and now also protects app login/native access through signed **device passports** managed in the dashboard Devices page (`GET/POST/DELETE /api/v1/admin/devices`, `gate.device_secret` shared with the gate):
+
+- A human opens the already-Verity-protected dashboard, creates a device for a host and method (`url` or `header`), and copies the credential. There is no captcha inside the TV/mobile app and no Quick Connect requirement.
+- **Device URL** (`https://<host>/d/vd_.../`) is set as the app server URL; the gate validates the HMAC-SHA3-512 token, optionally confirms revocation via `POST /api/v1/gate/device-check` with a short cache, strips the prefix, strips spoofed headers and proxies to upstream. **Header** mode uses `X-Verity-Device: vd_...` and strips it before upstream.
+- Login/onboarding endpoints are protected per app profile (`generic`, `jellyfin`, `gitea`): unauthenticated native login POSTs get `403 verification_required` unless they carry a valid device passport, a short-lived network-window grant after a browser wall pass on the same IP, or the browser gate cookie. Jellyfin Quick Connect TV polling endpoints stay open while browser approval needs the gate session.
+- Revocation in the dashboard is audited (`gate.device.created`/`gate.device.revoked`); the gate denies immediately on local expiry/host mismatch and within the check-cache TTL for revocation.
+- Media streams, WebSockets, SSE and already-authenticated app APIs are not re-challenged; SSH and other non-HTTP protocols remain outside the HTTP gate. See [PAGE_GATE.md](PAGE_GATE.md) for env vars and caveats.

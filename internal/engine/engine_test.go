@@ -96,6 +96,11 @@ type testEnv struct {
 
 func newTestEnv(t *testing.T, tweaks ...func(*config.Config)) *testEnv {
 	t.Helper()
+	return newTestEnvWithCognitive(t, false, tweaks...)
+}
+
+func newTestEnvWithCognitive(t *testing.T, withCognitive bool, tweaks ...func(*config.Config)) *testEnv {
+	t.Helper()
 	cfg := config.Default()
 	cfg.Env = "development"
 	cfg.BaseURL = "https://captcha.test"
@@ -111,7 +116,11 @@ func newTestEnv(t *testing.T, tweaks ...func(*config.Config)) *testEnv {
 	t.Cleanup(func() { _ = store.Close() })
 	reg := providers.NewRegistry()
 	stubs := map[string]*stubProvider{}
-	for _, typ := range []string{domain.ProviderPoW, domain.ProviderArithmetic, domain.ProviderImage, domain.ProviderText, domain.ProviderAudio} {
+	types := []string{domain.ProviderPoW, domain.ProviderArithmetic, domain.ProviderImage, domain.ProviderText, domain.ProviderAudio}
+	if withCognitive {
+		types = append(types, domain.ProviderCognitive)
+	}
+	for _, typ := range types {
 		s := &stubProvider{typ: typ}
 		stubs[typ] = s
 		reg.MustRegister(s)

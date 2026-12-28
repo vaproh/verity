@@ -37,6 +37,7 @@ type Config struct {
 	Sessions       SessionsConfig   `yaml:"sessions"`
 	Risk           RiskServerConfig `yaml:"risk"`
 	Retention      RetentionConfig  `yaml:"retention"`
+	Gate           GateConfig       `yaml:"gate"`
 }
 
 type AdminConfig struct {
@@ -104,6 +105,10 @@ type NetworkFeed struct {
 	Name string `yaml:"name"`
 	Path string `yaml:"path"`
 	Kind string `yaml:"kind"` // blocklist | hosting | vpn | proxy
+}
+
+type GateConfig struct {
+	DeviceSecret string `yaml:"device_secret"` // shared HMAC-SHA3-512 secret for signed device passports (verity-gate)
 }
 
 type RetentionConfig struct {
@@ -227,6 +232,7 @@ func applyEnv(c *Config) error {
 	set("VERITY_DATABASE_PATH", &c.Database.Path)
 	set("VERITY_ASSETS_DIR", &c.Assets.Dir)
 	set("VERITY_GEOIP_FILE", &c.Risk.Network.GeoIPFile)
+	set("VERITY_GATE_DEVICE_SECRET", &c.Gate.DeviceSecret)
 
 	if v, ok := os.LookupEnv("VERITY_TRUSTED_PROXIES"); ok {
 		c.TrustedProxies = splitList(v)
@@ -338,6 +344,18 @@ func (c *Config) Validate() error {
 	}
 	if c.Admin.PasswordHash != "" && !pq.ValidPasswordHash(c.Admin.PasswordHash) {
 		return errors.New("admin.password_hash must be an Argon2id PHC hash ($argon2id$v=19$...)")
+	}
+	if secret := c.Gate.DeviceSecret; secret != "" {
+		if len(secret) < 32 || len(secret) > 512 {
+			return errors.New("gate.device_secret must be between 32 and 512 characters")
+		}
+		if strings.ContainsAny(secret, " \t\r\n") {
+			return errors.New("gate.device_secret must not contain whitespace")
+		}
+		lower := strings.ToLower(secret)
+		if strings.HasPrefix(lower, "change") || strings.HasPrefix(lower, "use-a-long-random") || strings.HasPrefix(lower, "changeme") {
+			return errors.New("gate.device_secret must not be a placeholder value")
+		}
 	}
 	if c.Tokens.ExpirationSeconds < 30 || c.Tokens.ExpirationSeconds > 900 {
 		return errors.New("tokens.expiration_seconds must be between 30 and 900")

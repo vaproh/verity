@@ -4,19 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Verity v3 — post-quantum-first, agent-hardened CAPTCHA in one Go binary</title>
-<meta name="description" content="Post-quantum-first, agent-hardened, self-hosted CAPTCHA in one 17.9 MB Go binary: SHA3-512, Argon2id PoW, ML-KEM-1024/ML-DSA strict TLS, explainable risk + policy rules, five challenge providers, 26 KiB widget. No external services.">
+<meta name="description" content="Post-quantum-first, agent-hardened, self-hosted CAPTCHA in one 18.9 MB Go binary: SHA3-512, Argon2id PoW, ML-KEM-1024/ML-DSA strict TLS, explainable risk + policy rules, six challenge providers, 29 KiB widget. No external services.">
 <meta name="verity-arena-endpoint" content="https://verity.vaproh.space/api/v1/arena/stats">
 <meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101114" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Verity">
 <meta property="og:title" content="Verity v3 — post-quantum-first, agent-hardened CAPTCHA">
-<meta property="og:description" content="One Go binary. Post-quantum-first v3 crypto. Five challenge types. A 26 KiB widget + lazy 12 KB Argon2id wasm. Strict pq-strict TLS, explicit non-PQ compat opt-in, ordered policy rules — zero external services.">
+<meta property="og:description" content="One Go binary. Post-quantum-first v3 crypto. Six challenge types. A 29 KiB widget + lazy 12 KB Argon2id wasm. Strict pq-strict TLS, explicit non-PQ compat opt-in, ordered policy rules — zero external services.">
 <meta property="og:url" content="https://vaproh.github.io/verity/">
 <meta property="og:image" content="https://vaproh.github.io/verity/assets/img/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Verity v3 — post-quantum-first CAPTCHA">
-<meta name="twitter:description" content="One Go binary. Post-quantum-first SHA3-512 / Argon2id / ML-DSA / ML-KEM. Five challenge types. 26 KiB widget. Explainable risk + policy rules. No external services.">
+<meta name="twitter:description" content="One Go binary. Post-quantum-first SHA3-512 / Argon2id / ML-DSA / ML-KEM. Six challenge types. 29 KiB widget. Explainable risk + policy rules. No external services.">
 <meta name="twitter:image" content="https://vaproh.github.io/verity/assets/img/og.png">
 <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
 <link rel="preload" href="assets/fonts/LibertinusSerif-Semibold.woff2" as="font" type="font/woff2" crossorigin>
@@ -101,7 +101,7 @@
           <a class="btn btn-primary btn-lg" href="docs/">Read the docs <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
           <a class="btn btn-secondary btn-lg" href="https://github.com/vaproh/verity"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>View on GitHub</a>
         </div>
-        <p class="hero-micro mono">17.9 MB binary · SHA3-512 · Argon2id · ML-KEM-1024 / ML-DSA · SQLite only · zero runtime deps</p>
+        <p class="hero-micro mono">18.9 MB binary · SHA3-512 · Argon2id · ML-KEM-1024 / ML-DSA · SQLite only · zero runtime deps</p>
       </div>
       <aside class="spec-plate" aria-label="Verity at a glance">
         <div class="spec-head">
@@ -109,10 +109,10 @@
           <span class="mono spec-tag">measured, not estimated</span>
         </div>
         <dl class="spec-list">
-          <div class="spec-row"><dt>Binary</dt><dd>18.74 <small>MB</small></dd></div>
+          <div class="spec-row"><dt>Binary</dt><dd>18.88 <small>MB</small></dd></div>
           <div class="spec-row"><dt>Idle memory</dt><dd>22.2 <small>MB RSS</small></dd></div>
           <div class="spec-row"><dt>Passive flow</dt><dd>817 <small>flows/s</small></dd></div>
-          <div class="spec-row"><dt>Widget JS</dt><dd>26.40 <small>KiB gzip</small> + 4.61 <small>KiB wasm</small></dd></div>
+          <div class="spec-row"><dt>Widget JS</dt><dd>29.39 <small>KiB gzip</small> + 4.61 <small>KiB wasm</small></dd></div>
           <div class="spec-row"><dt>Challenge providers</dt><dd>5</dd></div>
           <div class="spec-row"><dt>Runtime dependencies</dt><dd>0</dd></div>
         </dl>
@@ -319,7 +319,7 @@
         </li>
         <li class="claim">
           <div class="claim-title"><span class="claim-no mono">C</span><h3>One binary, no entourage.</h3></div>
-          <p>Server, widget (plus lazy 12 KB Argon2id wasm), dashboard, migrations, fonts, 154 illustrations, audio samples and tests compile into a 17.9 MB Go binary. SQLite in WAL mode is the only datastore. There is no Redis, no Postgres, no ORM and no Node.js in production.</p>
+          <p>Server, widget (plus lazy 12 KB Argon2id wasm), dashboard, migrations, fonts, 154 illustrations, audio samples and tests compile into an 18.9 MB Go binary. SQLite in WAL mode is the only datastore. There is no Redis, no Postgres, no ORM and no Node.js in production.</p>
           <div class="claim-evidence mono"><span>runtime dependencies</span><strong>0</strong></div>
         </li>
         <li class="claim">
@@ -659,7 +659,7 @@
           <button type="button" class="shot-btn" data-full="assets/img/widget-states.webp" data-caption="Widget states — a verified success card, a matching-pairs image challenge popup and an arithmetic challenge popup in dark mode." aria-label="Enlarge screenshot: Widget states">
             <img src="assets/img/widget-states.webp" alt="Three Verity widget views: a verified success card, a matching-pairs image challenge opened in a popup, and an arithmetic challenge popup in dark mode." width="1200" height="358" loading="lazy" decoding="async">
           </button>
-          <figcaption><span class="fig-no mono">Fig. 7</span><h3>Widget states</h3><p>Verified success, a matching-pairs image challenge popup and an arithmetic challenge popup in dark mode. The widget is 26.40 KiB gzipped JS plus a lazy 4.61 KiB WASM module, Shadow DOM isolated and keyboard-first.</p></figcaption>
+          <figcaption><span class="fig-no mono">Fig. 7</span><h3>Widget states</h3><p>Verified success, a matching-pairs image challenge popup and an arithmetic challenge popup in dark mode. The widget is 29.39 KiB gzipped JS plus a lazy 4.61 KiB WASM module, Shadow DOM isolated and keyboard-first.</p></figcaption>
         </figure>
       </div>
     </div>
@@ -819,9 +819,9 @@ app = VerityWSGIMiddleware(
 
       <div class="stats">
         <div class="stat">
-          <span class="stat-num">18.74 <small>MB</small></span>
+          <span class="stat-num">18.88 <small>MB</small></span>
           <span class="stat-label mono">stripped linux/amd64 binary · v3.0.0</span>
-          <p>Goal was 15 MB — about 25% over, because pure-Go SQLite, fonts, packs, audio, Argon2id/x-crypto and the embedded widget/wasm are all inside. 17.87 MiB (18,739,360 bytes).</p>
+          <p>Goal was 15 MB — about 26% over, because pure-Go SQLite, fonts, packs, audio, Argon2id/x-crypto and the embedded widget/wasm are all inside. 18.00 MiB (18,878,624 bytes).</p>
         </div>
         <div class="stat">
           <span class="stat-num">22.2 <small>MB</small></span>
@@ -834,9 +834,9 @@ app = VerityWSGIMiddleware(
           <p>1,634 HTTP requests per second end to end (create + redeem), zero errors, zero unexpected challenges.</p>
         </div>
         <div class="stat">
-          <span class="stat-num">26.40 <small>KiB</small></span>
+          <span class="stat-num">29.39 <small>KiB</small></span>
           <span class="stat-label mono">widget JS gzip + 4.61 KiB wasm</span>
-          <p>94.69 KiB / 96,960 bytes raw JS — six locales, embedded CSS, popup + floating trigger, animations and the Argon2id wasm loader. Lazy <code>widget-pq.wasm</code> is 12.32 KB raw / 4.61 KiB gzip. Build fails above 35 KB gzipped JS.</p>
+          <p>108.25 KiB / 110,848 bytes raw JS — six locales, embedded CSS, popup + floating trigger, animations and the Argon2id wasm loader. Lazy <code>widget-pq.wasm</code> is 12.32 KB raw / 4.61 KiB gzip. Build fails above 35 KB gzipped JS.</p>
         </div>
       </div>
 
@@ -851,13 +851,13 @@ app = VerityWSGIMiddleware(
             <tr><th scope="row">Token verification <code>POST /api/v1/siteverify</code></th><td class="mono" data-label="Target">p95 &lt; 10 ms</td><td data-label="Measured"><strong>0.90 ms/op</strong> sequential; 17 ms p50 / 61 ms p95 at 50 workers (earlier load run)</td></tr>
             <tr><th scope="row">Challenge creation <code>POST /api/v1/challenges</code></th><td class="mono" data-label="Target">p95 &lt; 30 ms</td><td data-label="Measured"><strong>1.88–2.10 ms/op</strong> sequential; 30 ms p50 / 74 ms p95 at 50 workers (earlier load run)</td></tr>
             <tr><th scope="row">Passive flow under load (create → redeem)</th><td class="mono" data-label="Target">—</td><td data-label="Measured"><strong>817 flows/s</strong> at 50 concurrent workers, 0 errors in 15 s (earlier v1/v2 host run)</td></tr>
-            <tr><th scope="row">Dashboard JS + CSS, gzipped</th><td class="mono" data-label="Target">—</td><td data-label="Measured">91.43 KiB JS + 20.44 KiB CSS gzip; fonts 525 KiB on disk</td></tr>
+            <tr><th scope="row">Dashboard JS + CSS, gzipped</th><td class="mono" data-label="Target">—</td><td data-label="Measured">94.38 KiB JS + 20.20 KiB CSS gzip; fonts 525 KiB on disk</td></tr>
           </tbody>
         </table>
       </div>
 
       <div class="perf-foot">
-        <p><strong>Method.</strong> Latency: Intel Xeon E3-1240 V2 @ 3.40 GHz (4 cores / 8 threads, 2012-era), 16 GB RAM, Linux amd64, Go 1.27.4, one <code>verity</code> process in dev mode, SQLite on local NVMe, log level <code>warn</code>, loopback HTTP (v3 micro-benchmarks; see performance notes). Load test: 50 closed-loop workers for 15 s with lifted per-IP limits and rotated <code>X-Forwarded-For</code> to simulate independent visitors — earlier host run, describes throughput, not a guarantee for your VPS. Binary size: 18.74 MB / 17.87 MiB (18,739,360 bytes), <code>CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.Version=v3.0.0"</code>, linux/amd64. Argon2id PoW is bounded to 4 concurrent server verifications.</p>
+        <p><strong>Method.</strong> Latency: Intel Xeon E3-1240 V2 @ 3.40 GHz (4 cores / 8 threads, 2012-era), 16 GB RAM, Linux amd64, Go 1.27.4, one <code>verity</code> process in dev mode, SQLite on local NVMe, log level <code>warn</code>, loopback HTTP (v3 micro-benchmarks; see performance notes). Load test: 50 closed-loop workers for 15 s with lifted per-IP limits and rotated <code>X-Forwarded-For</code> to simulate independent visitors — earlier host run, describes throughput, not a guarantee for your VPS. Binary size: 18.88 MB / 18.00 MiB (18,878,624 bytes), <code>CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.Version=v3.0.0"</code>, linux/amd64. Argon2id PoW is bounded to 4 concurrent server verifications.</p>
         <a class="link-arrow" href="docs/PERFORMANCE/">Raw benchmarks, bundle sizes and caveats <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
       </div>
     </div>
@@ -1345,7 +1345,7 @@ WantedBy=multi-user.target</code></pre>
           <span class="sr-only">— back to top</span>
         </a>
         <h2 id="footer-title" class="sr-only">About Verity</h2>
-        <p>Lightweight, self-hostable, agent-hardened adaptive CAPTCHA platform. One small Go binary, five challenge types, an explainable risk engine, privacy-preserving fingerprints and zero external services.</p>
+        <p>Lightweight, self-hostable, agent-hardened adaptive CAPTCHA platform. One small Go binary, six challenge types, an explainable risk engine, privacy-preserving fingerprints and zero external services.</p>
         <p class="mono footer-license">MIT © 2026 Utkarsh (vaproh)</p>
       </div>
       <nav class="footer-col" aria-label="Product">

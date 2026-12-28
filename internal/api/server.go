@@ -143,6 +143,7 @@ func registerPublic(mux *http.ServeMux, pub *public.Handler, prefix string) {
 	mux.HandleFunc("POST "+prefix+"/api/v1/challenges", pub.CreateChallenge)
 	mux.HandleFunc("POST "+prefix+"/api/v1/challenges/{id}/verify", pub.VerifyChallenge)
 	mux.HandleFunc("POST "+prefix+"/api/v1/siteverify", pub.SiteVerify)
+	mux.HandleFunc("POST "+prefix+"/api/v1/gate/device-check", pub.GateDeviceCheck)
 	mux.HandleFunc("GET "+prefix+"/api/v1/assets/{id}/image", pub.AssetImage)
 	mux.HandleFunc("GET "+prefix+"/c/{token}", pub.Canary)
 	mux.HandleFunc("GET "+prefix+"/widget.js", pub.WidgetJS)
@@ -167,7 +168,7 @@ func isPublicPreflight(path, aliasPrefix string) bool {
 			return false
 		}
 	}
-	if rest == "siteverify" || rest == "admin" || strings.HasPrefix(rest, "admin/") {
+	if rest == "siteverify" || rest == "gate/device-check" || rest == "admin" || strings.HasPrefix(rest, "admin/") {
 		return false
 	}
 	return true

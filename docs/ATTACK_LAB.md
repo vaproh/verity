@@ -167,3 +167,45 @@ as chance; the test guards against future ordering regressions.
 reflection is not an authorization decision; a vision-capable browser agent can
 still solve a single static challenge. The v3 fix closes the telemetry-driven
 verdict bypass while keeping Argon2id ticket + trust state as the gate.
+
+
+## Cognitive puzzles (v3.1-dev)
+
+Static image, text and object-choice challenges remain the weak point of any
+CAPTCHA against multimodal browser agents. The `cognitive` provider adds three
+procedural puzzle families aimed at the 2025–2026 "cognitive gap" findings
+(fine-grained localization, counting, topology and interactive orientation) and
+is now the first entry in the default strong order `["cognitive","image","text"]`:
+
+| Family | Task | Answer kept server-side |
+|---|---|---|
+| `hidden_clicks` | Click every **visible** eye on overlapping stylized cat faces; eyes covered by faces drawn later are excluded from targets | target pixel coordinates (never a count hint) |
+| `path_trace` | Follow one named-color Bézier path across crossings and click its endpoint dot | target endpoint coordinates |
+| `rotate_match` | Drag a 0–359° slider until the pre-rotated asymmetric tile matches the upright reference | correct slider angle ±7° |
+
+- Every instance is generated fresh with crypto randomness and rendered to PNG
+  data URIs server-side; public payloads contain no target coordinates, counts,
+  angles, semantic DOM labels or asset IDs. Images are raster, not DOM scenes.
+- **Adaptive chains:** `challenge.cognitive.chain` defaults to 1; the engine
+  raises it to 2 when the request is strong/block band, browser telemetry is
+  suspicious, a policy makes it harder, or a verified client has exceeded its
+  cheap-token quota. All steps share one challenge/attempt budget and are
+  submitted as `{"steps":[...]}`; both must be correct. Normal first visits and
+  verified returning humans within quota stay on one-step/PoW flows.
+- **Measured coverage (automated):** provider unit/race tests cover generated
+  PNG payloads, absence of answer material in public JSON, tolerance/edge-case
+  validation, chaining and concurrency; Go API test `TestCognitiveChallengeRoundTrip`
+  exercises ticket/site creation → cognitive challenge → real answer verify →
+  token; engine test `TestCognitiveStrongSelectionAndChainEscalation` proves
+  default strong selection and suspicious-telemetry chain escalation; widget
+  71 unit + 43 Playwright tests cover click normalization, rotation transform,
+  chain Next/Verify payloads, axe zero violations, 280 px mobile overflow and
+  the dark host-theme `.v-turnstile` fix.
+- **Honest limit:** no fresh isolated multimodal browsing-agent run was
+  conducted against this v3.1-dev tree. Prior v3 trials show a vision browser
+  agent can eventually solve static visual challenges; these puzzles raise the
+  number of screenshot/reason/act cycles per token but are friction, not a
+  proof of humanity. Keep budgets, short token TTLs, per-action assurance and
+  post-quantum step-up for high-value actions. Measure human false positives
+  per family before tightening a site's `cognitive` families/chain; the audio
+  alternative remains available.

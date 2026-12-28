@@ -16,5 +16,6 @@ export VERITY_ADMIN_USERNAME=admin
 export VERITY_ADMIN_PASSWORD=e2e-admin-password
 export VERITY_TRUSTED_PROXIES=127.0.0.1/32
 export VERITY_LOG_LEVEL=warn
+export VERITY_GATE_DEVICE_SECRET=e2e-gate-device-secret-0123456789-abcdef
 
 exec "$ROOT/bin/verity" serve

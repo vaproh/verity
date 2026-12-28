@@ -77,6 +77,10 @@ func (h *Handler) Register(mux *http.ServeMux) {
 
 	mux.HandleFunc("POST /api/v1/admin/sites/{id}/edge-token", h.authed(h.MintEdgeToken))
 
+	mux.HandleFunc("GET /api/v1/admin/devices", h.authed(h.ListDevices))
+	mux.HandleFunc("POST /api/v1/admin/devices", h.authed(h.CreateDevice))
+	mux.HandleFunc("DELETE /api/v1/admin/devices/{id}", h.authed(h.RevokeDevice))
+
 	mux.HandleFunc("/api/v1/admin/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		middleware.WriteError(w, http.StatusNotFound, "not_found", "endpoint not found")

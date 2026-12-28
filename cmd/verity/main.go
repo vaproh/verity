@@ -25,6 +25,7 @@ import (
 	"github.com/vaproh/verity/internal/providers"
 	"github.com/vaproh/verity/internal/providers/arithmetic"
 	"github.com/vaproh/verity/internal/providers/audio"
+	"github.com/vaproh/verity/internal/providers/cognitive"
 	"github.com/vaproh/verity/internal/providers/image"
 	"github.com/vaproh/verity/internal/providers/pow"
 	"github.com/vaproh/verity/internal/providers/text"
@@ -243,7 +244,7 @@ func serveCmd(args []string) error {
 	defer store.Close()
 
 	registry := providers.NewRegistry()
-	registry.MustRegister(pow.New(), arithmetic.New(), image.New(), text.New(), audio.New())
+	registry.MustRegister(pow.New(), arithmetic.New(), image.New(), text.New(), audio.New(), cognitive.New())
 
 	var netSet *network.Set
 	if len(cfg.Risk.Network.Feeds) > 0 {

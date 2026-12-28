@@ -1280,7 +1280,7 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 		// their cheap-token quota must clear two independent puzzles. Normal
 		// first visits and returning humans stay on one.
 		if report.Band == domain.BandStrong || report.Band == domain.BandBlock || fingerprintSuspicious(req.Fingerprint) ||
-			policyHarder > 0 || (newClientTier && (trustedClientTier || req.ClientID != "")) {
+			policyHarder > 0 || (newClientTier && trustedClientTier) {
 			if chCfg.Cognitive.Chain < 2 {
 				chCfg.Cognitive.Chain = 2
 			}

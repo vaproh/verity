@@ -111,3 +111,11 @@ scripts/sha3sum.sh FILE...     # SHA3-512 checksums (OpenSSL dgst -sha3-512)
 - Public/admin handlers return JSON errors through the shared helpers.
 - Never log or return raw verification tokens, secret keys or session tokens.
 - Every security-sensitive change comes with a test.
+
+
+### v3.1 additions
+
+- `internal/providers/cognitive` — procedural `hidden_clicks`, `path_trace`, `rotate_match` puzzles with adaptive 1–2 step chains and raster PNG rendering.
+- `internal/gatedevice` + migration `0009_gate_devices.sql` — signed verity-gate device passports; admin Devices page/API and gate revocation check.
+- `cmd/verity-gate` — multi-app routing (`VERITY_GATE_APPS_FILE`), app profiles (`generic`, `jellyfin`, `gitea`), login protection, `VERITY_GATE_NETWORK_WINDOW_SECONDS` and device passports (`VERITY_GATE_DEVICE_SECRET`).
+- Dashboard **Devices** page and cognitive challenge controls; widget cognitive click/rotate/chain UI.

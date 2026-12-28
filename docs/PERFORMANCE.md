@@ -17,9 +17,9 @@ Everything below was measured on the host machine used to build this release. No
 
 | Target | Measured | Verdict |
 |---|---|---|
-| Go binary < 15 MB | **18.74 MB** (17.87 MiB / 18,739,360 bytes) stripped, linux/amd64 (v3.0.0 remeasure; v2.0.0 was 17.38 MB / 16.57 MiB) | ~25 % over. The pure-Go SQLite engine, embedded fonts/packs/audio, Argon2id/x-crypto code and the embedded widget/WASM bundle dominate. Not chased further because a CGO SQLite build would win ~3 MB at the cost of CGO and cross-compilation. |
+| Go binary < 15 MB | **18.88 MB** (18.00 MiB / 18,878,624 bytes) stripped, linux/amd64 (v3.1-dev remeasure; v3.0.0 was 18.74 MB / 17.87 MiB) | ~25 % over. The pure-Go SQLite engine, embedded fonts/packs/audio, Argon2id/x-crypto code and the embedded widget/WASM bundle dominate. Not chased further because a CGO SQLite build would win ~3 MB at the cost of CGO and cross-compilation. |
 | Idle RAM < 30 MB | **22.2 MB RSS** right after startup and seeding (154 assets; v2 measurement) | Met (earlier measurement). PoW verification is bounded to 4 concurrent requests (each up to 256 MiB at difficulty 12). |
-| Widget JS < 35 KB gzipped | **26.40 KiB gzipped** (94.69 KiB / 96,960 bytes raw) + lazy `widget-pq.wasm` 12.32 KB raw / 4.61 KiB gzip | Met. Includes six locales, embedded CSS, Argon2id wasm loader/worker, floating trigger, animations, privacy fingerprint/behavior summaries and the popup flow. |
+| Widget JS < 35 KB gzipped | **29.39 KiB gzipped** (108.25 KiB / 110,848 bytes raw) + lazy `widget-pq.wasm` 12.32 KB raw / 4.61 KiB gzip | Met. Includes six locales, embedded CSS, Argon2id wasm loader/worker, floating trigger, animations, privacy fingerprint/behavior summaries, popup flow and cognitive click/rotate/chain renderers. |
 | Config API p95 < 20 ms | **0.35 ms/op** sequential in-process benchmark (v3 remeasure) | Met with >50× margin. |
 | Local token verification p95 < 10 ms | **0.90 ms/op** isolated `siteverify` benchmark (v3); **17 ms p50 / 61 ms p95** at 50 concurrent workers (earlier load run) | Met sequentially; under saturation the queue dominates (see load test). |
 | Challenge creation p95 < 30 ms | **1.88–2.10 ms/op** sequential (v3); **30 ms p50 / 74 ms p95** at 50 concurrent workers (~817 flows/s, earlier load run) | Met sequentially; under saturation latency is throughput-bound. |
@@ -105,15 +105,15 @@ Result: 524 → 804–817 flows/s (+53–56 %), challenge p95 133 → 72–74 ms
 
 | Artifact | Raw | Gzip |
 |---|---|---|
-| `web/widget/dist/widget.js` | 94.69 KiB (96,960 bytes) | **26.40 KiB |
+| `web/widget/dist/widget.js` | 108.25 KiB (110,848 bytes) | **29.39 KiB (30,094 bytes) |
 | `web/widget/dist/widget.css` | 648 B | 0.35 KiB |
 | `web/widget/dist/widget-pq.wasm` | 12.32 KB (12,612 bytes) | **4.61 KiB** (4,723 bytes) |
-| `web/dashboard/dist/app.js` | 295.0 KiB (302,125 bytes) | 91.43 KiB (93,620 bytes) |
-| `web/dashboard/dist/app.css` | 109.5 KiB (112,134 bytes) | 20.44 KiB (20,933 bytes) |
+| `web/dashboard/dist/app.js` | 306.48 KiB (313,837 bytes) | 94.38 KiB (96,644 bytes) |
+| `web/dashboard/dist/app.css` | 109.64 KiB (112,273 bytes) | 20.20 KiB (20,689 bytes) |
 | Dashboard fonts (Inter variable, JetBrains Mono regular/semibold, woff2) | 525 KB | — |
 | 154 built-in PNG illustrations + manifest + README | 748 KB | — |
 | Embedded audio digit samples (6 languages × 10 digits) | 748 KB | — |
-| `verity` Linux amd64 binary (stripped, `-trimpath`) | 18.74 MB (17.87 MiB) (v3.0.0 remeasure) | — |
+| `verity` Linux amd64 binary (stripped, `-trimpath`) | 18.88 MB (18.00 MiB) (v3.1-dev remeasure) | — |
 
 The widget bundle is enforced by `web/widget/build.mjs`: `widget.js` build fails above 35 KB gzipped. `widget-pq.wasm` is served lazily beside `widget.js` (`/widget-pq.wasm`, `/v/<alias>/widget-pq.wasm`) and is not embedded.
 

@@ -563,7 +563,7 @@ func newGate(cfg config, logger *log.Logger) (*gate, error) {
 		ModifyResponse: func(resp *http.Response) error {
 			if prefix, _ := resp.Request.Context().Value(gateDevicePrefKey).(string); prefix != "" {
 				if loc := resp.Header.Get("Location"); loc != "" {
-					resp.Header.Set("Location", rewriteDeviceLocation(loc, prefix, resp.Request.Host))
+					resp.Header.Set("Location", rewriteDeviceLocation(loc, prefix, resp.Request.Host, resp.Request.URL.Path))
 				}
 			}
 			if resp.StatusCode == http.StatusMisdirectedRequest {

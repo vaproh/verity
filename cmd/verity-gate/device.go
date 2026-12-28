@@ -284,7 +284,7 @@ func redactDevicePath(path string) string {
 	return "/d/redacted"
 }
 
-func rewriteDeviceLocation(loc, prefix, reqHost string) string {
+func rewriteDeviceLocation(loc, prefix, reqHost, reqPath string) string {
 	if loc == "" || prefix == "" {
 		return loc
 	}
@@ -295,7 +295,26 @@ func rewriteDeviceLocation(loc, prefix, reqHost string) string {
 		return prefix + loc
 	}
 	u, err := url.Parse(loc)
-	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+	if err != nil {
+		return loc
+	}
+	// Relative upstream redirects (e.g. Jellyfin "/" -> "web/") resolve
+	// against the stripped upstream path before taking the device prefix.
+	if u.Scheme == "" && u.Host == "" {
+		if u.Path == "" && u.RawQuery == "" && u.Fragment == "" {
+			return loc
+		}
+		if reqPath == "" || !strings.HasPrefix(reqPath, "/") {
+			reqPath = "/"
+		}
+		resolved := (&url.URL{Path: reqPath}).ResolveReference(u)
+		if hasLocationPrefix(resolved.Path, prefix) {
+			return resolved.String()
+		}
+		resolved.Path = prefix + resolved.Path
+		return resolved.String()
+	}
+	if u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return loc
 	}
 	if !sameHostname(u.Host, reqHost) {

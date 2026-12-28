@@ -80,6 +80,9 @@ const en = {
   cogOrderPrompt: "Click the targets in the order instructed",
   cogCountPrompt: "Count the objects in the image",
   cogChoosePrompt: "Select the option that matches",
+  cogSliderPrompt: "Slide the puzzle piece into the matching gap.",
+  cogSliderLabel: "Piece position",
+  cogSliderGroup: "Fit the puzzle piece",
   cogCountLabel: "Count answer",
   cogRemovePoint: "Remove point {n}",
 };
@@ -166,6 +169,9 @@ const hi: Record<StringKey, string> = {
   cogOrderPrompt: "निर्देशित क्रम में लक्ष्यों पर क्लिक करें",
   cogCountPrompt: "छवि में वस्तुओं की गणना करें",
   cogChoosePrompt: "मेल खाता विकल्प चुनें",
+  cogSliderPrompt: "पहेली के टुकड़े को मिलते खाँचे में सरकाएँ।",
+  cogSliderLabel: "टुकड़े की स्थिति",
+  cogSliderGroup: "पहेली का टुकड़ा फ़िट करें",
   cogCountLabel: "गणना उत्तर",
   cogRemovePoint: "बिंदु {n} हटाएँ",
 };
@@ -250,6 +256,9 @@ const es: Record<StringKey, string> = {
   cogOrderPrompt: "Haz clic en los objetivos en el orden indicado",
   cogCountPrompt: "Cuenta los objetos de la imagen",
   cogChoosePrompt: "Selecciona la opción que coincide",
+  cogSliderPrompt: "Desliza la pieza del rompecabezas hasta el hueco correspondiente.",
+  cogSliderLabel: "Posición de la pieza",
+  cogSliderGroup: "Encaja la pieza del rompecabezas",
   cogCountLabel: "Respuesta de recuento",
   cogRemovePoint: "Quitar punto {n}",
 };
@@ -334,6 +343,9 @@ const fr: Record<StringKey, string> = {
   cogOrderPrompt: "Cliquez sur les cibles dans l’ordre indiqué",
   cogCountPrompt: "Comptez les objets dans l’image",
   cogChoosePrompt: "Sélectionnez l’option correspondante",
+  cogSliderPrompt: "Faites glisser la pièce du puzzle dans l’emplacement correspondant.",
+  cogSliderLabel: "Position de la pièce",
+  cogSliderGroup: "Placez la pièce du puzzle",
   cogCountLabel: "Réponse au comptage",
   cogRemovePoint: "Supprimer le point {n}",
 };
@@ -418,6 +430,9 @@ const de: Record<StringKey, string> = {
   cogOrderPrompt: "Klicke die Ziele in der angegebenen Reihenfolge an",
   cogCountPrompt: "Zähle die Objekte im Bild",
   cogChoosePrompt: "Wähle die passende Option aus",
+  cogSliderPrompt: "Schiebe das Puzzleteil in die passende Lücke.",
+  cogSliderLabel: "Position des Teils",
+  cogSliderGroup: "Puzzleteil einpassen",
   cogCountLabel: "Zählantwort",
   cogRemovePoint: "Punkt {n} entfernen",
 };
@@ -502,6 +517,9 @@ const pt: Record<StringKey, string> = {
   cogOrderPrompt: "Clique nos alvos na ordem indicada",
   cogCountPrompt: "Conte os objetos na imagem",
   cogChoosePrompt: "Selecione a opção correspondente",
+  cogSliderPrompt: "Deslize a peça do quebra-cabeça até a lacuna correspondente.",
+  cogSliderLabel: "Posição da peça",
+  cogSliderGroup: "Encaixe a peça do quebra-cabeça",
   cogCountLabel: "Resposta da contagem",
   cogRemovePoint: "Remover ponto {n}",
 };

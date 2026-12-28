@@ -69,8 +69,8 @@ type TriggerMode = "inline" | "floating";
 type UiState = "loading" | "idle" | "challenge" | "success" | "expired" | "exhausted" | "error";
 type RetryAction = "create" | "verify";
 type PqOutcome = { ok: true; answer: string } | { ok: false; reason: "cancelled" | "unavailable" | "failed" };
-type CogFamily = "hidden_clicks" | "path_trace" | "rotate_match" | "click_order" | "dot_count" | "block_fit";
-type CogKind = "points" | "point" | "rotate" | "order" | "count" | "choose";
+type CogFamily = "hidden_clicks" | "path_trace" | "rotate_match" | "click_order" | "dot_count" | "block_fit" | "slider_fit";
+type CogKind = "points" | "point" | "rotate" | "order" | "count" | "choose" | "slider";
 type CogPoint = [number, number];
 interface CogStep {
   family: CogFamily;
@@ -79,10 +79,13 @@ interface CogStep {
   image: string;
   reference?: string;
   options?: string[];
+  piece?: string;
+  piece_width?: number;
+  piece_height?: number;
   width: number;
   height: number;
 }
-type CogStepAnswer = { points: CogPoint[] } | { angle: number } | { count: number } | { choice: number };
+type CogStepAnswer = { points: CogPoint[] } | { angle: number } | { count: number } | { choice: number } | { x: number };
 
 interface ServerConfig {
   widget?: Record<string, unknown>;
@@ -469,6 +472,7 @@ class Widget implements VerityInstance {
   private cogPoints: CogPoint[] = [];
   private cogAngle = 0;
   private cogChoice = -1;
+  private cogSlider = 0;
 
   constructor(host: HTMLElement, options: VerityOptions) {
     this.el = host;
@@ -1202,7 +1206,8 @@ class Widget implements VerityInstance {
             family !== "rotate_match" &&
             family !== "click_order" &&
             family !== "dot_count" &&
-            family !== "block_fit"
+            family !== "block_fit" &&
+            family !== "slider_fit"
           ) {
             return null;
           }
@@ -1217,6 +1222,8 @@ class Widget implements VerityInstance {
               ? "order"
               : family === "dot_count"
               ? "count"
+              : family === "slider_fit"
+              ? "slider"
               : "choose";
           if (s.kind !== undefined && s.kind !== kind) return null;
           const image = safeMediaUrl(s.image, "image", this.apiRoot);
@@ -1238,6 +1245,24 @@ class Widget implements VerityInstance {
               options.push(url);
             }
             steps.push({ family, kind, prompt, image, options, width, height });
+          } else if (family === "slider_fit") {
+            const piece = safeMediaUrl(s.piece, "image", this.apiRoot);
+            if (!piece) return null;
+            if (!Number.isInteger(Number(s.piece_width)) || !Number.isInteger(Number(s.piece_height))) return null;
+            const pieceWidth = toPosInt(s.piece_width);
+            const pieceHeight = toPosInt(s.piece_height);
+            if (!pieceWidth || !pieceHeight || pieceWidth < 24 || pieceHeight < 24 || pieceWidth > width || pieceHeight > height) return null;
+            steps.push({
+              family,
+              kind,
+              prompt,
+              image,
+              piece,
+              piece_width: pieceWidth,
+              piece_height: pieceHeight,
+              width,
+              height,
+            });
           } else {
             steps.push({ family, kind, prompt, image, width, height });
           }
@@ -1276,6 +1301,7 @@ class Widget implements VerityInstance {
     this.cogPoints = [];
     this.cogAngle = 0;
     this.cogChoice = -1;
+    this.cogSlider = 0;
     this.verifying = false;
     this.hadFocusForVerify = false;
     this.audioPlaying = false;
@@ -1445,9 +1471,14 @@ class Widget implements VerityInstance {
     if (this.destroyed || this.floatOpen || this.closing) return;
     this.floatOpen = true;
     this.render();
-    const target = this.root.querySelector<HTMLElement>(
-      '.v-float-panel [data-act="start"], .v-float-panel input.v-input, .v-float-panel .v-tile, .v-float-panel .v-cog-stage, .v-float-panel .v-cog-slider, .v-float-panel .v-cog-opt, .v-float-panel [data-act="error-retry"]'
-    );
+    const panel = this.root.querySelector<HTMLElement>(".v-float-panel");
+    let target: HTMLElement | null = null;
+    if (panel) {
+      for (const sel of ['[data-act="start"]', ".v-cog-slider", "input.v-input", ".v-tile", ".v-cog-stage", ".v-cog-opt", '[data-act="error-retry"]']) {
+        target = panel.querySelector<HTMLElement>(sel);
+        if (target) break;
+      }
+    }
     if (target) this.focusEl(target);
     else this.focusRoot();
   }
@@ -2051,7 +2082,19 @@ class Widget implements VerityInstance {
     return { step: steps[index], index, total: steps.length };
   }
 
+  private cogSliderFraction(step: CogStep): number {
+    const w = step.width || 1;
+    const pw = step.piece_width || 0;
+    const raw = Math.round(Number(this.cogSlider));
+    const t = Math.max(0, Math.min(1000, isFinite(raw) ? raw : 0)) / 1000;
+    const x = (pw / 2 + t * (w - pw)) / w;
+    return Math.max(0, Math.min(1, x));
+  }
+
   private cogStepAnswer(step: CogStep): CogStepAnswer | undefined {
+    if (step.kind === "slider") {
+      return { x: this.cogSliderFraction(step) };
+    }
     if (step.kind === "rotate") {
       const n = Math.round(Number(this.cogAngle));
       return { angle: isFinite(n) ? Math.max(0, Math.min(359, n)) : 0 };
@@ -2104,6 +2147,44 @@ class Widget implements VerityInstance {
 
   private cogStepHtml(step: CogStep): string {
     const dis = this.verifying ? " disabled" : "";
+    if (step.kind === "slider") {
+      const t = Math.max(0, Math.min(1000, Math.round(Number(this.cogSlider)) || 0));
+      const frac = this.cogSliderFraction(step);
+      const pw = step.piece_width || 0;
+      const style =
+        "left:" +
+        frac * 100 +
+        "%;width:" +
+        (pw / (step.width || 1)) * 100 +
+        "%;transform:translate(-50%,-50%)";
+      return (
+        '<div class="v-cog-click"><div class="v-cog-stage v-cog-slider-stage" role="group" aria-label="' +
+        esc(this.t("cogSliderGroup")) +
+        '"><img class="v-cog-img" src="' +
+        esc(step.image) +
+        '" alt="' +
+        esc(this.t("cogImageAlt")) +
+        '" width="' +
+        step.width +
+        '" height="' +
+        step.height +
+        '" draggable="false"><img class="v-cog-piece" src="' +
+        esc(step.piece || "") +
+        '" alt="" width="' +
+        pw +
+        '" height="' +
+        (step.piece_height || 0) +
+        '" draggable="false" style="' +
+        style +
+        '"></div><div class="v-cog-slider-row"><input class="v-cog-slider" type="range" min="0" max="1000" step="1" value="' +
+        t +
+        '" aria-label="' +
+        esc(this.t("cogSliderLabel")) +
+        '"' +
+        dis +
+        "></div></div>"
+      );
+    }
     if (step.kind === "rotate") {
       const d = Math.hypot(step.width, step.height) || 1;
       const wp = ((step.width / d) * 100).toFixed(2) + "%";
@@ -2229,6 +2310,8 @@ class Widget implements VerityInstance {
         ? "cogOrderPrompt"
         : step.family === "dot_count"
         ? "cogCountPrompt"
+        : step.family === "slider_fit"
+        ? "cogSliderPrompt"
         : "cogChoosePrompt";
     const prompt = step.prompt.trim() ? step.prompt : this.t(fallback);
     const dis = this.verifying ? " disabled" : "";
@@ -2641,6 +2724,7 @@ class Widget implements VerityInstance {
     this.cogPoints = [];
     this.cogAngle = 0;
     this.cogChoice = -1;
+    this.cogSlider = 0;
     if (this.inlineError) this.clearInlineError();
     this.render();
     this.focusChallenge();
@@ -2651,7 +2735,22 @@ class Widget implements VerityInstance {
     const ch = this.challenge;
     if (this.verifying || !ch || ch.type !== "cognitive" || this.state !== "challenge") return;
     const info = this.cogStep();
-    if (!info || info.step.kind !== "rotate") return;
+    if (!info) return;
+    if (info.step.kind === "slider") {
+      const raw = Math.round(Number(input.value));
+      const n = isFinite(raw) ? Math.max(0, Math.min(1000, raw)) : 0;
+      this.cogSlider = n;
+      if (input.value !== String(n)) input.value = String(n);
+      const piece = this.root.querySelector<HTMLImageElement>(".v-cog-piece");
+      if (piece) {
+        piece.style.left = this.cogSliderFraction(info.step) * 100 + "%";
+        piece.style.transform = "translate(-50%,-50%)";
+      }
+      if (this.inlineError) this.clearInlineError();
+      this.syncControls();
+      return;
+    }
+    if (info.step.kind !== "rotate") return;
     const raw = Math.round(Number(input.value));
     const n = isFinite(raw) ? Math.max(0, Math.min(359, raw)) : 0;
     this.cogAngle = n;
@@ -2727,8 +2826,13 @@ class Widget implements VerityInstance {
   }
 
   private focusChallenge(): void {
-    const el = this.root.querySelector<HTMLElement>("input.v-input, .v-tile, .v-cog-stage, .v-cog-slider, .v-cog-opt");
-    if (el) this.focusEl(el);
+    for (const sel of [".v-cog-slider", "input.v-input", ".v-tile", ".v-cog-stage", ".v-cog-opt"]) {
+      const el = this.root.querySelector<HTMLElement>(sel);
+      if (el) {
+        this.focusEl(el);
+        return;
+      }
+    }
   }
 
   private focusAction(sel: string): void {

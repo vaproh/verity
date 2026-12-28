@@ -231,6 +231,8 @@ export const BASE_CSS = `
 .v-cog-stage{position:relative;display:block;width:100%;max-width:100%;margin:0;border-radius:calc(var(--rad)*.62);overflow:hidden;background:var(--in-bg);box-shadow:0 0 0 1px var(--bd);cursor:crosshair;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 .v-cog-stage:focus-visible{outline:2px solid var(--p);outline-offset:2px}
 .v-cog-img{display:block;width:100%;height:auto;max-width:100%;pointer-events:none;user-select:none;-webkit-user-select:none;-webkit-user-drag:none}
+.v-cog-slider-stage{cursor:default}
+.v-cog-piece{position:absolute;top:50%;display:block;max-width:none;height:auto;pointer-events:none;user-select:none;-webkit-user-select:none;-webkit-user-drag:none;transform:translate(-50%,-50%);filter:drop-shadow(0 2px 6px rgba(0,0,0,.35))}
 .v-cog-pins{position:absolute;inset:0;pointer-events:none}
 .v-cog-pin{position:absolute;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;margin:0;transform:translate(-50%,-50%);border:2px solid #fff;border-radius:50%;background:var(--p);color:var(--on-p);font-family:inherit;font-size:12.5px;font-weight:700;line-height:1;cursor:pointer;pointer-events:auto;appearance:none;-webkit-appearance:none;box-shadow:0 2px 6px rgba(0,0,0,.35);touch-action:manipulation}
 .v-cog-pin:not(:disabled):hover{transform:translate(-50%,-50%) scale(1.08)}

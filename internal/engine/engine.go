@@ -1225,14 +1225,29 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 		strength string
 		perr     error
 	)
-	if forced != "" && forced != "auto" {
-		if fp, fs, ok := e.selectForcedProvider(cfg, forced, bandAction); ok {
-			provider, strength = fp, fs
+	// The audio accessibility alternative may switch any interactive/strong
+	// challenge to audio when enabled, including forced strong/cognitive paths.
+	// (selectProvider already honours preferred_type="audio" in the adaptive
+	// path; this also covers explicit force_challenge and first-visit forcing.)
+	if req.PreferredType == domain.ProviderAudio && cfg.Challenge.AudioAlternative {
+		if ap, ok := e.registry.Get(domain.ProviderAudio); ok {
+			provider = ap
+			strength = providers.StrengthInteractive
+			if bandAction == domain.BandStrong {
+				strength = providers.StrengthStrong
+			}
+		}
+	}
+	if provider == nil {
+		if forced != "" && forced != "auto" {
+			if fp, fs, ok := e.selectForcedProvider(cfg, forced, bandAction); ok {
+				provider, strength = fp, fs
+			} else {
+				provider, strength, perr = e.selectProvider(cfg, bandAction, req.PreferredType)
+			}
 		} else {
 			provider, strength, perr = e.selectProvider(cfg, bandAction, req.PreferredType)
 		}
-	} else {
-		provider, strength, perr = e.selectProvider(cfg, bandAction, req.PreferredType)
 	}
 	if perr != nil {
 		e.log.Error("provider selection failed", "error", perr)

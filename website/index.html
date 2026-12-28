@@ -4,19 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Verity v3 — post-quantum-first, agent-hardened CAPTCHA in one Go binary</title>
-<meta name="description" content="Post-quantum-first, agent-hardened, self-hosted CAPTCHA in one 18.9 MB Go binary: SHA3-512, Argon2id PoW, ML-KEM-1024/ML-DSA strict TLS, explainable risk + policy rules, six challenge providers, 29 KiB widget. No external services.">
+<meta name="description" content="Post-quantum-first, agent-hardened, self-hosted CAPTCHA in one 18.9 MB Go binary: SHA3-512, Argon2id PoW, ML-KEM-1024/ML-DSA strict TLS, explainable risk + policy rules, six challenge providers, 30 KiB widget. No external services.">
 <meta name="verity-arena-endpoint" content="https://verity.vaproh.space/api/v1/arena/stats">
 <meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101114" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Verity">
 <meta property="og:title" content="Verity v3 — post-quantum-first, agent-hardened CAPTCHA">
-<meta property="og:description" content="One Go binary. Post-quantum-first v3 crypto. Six challenge types. A 29 KiB widget + lazy 12 KB Argon2id wasm. Strict pq-strict TLS, explicit non-PQ compat opt-in, ordered policy rules — zero external services.">
+<meta property="og:description" content="One Go binary. Post-quantum-first v3 crypto. Six challenge types. A 30 KiB widget + lazy 12 KB Argon2id wasm. Strict pq-strict TLS, explicit non-PQ compat opt-in, ordered policy rules — zero external services.">
 <meta property="og:url" content="https://vaproh.github.io/verity/">
 <meta property="og:image" content="https://vaproh.github.io/verity/assets/img/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Verity v3 — post-quantum-first CAPTCHA">
-<meta name="twitter:description" content="One Go binary. Post-quantum-first SHA3-512 / Argon2id / ML-DSA / ML-KEM. Six challenge types. 29 KiB widget. Explainable risk + policy rules. No external services.">
+<meta name="twitter:description" content="One Go binary. Post-quantum-first SHA3-512 / Argon2id / ML-DSA / ML-KEM. Six challenge types. 30 KiB widget. Explainable risk + policy rules. No external services.">
 <meta name="twitter:image" content="https://vaproh.github.io/verity/assets/img/og.png">
 <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml">
 <link rel="preload" href="assets/fonts/LibertinusSerif-Semibold.woff2" as="font" type="font/woff2" crossorigin>
@@ -112,7 +112,7 @@
           <div class="spec-row"><dt>Binary</dt><dd>18.88 <small>MB</small></dd></div>
           <div class="spec-row"><dt>Idle memory</dt><dd>22.2 <small>MB RSS</small></dd></div>
           <div class="spec-row"><dt>Passive flow</dt><dd>817 <small>flows/s</small></dd></div>
-          <div class="spec-row"><dt>Widget JS</dt><dd>29.39 <small>KiB gzip</small> + 4.61 <small>KiB wasm</small></dd></div>
+          <div class="spec-row"><dt>Widget JS</dt><dd>30.43 <small>KiB gzip</small> + 4.61 <small>KiB wasm</small></dd></div>
           <div class="spec-row"><dt>Challenge providers</dt><dd>5</dd></div>
           <div class="spec-row"><dt>Runtime dependencies</dt><dd>0</dd></div>
         </dl>
@@ -659,7 +659,7 @@
           <button type="button" class="shot-btn" data-full="assets/img/widget-states.webp" data-caption="Widget states — a verified success card, a matching-pairs image challenge popup and an arithmetic challenge popup in dark mode." aria-label="Enlarge screenshot: Widget states">
             <img src="assets/img/widget-states.webp" alt="Three Verity widget views: a verified success card, a matching-pairs image challenge opened in a popup, and an arithmetic challenge popup in dark mode." width="1200" height="358" loading="lazy" decoding="async">
           </button>
-          <figcaption><span class="fig-no mono">Fig. 7</span><h3>Widget states</h3><p>Verified success, a matching-pairs image challenge popup and an arithmetic challenge popup in dark mode. The widget is 29.39 KiB gzipped JS plus a lazy 4.61 KiB WASM module, Shadow DOM isolated and keyboard-first.</p></figcaption>
+          <figcaption><span class="fig-no mono">Fig. 7</span><h3>Widget states</h3><p>Verified success, a matching-pairs image challenge popup and an arithmetic challenge popup in dark mode. The widget is 30.43 KiB gzipped JS plus a lazy 4.61 KiB WASM module, Shadow DOM isolated and keyboard-first.</p></figcaption>
         </figure>
       </div>
     </div>
@@ -834,9 +834,9 @@ app = VerityWSGIMiddleware(
           <p>1,634 HTTP requests per second end to end (create + redeem), zero errors, zero unexpected challenges.</p>
         </div>
         <div class="stat">
-          <span class="stat-num">29.39 <small>KiB</small></span>
+          <span class="stat-num">30.43 <small>KiB</small></span>
           <span class="stat-label mono">widget JS gzip + 4.61 KiB wasm</span>
-          <p>108.27 KiB / 110,864 bytes raw JS — six locales, embedded CSS, popup + floating trigger, animations and the Argon2id wasm loader. Lazy <code>widget-pq.wasm</code> is 12.32 KB raw / 4.61 KiB gzip. Build fails above 35 KB gzipped JS.</p>
+          <p>113.73 KiB / 116,461 bytes raw JS — six locales, embedded CSS, popup + floating trigger, animations and the Argon2id wasm loader. Lazy <code>widget-pq.wasm</code> is 12.32 KB raw / 4.61 KiB gzip. Build fails above 35 KB gzipped JS.</p>
         </div>
       </div>
 
@@ -851,7 +851,7 @@ app = VerityWSGIMiddleware(
             <tr><th scope="row">Token verification <code>POST /api/v1/siteverify</code></th><td class="mono" data-label="Target">p95 &lt; 10 ms</td><td data-label="Measured"><strong>0.90 ms/op</strong> sequential; 17 ms p50 / 61 ms p95 at 50 workers (earlier load run)</td></tr>
             <tr><th scope="row">Challenge creation <code>POST /api/v1/challenges</code></th><td class="mono" data-label="Target">p95 &lt; 30 ms</td><td data-label="Measured"><strong>1.88–2.10 ms/op</strong> sequential; 30 ms p50 / 74 ms p95 at 50 workers (earlier load run)</td></tr>
             <tr><th scope="row">Passive flow under load (create → redeem)</th><td class="mono" data-label="Target">—</td><td data-label="Measured"><strong>817 flows/s</strong> at 50 concurrent workers, 0 errors in 15 s (earlier v1/v2 host run)</td></tr>
-            <tr><th scope="row">Dashboard JS + CSS, gzipped</th><td class="mono" data-label="Target">—</td><td data-label="Measured">94.38 KiB JS + 20.20 KiB CSS gzip; fonts 525 KiB on disk</td></tr>
+            <tr><th scope="row">Dashboard JS + CSS, gzipped</th><td class="mono" data-label="Target">—</td><td data-label="Measured">94.66 KiB JS + 20.28 KiB CSS gzip; fonts 525 KiB on disk</td></tr>
           </tbody>
         </table>
       </div>

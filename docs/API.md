@@ -142,7 +142,7 @@ Public payloads by provider (`challenge.payload`):
 | `image` | `{"mode":"select_category"\|"odd_one_out"\|"pairs","category":"animals","prompt":"...","columns":3,"tiles":[{"id":"t0","image":"/api/v1/assets/ast_.../image"}]}` | array of selected tile ids |
 | `text` | `{"image":"data:image/png;base64,...","width":260,"height":84,"prompt":"..."}` | string, case-insensitive |
 | `audio` | `{"audio":"data:audio/wav;base64,...","language":"en","length":5,"prompt":"..."}` | digit string |
-| `cognitive` | `{"steps":[{"family":"hidden_clicks","kind":"points","prompt":"...","image":"data:image/png;base64,...","width":420,"height":300},…]}` | `{"steps":[{"points":[[x,y],…]}]}` for click steps, `{"steps":[{"angle":95}]}` for rotation; `x`,`y` normalized 0..1, max 2 steps |
+| `cognitive` | `{"steps":[{"family":"hidden_clicks","kind":"points","prompt":"...","image":"data:image/png;base64,...","width":420,"height":300},…]}` | `{"steps":[{"points":[[x,y],…]}]}` for click/ordered/point steps, `{"steps":[{"count":5}]}` for counting, `{"steps":[{"choice":2}]}` for pattern choice, `{"steps":[{"angle":95}]}` for rotation; `x`,`y` normalized 0..1, max 2 steps |
 
 Proof of work (`argon2id-memory-bound-v1`): `difficulty` is the Argon2id
 memory-cost exponent (validation range 4..12, default 8 = 16 MiB, 2 passes,
@@ -168,8 +168,11 @@ Cognitive puzzles (provider `cognitive`):
 - `hidden_clicks` (`kind: "points"`): a raster scene with overlapping stylized cat faces; click every **visible** eye. The public payload never contains target coordinates or a target count. `answer` is `{"steps":[{"points":[[x,y],…]}]}` with normalized image coordinates.
 - `path_trace` (`kind: "point"`): four crossing colored paths from START to endpoints; follow the named color and click its end dot. `points` has exactly one normalized coordinate.
 - `rotate_match` (`kind: "rotate"`): an asymmetric pattern pre-rotated by a random angle plus an upright `reference` data URI; drag the 0–359° slider until the subject matches. `answer` is `{"steps":[{"angle":95}]}`; tolerance is ±7°.
-- `steps` contains 1 or 2 puzzles. Adaptive chaining raises it to 2 in the strong band, under suspicious browser telemetry, after a policy `harder`/escalated traffic mode, or when a verified client is past its cheap-token quota. All steps share the challenge state and attempts; every step must be correct. Images are PNG data URIs rasterized server-side, generated fresh per challenge from the install/PQ PRNG with no semantic DOM or asset IDs.
-- `challenge.cognitive` config: `families` (subset of `hidden_clicks`, `path_trace`, `rotate_match`; empty = all), `chain` (`1` or `2`, default `1`; the engine may raise it to 2), `max_attempts` 1–5 (default 3).
+- `click_order` (`kind: "order"`): scattered shapes; the prompt names a shape and direction (`smallest to largest` or reverse). Click the matching shapes in order. `answer` is `{"steps":[{"points":[[x,y],…]}]}` in click order; tolerance is 18 px per point and the count/order must be exact.
+- `dot_count` (`kind: "count"`): many colored shapes with some target shapes completely covered by opaque foreground shapes; the prompt asks how many of a named color+shape are visible. `answer` is `{"steps":[{"count":5}]}` (non-negative integer, exact).
+- `block_fit` (`kind: "choose"`): a 3×3 visual matrix with one missing cell (pattern of 3 shapes × 3 colors, Latin-square style) and four `options` image choices; click the completing tile. `answer` is `{"steps":[{"choice":2}]}` (zero-based index into `options`); public JSON never contains the correct index.
+- `steps` contains 1 or 2 puzzles, mixing families freely. Adaptive chaining raises it to 2 in the strong band, under suspicious browser telemetry, after a policy `harder`/escalated traffic mode, or when a verified client is past its cheap-token quota. All steps share the challenge state and attempts; every step must be correct. Images are PNG data URIs rasterized server-side, generated fresh per challenge with crypto randomness (shapes, colors, positions, prompt direction and answer values vary every time) with no semantic DOM labels or asset IDs.
+- `challenge.cognitive` config: `families` (subset of `hidden_clicks`, `path_trace`, `rotate_match`, `click_order`, `dot_count`, `block_fit`; empty = all six, at most 6 unique entries), `chain` (`1` or `2`, default `1`; the engine may raise it to 2), `max_attempts` 1–5 (default 3).
 
 ### `POST /api/v1/challenges/{id}/verify`
 
@@ -215,7 +218,7 @@ Serves a built-in or uploaded image (`image/png`, `image/jpeg` or `image/webp`) 
 
 ### `GET /widget.js`, `GET /api/v1/widget.js`, `GET /widget.css`, `GET /api/v1/widget.css`, `GET /widget-pq.wasm`
 
-The embeddable widget runtime (`widget.js`, 108.27 KiB / 110,864 bytes raw / 29.39 KiB gzip), its optional standalone stylesheet (`widget.css`, 648 B raw) and the lazy Argon2id proof-of-work WebAssembly module (`widget-pq.wasm`, 12.32 KB raw / 4.61 KiB gzip). `widget-pq.wasm` is served at `/widget-pq.wasm`, `/api/v1/widget-pq.wasm` and under `/v/<alias>/widget-pq.wasm`, `/v/<alias>/api/v1/widget-pq.wasm`. The widget fetches the module lazily on the first ticket/PoW solve; serve it from the same origin as `widget.js`.
+The embeddable widget runtime (`widget.js`, 113.73 KiB / 116,461 bytes raw / 30.43 KiB gzip), its optional standalone stylesheet (`widget.css`, 648 B raw) and the lazy Argon2id proof-of-work WebAssembly module (`widget-pq.wasm`, 12.32 KB raw / 4.61 KiB gzip). `widget-pq.wasm` is served at `/widget-pq.wasm`, `/api/v1/widget-pq.wasm` and under `/v/<alias>/widget-pq.wasm`, `/v/<alias>/api/v1/widget-pq.wasm`. The widget fetches the module lazily on the first ticket/PoW solve; serve it from the same origin as `widget.js`.
 
 ## Admin endpoints
 

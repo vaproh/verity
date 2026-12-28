@@ -194,13 +194,18 @@ All public routes are registered both at their original root paths and under `/v
 
 ### Vision-agent-resistant strong challenges
 
-The `cognitive` provider (`internal/providers/cognitive`) generates fresh raster PNG puzzles per challenge instead of picking from a fixed image corpus. Three families target fine-grained localization, counting, topology and interactive orientation:
+The `cognitive` provider (`internal/providers/cognitive`) generates fresh raster PNG puzzles per challenge instead of picking from a fixed image corpus. Six families target fine-grained localization, counting, topology, ordering, pattern reasoning and interactive orientation:
 
 - `hidden_clicks` — click every visible eye on overlapping stylized cat faces (targets hidden by later faces are not counted).
 - `path_trace` — follow one named-color Bézier path through crossings and click its endpoint.
 - `rotate_match` — rotate a pre-rotated asymmetric tile with a slider until it matches the upright reference.
+- `click_order` — click scattered matching shapes in smallest-to-largest (or reverse) order; decoys and layout/color/size vary every time.
+- `dot_count` — count visible target color+shape among decoys and opaque foreground occluders that completely hide some targets; target color/shape/count vary each instance.
+- `block_fit` — choose the tile that completes a 3×3 shape/color pattern matrix from four randomized tile options; matrix rule, palette and missing cell vary.
 
-Public payloads carry only `steps[]` with prompts and PNG data URIs (plus `reference` for rotation); seeds, answer coordinates, target counts and angles stay in the server-side challenge payload. The widget renders click markers or the rotation slider in the existing challenge popup, chains steps with a Next button, and submits `{"steps":[...]}`. A two-step chain asks two independent puzzles in one challenge (`challenge.cognitive.chain`, max 2); the engine raises the chain from 1 to 2 when the request is strong-band/suspicious, a policy makes it harder, or a verified client has spent its cheap-token quota. The block band still wins before puzzle selection. All strong-order defaults now lead with `cognitive` (`["cognitive","image","text"]`); operators can remove it or restrict families, and the audio alternative remains available for accessibility. Static image, text and audio providers are unchanged and still act as fallbacks when the cognitive provider is not registered or image assets are unusable.
+All six are generated fresh from crypto randomness (no fixed answer corpus), and mixed-family 1–2 step chains are supported.
+
+Public payloads carry only `steps[]` with prompts, PNG data URIs (plus `reference` for rotation and randomized `options` images for pattern choice); seeds, answer coordinates, target counts, choices and angles stay in the server-side challenge payload. The widget renders click markers, ordered pins, count input, option tiles or the rotation slider in the existing challenge popup, chains steps with a Next button, and submits `{"steps":[...]}`. A two-step chain asks two independent puzzles in one challenge (`challenge.cognitive.chain`, max 2); the engine raises the chain from 1 to 2 when the request is strong-band/suspicious, a policy makes it harder, or a verified client has spent its cheap-token quota. The block band still wins before puzzle selection. All strong-order defaults now lead with `cognitive` (`["cognitive","image","text"]`); operators can remove it or restrict families, and the audio alternative remains available for accessibility. Static image, text and audio providers are unchanged and still act as fallbacks when the cognitive provider is not registered or image assets are unusable.
 
 ### Native/mobile/TV apps without app changes
 

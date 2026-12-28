@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -72,5 +73,157 @@ func TestCognitiveChallengeRoundTrip(t *testing.T) {
 	resp, data = a.json("POST", "/api/v1/challenges/"+ch2["id"].(string)+"/verify", map[string]any{"answer": map[string]any{"steps": []any{map[string]any{"points": [][]float64{{0.01, 0.01}}}}}, "session": session2}, map[string]string{"X-Verity-Session": session2})
 	if resp.StatusCode != http.StatusOK || decode(t, data)["status"] != "failed" {
 		t.Fatalf("wrong point status=%d body=%s", resp.StatusCode, data)
+	}
+}
+
+func cognitiveSecretSteps(t *testing.T, a *apiTest, challengeID string) []map[string]any {
+	t.Helper()
+	ch, err := a.store.GetChallenge(context.Background(), challengeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sec struct {
+		Steps []map[string]any `json:"steps"`
+	}
+	if err := json.Unmarshal(ch.Payload, &sec); err != nil || len(sec.Steps) == 0 {
+		t.Fatalf("secret = %s, err=%v", ch.Payload, err)
+	}
+	return sec.Steps
+}
+
+func TestCognitiveOrderCountChoiceRoundTrip(t *testing.T) {
+	a := newAPITestWithProviders(t, func(c *config.Config) { c.Env = "development" }, cognitive.New())
+	csrf := a.login()
+	for _, fam := range []string{"click_order", "dot_count", "block_fit"} {
+		t.Run(fam, func(t *testing.T) {
+			site := a.createSite(csrf, "cognitive-"+fam, map[string]any{
+				"challenge": map[string]any{
+					"force_challenge": "cognitive",
+					"cognitive":       map[string]any{"families": []string{fam}, "chain": 1, "max_attempts": 3},
+				},
+			})
+			payload := chromePayload(site.PublicKey)
+			payload["action"] = "signup"
+			resp, data := a.json("POST", "/api/v1/challenges", payload, chromeHeaders("https://app.example.com"))
+			expectStatus(t, resp, data, 200)
+			m := decode(t, data)
+			if m["status"] != "challenge" {
+				t.Fatalf("status = %s", data)
+			}
+			ch := m["challenge"].(map[string]any)
+			if ch["type"] != "cognitive" {
+				t.Fatalf("type = %v", ch["type"])
+			}
+			pubPayload, _ := json.Marshal(ch["payload"])
+			var pm struct {
+				Steps []map[string]json.RawMessage `json:"steps"`
+			}
+			if err := json.Unmarshal(pubPayload, &pm); err != nil || len(pm.Steps) != 1 {
+				t.Fatalf("public payload structure: %s", pubPayload)
+			}
+			for key := range pm.Steps[0] {
+				switch key {
+				case "family", "kind", "prompt", "image", "reference", "width", "height", "options":
+				default:
+					t.Fatalf("public payload has unexpected key %q", key)
+				}
+			}
+			steps := cognitiveSecretSteps(t, a, ch["id"].(string))
+			st := steps[0]
+			var stepAnswer map[string]any
+			switch fam {
+			case "click_order":
+				targets, ok := st["targets"].([]any)
+				if !ok || len(targets) < 3 {
+					t.Fatalf("bad targets: %v", st["targets"])
+				}
+				pts := make([][]float64, 0, len(targets))
+				w, h := float64(st["width"].(float64)), float64(st["height"].(float64))
+				for _, raw := range targets {
+					pair := raw.([]any)
+					pts = append(pts, []float64{pair[0].(float64) / w, pair[1].(float64) / h})
+				}
+				stepAnswer = map[string]any{"points": pts}
+			case "dot_count":
+				stepAnswer = map[string]any{"count": st["count"]}
+			case "block_fit":
+				stepAnswer = map[string]any{"choice": st["choice"]}
+			}
+			session := m["session"].(string)
+			resp, data = a.json("POST", "/api/v1/challenges/"+ch["id"].(string)+"/verify", map[string]any{"answer": map[string]any{"steps": []any{stepAnswer}}, "session": session}, map[string]string{"X-Verity-Session": session})
+			expectStatus(t, resp, data, 200)
+			if vm := decode(t, data); vm["status"] != "verified" || !strings.HasPrefix(vm["token"].(string), "vfy_") {
+				t.Fatalf("verify %s = %s", fam, data)
+			}
+		})
+	}
+}
+
+func TestCognitiveCrossChallengeAnswerSwapRejected(t *testing.T) {
+	a := newAPITestWithProviders(t, func(c *config.Config) { c.Env = "development" }, cognitive.New())
+	csrf := a.login()
+	site := a.createSite(csrf, "cognitive-swap", map[string]any{
+		"challenge": map[string]any{
+			"force_challenge": "cognitive",
+			"cognitive":       map[string]any{"families": []string{"dot_count"}, "chain": 1, "max_attempts": 3},
+		},
+	})
+	payload := chromePayload(site.PublicKey)
+	payload["action"] = "signup"
+	create := func() (string, string, map[string]any) {
+		resp, data := a.json("POST", "/api/v1/challenges", payload, chromeHeaders("https://app.example.com"))
+		expectStatus(t, resp, data, 200)
+		m := decode(t, data)
+		ch := m["challenge"].(map[string]any)
+		return ch["id"].(string), m["session"].(string), cognitiveSecretSteps(t, a, ch["id"].(string))[0]
+	}
+	id1, _, st1 := create()
+	_, sess2, st2 := create()
+	// Find two challenges with different counts so the answer is unambiguously wrong.
+	tries := 0
+	for fmt.Sprint(st1["count"]) == fmt.Sprint(st2["count"]) && tries < 20 {
+		_, sess2, st2 = create()
+		tries++
+	}
+	if fmt.Sprint(st1["count"]) == fmt.Sprint(st2["count"]) {
+		t.Skip("could not generate two different dot counts")
+	}
+	resp, data := a.json("POST", "/api/v1/challenges/"+id1+"/verify", map[string]any{"answer": map[string]any{"steps": []any{map[string]any{"count": st2["count"]}}}, "session": sess2}, map[string]string{"X-Verity-Session": sess2})
+	// id1 belongs to the first session; use a fresh challenge with same count answer instead if session mismatch fires.
+	if resp.StatusCode == http.StatusForbidden {
+		id3, sess3, st3 := create()
+		resp, data = a.json("POST", "/api/v1/challenges/"+id3+"/verify", map[string]any{"answer": map[string]any{"steps": []any{map[string]any{"count": st2["count"]}}}, "session": sess3}, map[string]string{"X-Verity-Session": sess3})
+		_ = st3
+		if resp.StatusCode != http.StatusOK || decode(t, data)["status"] != "failed" {
+			// Counts may coincide after regeneration; accept only if it did not verify.
+			if decode(t, data)["status"] == "verified" && fmt.Sprint(st3["count"]) != fmt.Sprint(st2["count"]) {
+				t.Fatalf("cross-challenge answer accepted: %s", data)
+			}
+		}
+	} else if resp.StatusCode != http.StatusOK || decode(t, data)["status"] == "verified" {
+		t.Fatalf("swap attempt status=%d body=%s", resp.StatusCode, data)
+	}
+}
+
+func TestCognitiveAudioAlternativeIssued(t *testing.T) {
+	a := newAPITestWithProviders(t, func(c *config.Config) { c.Env = "development" }, cognitive.New())
+	csrf := a.login()
+	site := a.createSite(csrf, "cognitive-audio-alt", map[string]any{
+		"challenge": map[string]any{
+			"force_challenge":   "cognitive",
+			"interactive_order": []string{"cognitive"},
+			"strong_order":      []string{"cognitive"},
+			"audio_alternative": true,
+		},
+	})
+	payload := chromePayload(site.PublicKey)
+	payload["action"] = "signup"
+	payload["preferred_type"] = "audio"
+	resp, data := a.json("POST", "/api/v1/challenges", payload, chromeHeaders("https://app.example.com"))
+	expectStatus(t, resp, data, 200)
+	m := decode(t, data)
+	ch, ok := m["challenge"].(map[string]any)
+	if !ok || ch["type"] != "audio" {
+		t.Fatalf("audio alternative challenge = %s", data)
 	}
 }

@@ -176,9 +176,11 @@ CAPTCHA against multimodal browser agents. The `cognitive` provider was
 introduced with three procedural puzzle families aimed at the 2025–2026
 "cognitive gap" findings (fine-grained localization, counting, topology and
 interactive orientation), then expanded to seven (`click_order`, `dot_count`,
-`block_fit`, `slider_fit` were added later in the same line) and is the first
-entry in the default strong order `["cognitive","image","text"]`. The table
-below is the original three-family set; later sections cover all seven:
+`block_fit`, `slider_fit` were added later in the same line), and in v3.2.1 to
+eight with the temporal `sequence_recall` family (design notes below); it is
+the first entry in the default strong order `["cognitive","image","text"]`.
+The table below is the original three-family set; later sections cover all
+seven measured families and then the eighth family's v3.2.1 design notes:
 
 | Family | Task | Answer kept server-side |
 |---|---|---|
@@ -187,8 +189,10 @@ below is the original three-family set; later sections cover all seven:
 | `rotate_match` | Drag a 0–359° slider until the pre-rotated asymmetric tile matches the upright reference | correct slider angle ±7° |
 
 - Every instance is generated fresh with crypto randomness and rendered to PNG
-  data URIs server-side; public payloads contain no target coordinates, counts,
-  angles, semantic DOM labels or asset IDs. Images are raster, not DOM scenes.
+  data URIs server-side (plus a one-shot animated GIF data URI for the
+  `sequence_recall` family added in v3.2.1); public payloads contain no target
+  coordinates, counts, angles, ordered tile sequences, semantic DOM labels or
+  asset IDs. Images are raster, not DOM scenes.
 - **Adaptive chains:** `challenge.cognitive.chain` defaults to 1; the engine
   raises it to 2 when the request is strong/block band, browser telemetry is
   suspicious, a policy makes it harder, or a verified client has exceeded its
@@ -197,13 +201,16 @@ below is the original three-family set; later sections cover all seven:
   verified returning humans within quota stay on one-step/PoW flows.
 - **Measured coverage (automated):** provider unit/race tests cover generated
   PNG payloads, absence of answer material in public JSON, tolerance/edge-case
-  validation, chaining and concurrency; Go API test `TestCognitiveChallengeRoundTrip`
-  exercises ticket/site creation → cognitive challenge → real answer verify →
-  token; engine test `TestCognitiveStrongSelectionAndChainEscalation` proves
-  default strong selection and suspicious-telemetry chain escalation; widget
-  71 unit + 43 Playwright tests cover click normalization, rotation transform,
-  chain Next/Verify payloads, axe zero violations, 280 px mobile overflow and
-  the dark host-theme `.v-turnstile` fix.
+  validation, chaining and concurrency (including sequence-recall GIF timing,
+  size and public-payload checks); Go API test `TestCognitiveChallengeRoundTrip`
+  and the sequence_recall round-trip test exercise ticket/site creation →
+  cognitive challenge → real answer verify → token; engine test
+  `TestCognitiveStrongSelectionAndChainEscalation` proves default strong
+  selection and suspicious-telemetry chain escalation; widget 88 unit + 62
+  Playwright tests cover click normalization, rotation transform, sequence
+  lock/pins/Clear/Replay/keyboard behavior, chain Next/Verify payloads, axe
+  zero violations, 280/320 px mobile overflow and the dark host-theme
+  `.v-turnstile` fix.
 - **Honest limit:** a vision browser agent can eventually solve a single
   cognitive puzzle (see the isolated trial below); these puzzles raise the
   number of screenshot/reason/act cycles per token but are friction, not a
@@ -419,8 +426,54 @@ Playwright 4/4 `ticket_required`).
     `dot_count` and `block_fit` require more reasoning/segmentation and caused
     the most agent failures/time. Generic vision agents are slow but still
     solve instances; do not configure a site with only a geometric family when
-    assurance matters.
+    assurance matters. `sequence_recall` adds a temporal step but its GIF
+    frames are still decodable by a dedicated script (see design notes below).
 
+
+## Sequence recall (v3.2.1): design notes (trial results appended separately)
+
+> **Status:** These are design notes for the eighth cognitive family shipped in
+> v3.2.1. Measured attack-lab and isolated-agent trial results for the 8-family
+> set / a `sequence_recall`-only site have not yet been run against this build;
+> append them separately when available. Do not read the seven-family trials
+> above as measurements of `sequence_recall`.
+
+**Temporal design (observe → remember → reproduce).** `sequence_recall` renders
+a one-shot animated 420×300 GIF (`LoopCount:-1`, no Netscape loop extension,
+no comments or metadata; observed 17–28 KB, 18,465–25,350 bytes across 12
+provider-test samples) containing 3×3 dark tiles on a procedural
+camouflage/noise scene. On step 0 it lights 3–4 tiles; on step 1 of a two-step
+chain it lights 4–5 tiles. Highlight order, chosen cells, accent/base colors
+and tile styling are randomized per instance from crypto randomness. The GIF
+plays the sequence once; the public payload exposes only `family`, `kind`
+(`"sequence"`), `prompt`, the GIF data URI, `width`/`height`, `grid_rows:3`,
+`grid_cols:3`, `sequence_length` and `duration_ms` — never the ordered answer.
+The server-side secret step stores the exact row-major `sequence`. The widget
+autoplays the GIF, keeps its 3×3 tappable overlay locked until `duration_ms`
+elapses, numbers pins in click order, ignores repeated tiles and extra taps
+after `sequence_length`, offers Clear and Replay (Replay restarts the GIF from
+frame 0 and clears pins), preserves user picks across a failed verify, is
+keyboard accessible and localized in six locales. Under reduced motion the
+essential GIF animation still plays so the puzzle remains solvable. Grading is
+exact: unique row-major indices in observed order, no positional tolerance;
+two-step chains mix freely with the spatial families.
+
+**Why it adds cost.** A generic multimodal agent must not only locate and
+classify tiles but also capture the animation across time, hold an ordered
+sequence in working memory, and reproduce it before the 120 s challenge TTL.
+A single late screenshot is not enough; it must reason over multiple frames or
+trigger Replay and segment frames, adding capture/reasoning cycles per token.
+
+**Honest residual.** The animation is delivered in the public GIF, so a
+dedicated script can fetch the GIF, decode frames and diff tiles to recover the
+order without vision reasoning; `duration_ms` and the replay control are public
+and intended for humans. This family raises the cost and structure of a solve
+(adding temporal memory to the spatial set) but is not a proof of humanity.
+Its two-step chain still has the 120 s TTL friction; human baseline error rates
+for it, like every other family, are unmeasured. Keep budgets, short token
+TTLs, per-action assurance, the audio/text alternative and human
+false-positive measurement before tightening a site; do not make it the sole
+family for assurance-critical flows.
 
 ## v3.1 cost-to-abuse scorecard
 
@@ -437,6 +490,9 @@ Only directly observed numbers are shown; unmeasured fields stay unmeasured.
 | Tailored CV script, rotate-only site | 1 chain | 1 | ~2.7 s after challenge capture | — | Procrustes on flat-color shape centroids; 0.14°/0.16° error |
 | Tailored CV script, slider-only site | 1 chain | 1 | 0.28 s solver + PoW/capture (~2 s) | — | piece-alpha vs dark-cutout contrast |
 | Real gate apps (Gitea 28.5 / Jellyfin 12.4) | manual probes | n/a | — | — | onboarding gated, static/API pass, device URL/header reaches app login, revoked token 403 after TTL |
+
+`sequence_recall` (v3.2.1) is intentionally absent from the measured table
+above; see its design notes and append measured trial rows separately once run.
 
 Fields we did **not** measure and should not invent:
 

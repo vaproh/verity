@@ -5,14 +5,14 @@
 <h1 align="center">Verity</h1>
 
 <p align="center"><strong>Lightweight, self-hostable, adaptive CAPTCHA platform.</strong><br>
-One small Go binary. Post-quantum-first cryptography. Six challenge providers, seven cognitive puzzle families. An explainable risk engine and policy rules. Zero external services.</p>
+One small Go binary. Post-quantum-first cryptography. Six challenge providers, eight cognitive puzzle families. An explainable risk engine and policy rules. Zero external services.</p>
 
 <p align="center">
   <a href="https://github.com/vaproh/verity/actions/workflows/ci.yml"><img src="https://github.com/vaproh/verity/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/vaproh/verity/releases/latest"><img src="https://img.shields.io/github/v/release/vaproh/verity?color=4f46e5" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4f46e5.svg" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white" alt="Go 1.27+">
-  <img src="https://img.shields.io/badge/widget-31.16%20KB%20gzip-15803d" alt="Widget JS 31.16 KiB gzipped + lazy 4.6 KiB wasm">
+  <img src="https://img.shields.io/badge/widget-33.06%20KB%20gzip-15803d" alt="Widget JS 33.06 KiB gzipped + lazy 4.6 KiB wasm">
   <img src="https://img.shields.io/badge/runtime%20deps-0-15803d" alt="No runtime dependencies">
   <a href="https://vaproh.github.io/verity/"><img src="https://img.shields.io/badge/docs-vaproh.github.io%2Fverity-4f46e5" alt="Documentation"></a>
 </p>
@@ -55,11 +55,11 @@ No Redis. No Postgres. No third-party verification APIs. No telemetry phoning ho
 
 ## Why Verity
 
-- **One binary, ~18.15 MiB (19.03 MB).** Server, widget (plus the lazy 12 KB Argon2id WASM module), dashboard, migrations, fonts, 154 built-in illustrations, audio samples and tests are compiled in. SQLite (pure Go) is the only datastore.
+- **One binary, ~18.24 MiB (19.12 MB).** Server, widget (plus the lazy 12 KB Argon2id WASM module), dashboard, migrations, fonts, 154 built-in illustrations, audio samples and tests are compiled in. SQLite (pure Go) is the only datastore.
 - **Adaptive, not annoying.** A deterministic risk score chooses between passive approval, a silent proof-of-work, an interactive challenge, a stronger challenge, or a block. Production's agent-hardened profile adds a single-use ticket PoW and a strong first-visit challenge for new client identities, then silent PoW within a small per-client quota for verified humans; `curl`, scripts and unverified agents get tickets, strong visual challenges or blocks.
 - **Explainable by design.** Every decision lists its signals — name, category, value, confidence, availability, disposition, points and a plain-English explanation. No opaque "risk: 0.73".
-- **Six challenge providers, seven cognitive puzzle families.** Memory-bound Argon2id proof of work (web worker + lazy `widget-pq.wasm`), arithmetic, image selection (3 modes), text recognition, an accessibility audio challenge, and **procedural cognitive puzzles** (all seven randomized families: `hidden_clicks`, `path_trace`, `rotate_match`, `click_order`, `dot_count`, `block_fit`, `slider_fit`) with camouflage/noise scenes, adaptive 1–2 step chains and audio fallback for strong/risky traffic. All answers, coordinates, angles and slider targets stay server-side. Try the seven families in the [interactive demo](https://vaproh.github.io/verity/demo.html).
-- **Beautiful, accessible, customizable widget.** 31.16 KiB gzipped JS plus a lazy 12.32 KB `widget-pq.wasm` (4.61 KiB gzipped), Shadow DOM isolated, light/dark/auto themes, inline or floating trigger, four corners, density/shape presets, accent alias, success animation/micro-interactions, six languages, keyboard-first, reduced-motion aware, audio alternative. Passes axe with zero violations. The checkbox bar follows host theme colors in dark mode; chained cognitive puzzles render click markers, ordered pins, count input, option tiles, a rotation slider and a slide-to-fit puzzle.
+- **Six challenge providers, eight cognitive puzzle families.** Memory-bound Argon2id proof of work (web worker + lazy `widget-pq.wasm`), arithmetic, image selection (3 modes), text recognition, an accessibility audio challenge, and **procedural cognitive puzzles** (all eight randomized families: `hidden_clicks`, `path_trace`, `rotate_match`, `click_order`, `dot_count`, `block_fit`, `slider_fit`, `sequence_recall`) with camouflage/noise scenes, adaptive 1–2 step chains and audio fallback for strong/risky traffic. `sequence_recall` adds temporal observe → remember → reproduce: a one-shot animated 3×3 GIF lights tiles in a random order, then unlocks a grid to click them back in the same order. All answers, coordinates, angles, slider targets and tile sequences stay server-side. Try the eight families in the [interactive demo](https://vaproh.github.io/verity/demo.html).
+- **Beautiful, accessible, customizable widget.** 33.06 KiB gzipped JS (129,490 bytes raw / 33,850 bytes gzipped) plus a lazy 12.32 KB `widget-pq.wasm` (4.61 KiB gzipped), Shadow DOM isolated, light/dark/auto themes, inline or floating trigger, four corners, density/shape presets, accent alias, success animation/micro-interactions, six languages, keyboard-first, reduced-motion aware, audio alternative. Passes axe with zero violations. The checkbox bar follows host theme colors in dark mode; chained cognitive puzzles render click markers, ordered pins, count input, option tiles, a rotation slider, a slide-to-fit puzzle and an animated 3×3 sequence grid with unlock timing, numbered pins, Clear and Replay (the essential GIF animation still plays with reduced motion).
 - **Privacy-first.** The widget sends a bounded environment vector (timezone, languages, screen/hardware buckets, `webdriver`, hashed canvas/WebGL digests) and aggregate interaction summaries; the server stores only a salted per-install keyed hash, never raw values. No cross-site device IDs, no audio/font probing, no accessibility gating, no cookies on the public API, no external runtime requests. IPs and user agents are stored only as keyed hashes (IPv6 grouped by /64).
 - **Serious about tokens.** 384-bit opaque verification tokens, stored only as SHA3-512 hashes, site/action/session/hostname-bound, single-use, atomically consumed in SQLite. Secret site keys are 512-bit and sessions 36 bytes. A replay test with 40 concurrent requests yields exactly one winner.
 - **Post-quantum-first cryptography.** SHA3-512 hashes/ETags/manifests, HMAC-SHA3-512 MACs and key derivation, SHAKE256 salts, Argon2id PHC admin passwords and memory-bound Argon2id proof of work. Strict default TLS profile (`pq-strict`: ML-KEM-1024, ML-DSA-87 CA / ML-DSA-65 leaf, `TLS_AES_256_GCM_SHA384`); an explicit non-PQ `compat` profile is available for mainstream browsers, CDNs and GitHub Pages.
@@ -80,8 +80,8 @@ source: **PrivateCaptcha** (PolyForm Noncommercial) and **Friendly Captcha**
 | **Verity (MIT)** | Adaptive risk + Argon2id PoW/tickets + image/text/arithmetic/audio + **8 procedural cognitive families** with 1–2 step chains | Single Go binary + SQLite; widget, dashboard, SDKs, `verity-gate`, Devices built in | **Yes — `sequence_recall`**: an animated 3×3 grid lights tiles in order; the visitor clicks them back in the same order |
 | **Anubis** (MIT) | Whole-site crawler gate with proof-of-work challenges, rule/CEL policy, honeypot maze | Go reverse proxy in front of a site | No visual puzzles |
 | **Cap** (Apache-2.0) | Background proof-of-work + JS instrumentation, Gate, named-agent rules | Bun + Valkey self-hosted stack | No visual puzzles |
-| **ALTCHA** (MIT) | PoW widget (PBKDF2/SHA, memory-hard Argon2/scrypt), accessible image-code + audio fallback | Self-hosted widget + server libraries | No |
-| **mCaptcha** (AGPL-3.0) | SHA-256 PoW; difficulty rises under load | Backend + PostgreSQL/Redis stack | No |
+| **ALTCHA** (MIT) | PoW widget (iterated hash-based KDF, memory-hard Argon2/scrypt), accessible image-code + audio fallback | Self-hosted widget + server libraries | No |
+| **mCaptcha** (AGPL-3.0) | Hashcash-style hash PoW; difficulty rises under load | Backend + PostgreSQL/Redis stack | No |
 | **Procaptcha / Prosopo** (Apache-2.0) | `pow`, `puzzle`, `frictionless` (frictionless detection library is closed; pow/puzzle are open) | Docker Compose self-host | No temporal/animated recall |
 | **go-captcha** (Apache-2.0) | Interactive click / slide / drag-drop / rotate | Go library + image assets, bring your own server | No |
 | **tianai-captcha** (Apache-2.0) | Slider, rotate, concat swipe-restore, word click, PoW | Java/Spring Boot (plus Go/other implementations) | No |
@@ -234,10 +234,13 @@ Styling precedence: server defaults → page CSS custom properties on the contai
   <img src="docs/assets/widget-states.png" alt="Verity widget states: default checkbox on a dark host page, verified success, matching-pairs image popup and arithmetic challenge popup in dark mode" width="900">
 </p>
 <p align="center">
-  <img src="docs/assets/widget-cognitive.png" alt="Cognitive puzzle popup states: hidden clicks, path trace, rotate match, click order, dot count, block fit and slide-to-fit" width="900">
+  <img src="docs/assets/widget-cognitive.png" alt="Cognitive puzzle popup states: hidden clicks, path trace, rotate match, click order, dot count, block fit, slide-to-fit and sequence recall" width="900">
+</p>
+<p align="center">
+  <img src="docs/assets/widget-sequence.png" alt="Sequence recall popup: animated 3×3 tile grid with numbered pins, Clear and Replay" width="420">
 </p>
 
-Try all seven cognitive families in the [interactive demo](https://vaproh.github.io/verity/demo.html).
+Try all eight cognitive families in the [interactive demo](https://vaproh.github.io/verity/demo.html).
 
 ## Verify tokens on your backend
 
@@ -458,7 +461,7 @@ cost, throughput caps and token scope.
 | **Image selection** (`image`) | Three modes: **select all matching objects**, **find the odd one out**, **match identical pairs** | Server-side randomization and answer sets; tile labels never reveal categories (`alt=""`, accessible name "Option N"). Uses built-in packs plus per-site uploads, optionally restricted to specific asset packs with `challenge.image.packs` (for example only `photos-cc0` or `kenney-cc0`). Tiles are real `<button>`s with `aria-pressed` and a visible selection badge. |
 | **Text recognition** (`text`) | Reads 4–8 unambiguous characters from a server-rendered PNG | Rendered with embedded Go fonts (sans, bold, mono, mono-bold), soft tinted backgrounds, mild per-character rotation, thin lines and dots. Case-insensitive, 4 fonts × 3 backgrounds, 3 attempts. |
 | **Audio** (`audio`) | Listens and types the digits | Bundled eSpeak NG voice samples for English, Hindi, Spanish, French, German and Portuguese; concatenated at runtime with gain variation and low-level noise into a 16 kHz WAV data URL. No external TTS API. Offered as an accessibility alternative on image and text challenges. |
-| **Cognitive puzzles** (`cognitive`) | Seven procedural families: click every **fully visible** eye on overlapping cats (`hidden_clicks`), use the color swatch at the top, follow the matching line from the left to its endpoint dot (`path_trace`), rotate an asymmetric tile to match its upright reference (`rotate_match`), click matching shapes in size order (`click_order`), count visible colored shapes among hidden/decoy shapes (`dot_count`), pick the tile that completes a visual 3×3 pattern (`block_fit`), and slide a puzzle piece into its matching gap in a noisy mosaic scene (`slider_fit`) | Procedural raster PNGs generated fresh per challenge from crypto randomness; shapes, colors, positions, prompt variants, option order and answer counts vary every instance. Camouflage/noise mosaic backgrounds, speckle and textured scenes make visual segmentation harder; `rotate_match` reference/subject use different raster scales and independent backgrounds so raw pixel correlation fails. No semantic DOM, asset IDs, target counts, coordinates, choices or angles in public payloads. Up to two independent steps of mixed families are chained in one challenge; the engine raises the chain to 2 in the strong band, under suspicious telemetry, after a policy `harder` step, or when a verified client is past its cheap-token quota. Families/chain/max attempts are configurable per site; audio fallback remains available. Designed to raise vision-agent cost, not to prove humanity alone: generic vision agents still solve instances slowly, tailored CV scripts can solve `rotate_match`/`slider_fit`, and human baseline error rates per family are unmeasured. |
+| **Cognitive puzzles** (`cognitive`) | Eight procedural families: click every **fully visible** eye on overlapping cats (`hidden_clicks`), use the color swatch at the top, follow the matching line from the left to its endpoint dot (`path_trace`), rotate an asymmetric tile to match its upright reference (`rotate_match`), click matching shapes in size order (`click_order`), count visible colored shapes among hidden/decoy shapes (`dot_count`), pick the tile that completes a visual 3×3 pattern (`block_fit`), slide a puzzle piece into its matching gap in a noisy mosaic scene (`slider_fit`), and watch a one-shot animated 3×3 GIF light tiles in a random order, then click them back in the same order (`sequence_recall`) | Procedural raster PNGs (and a 420×300 one-shot animated GIF for `sequence_recall`, `LoopCount:-1`, no comments/metadata, 17–28 KB observed) generated fresh per challenge from crypto randomness; shapes, colors, positions, prompt variants, option order, answer counts and tile sequences vary every instance. Camouflage/noise mosaic backgrounds, speckle and textured scenes make visual segmentation harder; `rotate_match` reference/subject use different raster scales and independent backgrounds so raw pixel correlation fails; the sequence grid stays locked until the GIF `duration_ms`, then accepts ordered taps with numbered pins. No semantic DOM, asset IDs, target counts, coordinates, choices, angles, slider targets or ordered sequences in public payloads. Up to two independent steps of mixed families are chained in one challenge; the engine raises the chain to 2 in the strong band, under suspicious telemetry, after a policy `harder` step, or when a verified client is past its cheap-token quota. Families/chain/max attempts are configurable per site; audio fallback remains available. Designed to raise vision-agent cost, not to prove humanity alone: generic vision agents still solve instances slowly, a dedicated script can decode the sequence GIF frames, tailored CV scripts can solve `rotate_match`/`slider_fit`, and human baseline error rates per family are unmeasured. |
 
 All providers implement one small interface (`Type()`, `Create()`, `Verify()`); the orchestrator owns expiry, attempt limits, state transitions and token issuance. See [`internal/providers`](internal/providers).
 
@@ -534,7 +537,7 @@ Admin accounts are protected by default: passwords must be **12–200 characters
 | **Overview** | 24-hour metrics, activity chart, challenge mix, recent risk decisions, quick start. |
 | **Sites** | Create, inspect and delete sites. The secret key is revealed **once** at creation. |
 | **API keys** | Public key, key history, rotation (old keys revoked immediately) and copy-ready snippets for HTML, React, Vue, Svelte, Go and cURL. |
-| **Challenges** | Passive approval, **always require a challenge per site** (any interactive, or a fixed image/text/arithmetic/audio/cognitive/proof-of-work challenge), **image asset-pack selection** (restrict tiles to chosen packs), **cognitive puzzles** (families, chain 1 or 2, max attempts), interactive/strong orders, every provider's settings (Argon2id memory-cost exponent 4–12 for PoW), origins and hostnames. |
+| **Challenges** | Passive approval, **always require a challenge per site** (any interactive, or a fixed image/text/arithmetic/audio/cognitive/proof-of-work challenge), **image asset-pack selection** (restrict tiles to chosen packs), **cognitive puzzles** (all eight families including `sequence_recall`, chain 1 or 2, max attempts), interactive/strong orders, every provider's settings (Argon2id memory-cost exponent 4–12 for PoW), origins and hostnames. |
 | **Appearance** | Live preview using the real widget; theme, size, **verification flow** (checkbox + popup or inline), trigger (inline/floating), density, shape, floating position, accent alias, success animation, palette, radius, font, logo, background, branding and locale; embed snippet. |
 | **Policies** | Ordered site policy rules, presets, shared lists, weighted rules and evaluation preview (`POST /api/v1/admin/sites/{id}/policies/evaluate`). |
 | **Browser intelligence** | Risk band meter with editable thresholds, collector toggles, weight overrides, decision feed with expandable signal explanations. |
@@ -548,7 +551,7 @@ Admin accounts are protected by default: passwords must be **12–200 characters
 </p>
 
 <p align="center">
-  <img src="docs/assets/dashboard-challenges.png" alt="Challenges page with the seven cognitive puzzle families, chain 1–2 and max attempts controls" width="900">
+  <img src="docs/assets/dashboard-challenges.png" alt="Challenges page with the eight cognitive puzzle family chips including sequence recall, chain 1–2 and max attempts controls" width="900">
   <img src="docs/assets/dashboard-devices.png" alt="Devices page with enrolled Device URL and Device header passports" width="900">
 </p>
 <p align="center">
@@ -597,15 +600,15 @@ Measured on the development host — an Intel Xeon E3-1240 V2 (8 threads, 2012-e
 
 | Metric | Target | Measured |
 |---|---|---|
-| Binary size (linux/amd64, stripped) | < 15 MB | **19.03 MB** / 18.15 MiB (19,030,176 bytes; v3.1-dev remeasure — pure-Go SQLite + embedded packs/fonts + Argon2id/x-crypto + lazy `widget-pq.wasm`) — ~26 % over target |
+| Binary size (linux/amd64, stripped) | < 15 MB | **19.12 MB** / 18.24 MiB (19,124,384 bytes; v3.2.1 remeasure — pure-Go SQLite + embedded packs/fonts + Argon2id/x-crypto + lazy `widget-pq.wasm`) — ~27.5 % over target |
 | Idle resident memory | < 30 MB | **22.2 MB** (55.8 MB after a 50-worker load test; v2 measurement) |
-| Widget JS (gzip) | < 35 KB | **31.16 KiB** gzip (116.94 KiB raw; 119,750 bytes; 31,912 bytes gzipped) + lazy `widget-pq.wasm` 12.32 KB raw / 4.61 KiB gzip |
+| Widget JS (gzip) | < 35 KB | **33.06 KiB** gzip (126.46 KiB raw; 129,490 bytes; 33,850 bytes gzipped) + lazy `widget-pq.wasm` 12.32 KB raw / 4.61 KiB gzip |
 | Configuration API (sequential) | p95 < 20 ms | **0.35 ms/op** in-process benchmark (incl. loopback HTTP) |
 | Token verification `siteverify` (sequential) | p95 < 10 ms | **0.90 ms/op** |
 | Challenge creation (sequential) | p95 < 30 ms | **1.88–2.10 ms/op** (passive and bot paths) |
 | Full passive flow under load | — | **817 completed flows/s** (1,634 HTTP req/s; earlier v1/v2 host run) at 50 concurrent workers; p50 30 ms / p95 74 ms for challenge creation, p50 17 ms / p95 61 ms for `siteverify`; 0 errors in a 15 s run |
 
-What makes it fast: a single process, no ORM, no Redis, embedded assets, an in-memory limiter, one-transaction passive flow, batched audit writes (off the request path), bounded SQLite connections, and a 31 KiB widget (Argon2id work only runs when a PoW challenge/ticket is issued, bounded server-side to 4 concurrent verifications). The host is older than most laptops; on current hardware expect proportionally more throughput. The load-test figures use lifted per-IP limits with `X-Forwarded-For` rotation to simulate many independent visitors — they describe throughput, not a guarantee for your VPS.
+What makes it fast: a single process, no ORM, no Redis, embedded assets, an in-memory limiter, one-transaction passive flow, batched audit writes (off the request path), bounded SQLite connections, and a 33 KiB widget (Argon2id work only runs when a PoW challenge/ticket is issued, bounded server-side to 4 concurrent verifications). The host is older than most laptops; on current hardware expect proportionally more throughput. The load-test figures use lifted per-IP limits with `X-Forwarded-For` rotation to simulate many independent visitors — they describe throughput, not a guarantee for your VPS.
 
 ## Documentation
 
@@ -713,9 +716,9 @@ Tests: Go race tests across providers, risk, engine, SQLite, API, assets and SDK
 
 - **Single admin account.** No multi-user admin, SSO or RBAC. The password can be changed from the dashboard and is then stored hashed in the database.
 - **Single replica.** Scale vertically; SQLite in WAL mode plus local uploads is deliberate for small self-hosted deployments.
-- **Binary is 19.03 MB (18.15 MiB)** on the v3.1-dev tree, over the 15 MB goal, due to the pure-Go SQLite engine, embedded assets, Argon2id/x-crypto code and the embedded widget/WASM module. The Docker image adds ~8 MB of Alpine base.
+- **Binary is 19.12 MB (18.24 MiB)** on the v3.2.1 tree, over the 15 MB goal, due to the pure-Go SQLite engine, embedded assets, Argon2id/x-crypto code and the embedded widget/WASM module. The Docker image adds ~8 MB of Alpine base.
 - **Built-in art is illustration, not photography.** The 154 illustrations are clean and recognizable; if you need domain-specific imagery, upload your own collections.
-- **Cognitive puzzles raise cost; they are not a wall.** Generic vision agents still solve instances, slowly (20–111 s per cycle and several minutes per token in isolated trials); tailored CV scripts can solve `rotate_match` and `slider_fit` in seconds once tailored. Keep budgets, short token TTLs, per-action assurance, the audio/text alternative and human false-positive measurement before tightening a site — see [`docs/ATTACK_LAB.md`](docs/ATTACK_LAB.md). Human baseline error rates per family are not yet measured.
+- **Cognitive puzzles raise cost; they are not a wall.** Generic vision agents still solve instances, slowly (20–111 s per cycle and several minutes per token in isolated seven-family trials; measured `sequence_recall` trial results are pending); tailored CV scripts can solve `rotate_match` and `slider_fit` in seconds once tailored, and a dedicated script can decode the one-shot GIF frames of `sequence_recall`. Keep budgets, short token TTLs, per-action assurance, the audio/text alternative and human false-positive measurement before tightening a site — see [`docs/ATTACK_LAB.md`](docs/ATTACK_LAB.md). Human baseline error rates per family are not yet measured.
 - **Audio is a pre-generated TTS corpus**, not a studio voice; it is meant as an accessibility alternative, not a high-security challenge.
 - **Text CAPTCHA is plain Go fonts** with mild distortion; it stops casual bots, not dedicated OCR, and is rated accordingly in the default challenge order.
 - **Passive approval trusts server-side plausibility.** A bot that drives a real browser can look like a browser; adaptive policy lowers friction rather than claiming to stop all automation. The PoW monitor band and interactive tiers add cost when signals are missing.

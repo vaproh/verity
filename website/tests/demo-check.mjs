@@ -25,6 +25,7 @@ const MIME = {
   ".mjs": "text/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".png": "image/png",
+  ".gif": "image/gif",
   ".webp": "image/webp",
   ".svg": "image/svg+xml",
   ".mp3": "audio/mpeg",
@@ -104,8 +105,8 @@ async function run() {
     assert.equal(await page.locator("#live-status").textContent(), "No live server configured. Nothing has been requested.");
 
     const samples = await page.evaluate(() => window.VERITY_DEMO_SAMPLES);
-    assert.equal(samples.length, 14, "expected 14 samples (2 per family)");
-    const families = ["hidden_clicks", "path_trace", "rotate_match", "click_order", "dot_count", "block_fit", "slider_fit"];
+    assert.equal(samples.length, 16, "expected 16 samples (2 per family)");
+    const families = ["hidden_clicks", "path_trace", "rotate_match", "click_order", "dot_count", "block_fit", "slider_fit", "sequence_recall"];
     for (const fam of families) {
       assert.equal(samples.filter((s) => s.family === fam).length, 2, `${fam} samples`);
     }
@@ -147,6 +148,33 @@ async function run() {
           el.dispatchEvent(new Event("input", { bubbles: true }));
         }, rawT);
         await page.click("[data-cog-check]");
+      } else if (fam === "sequence_recall") {
+        const locked = await page.locator("#cog-seq-grid .cog-seq-cell:disabled").count();
+        assert.equal(locked, 9, "sequence grid should stay locked until duration_ms");
+        await page.waitForFunction(() => {
+          const cells = [...document.querySelectorAll("#cog-seq-grid .cog-seq-cell")];
+          return cells.length === 9 && cells.every((c) => !c.disabled);
+        }, null, { timeout: 10000 });
+        // Wrong order must fail locally.
+        await page.click(`[data-seq-cell="${meta.sequence[1]}"]`);
+        await page.click("[data-cog-check]");
+        await page.waitForFunction(() => document.querySelector("#cog-result").dataset.state === "err");
+        // Repeats are ignored; Clear resets pins.
+        await page.click("[data-cog-clear]");
+        await page.click(`[data-seq-cell="${meta.sequence[0]}"]`);
+        await page.click(`[data-seq-cell="${meta.sequence[0]}"]`);
+        assert.equal(await page.locator(".cog-seq-pin:not([hidden])").count(), 1, "repeat tile tap should be ignored");
+        await page.click("[data-cog-clear]");
+        assert.equal(await page.locator(".cog-seq-pin:not([hidden])").count(), 0, "Clear should clear sequence pins");
+        // Replay clears pins and relocks the grid for duration_ms.
+        await page.click("[data-cog-replay]");
+        assert.equal(await page.locator("#cog-seq-grid .cog-seq-cell:disabled").count(), 9, "Replay should relock the grid");
+        await page.waitForFunction(() => {
+          const cells = [...document.querySelectorAll("#cog-seq-grid .cog-seq-cell")];
+          return cells.length === 9 && cells.every((c) => !c.disabled);
+        }, null, { timeout: 10000 });
+        for (const idx of meta.sequence) await page.click(`[data-seq-cell="${idx}"]`);
+        await page.click("[data-cog-check]");
       } else if (fam === "path_trace") {
         const target = meta.targets[0];
         await page.locator("#cog-img").scrollIntoViewIfNeeded();
@@ -174,6 +202,20 @@ async function run() {
     assert.equal(await page.locator(".cog-pin[data-pin]").count(), 1, "keyboard Space/Enter should place a pin");
     await page.click("[data-cog-clear]");
     assert.equal(await page.locator(".cog-pin[data-pin]").count(), 0, "Clear should remove pins");
+
+    // Sequence recall: arrow keys move between unlocked grid cells, Enter picks.
+    await page.click("#tab-sequence_recall");
+    await page.waitForFunction(() => {
+      const cells = [...document.querySelectorAll("#cog-seq-grid .cog-seq-cell")];
+      return cells.length === 9 && cells.every((c) => !c.disabled);
+    }, null, { timeout: 10000 });
+    const firstSeq = samples.find((s) => s.family === "sequence_recall");
+    await page.locator(`[data-seq-cell="${firstSeq.answer.sequence[0]}"]`).focus();
+    await page.keyboard.press("ArrowRight");
+    const movedTo = await page.evaluate(() => document.activeElement && document.activeElement.getAttribute("data-seq-cell"));
+    assert.equal(movedTo, String((firstSeq.answer.sequence[0] % 3 + 1) % 3 + Math.floor(firstSeq.answer.sequence[0] / 3) * 3), "ArrowRight should move to the next grid cell");
+    await page.keyboard.press("Enter");
+    assert.equal(await page.locator(".cog-seq-pin:not([hidden])").count(), 1, "keyboard Enter should pick a sequence tile");
 
     // New sample cycles and reset works.
     await page.click("[data-cog-new]");
@@ -204,9 +246,15 @@ async function run() {
     await page.waitForFunction(() => document.querySelector("#live-status").dataset.state === "err" && /Could not load/.test(document.querySelector("#live-status").textContent), null, { timeout: 5000 });
     if (SHOT) {
       await page.click("#live-clear");
-      await page.click("#tab-slider_fit");
+      await page.click("#tab-sequence_recall");
+      await page.waitForFunction(() => {
+        const cells = [...document.querySelectorAll("#cog-seq-grid .cog-seq-cell")];
+        return cells.length === 9 && cells.every((c) => !c.disabled);
+      }, null, { timeout: 10000 });
+      const seqShot = samples.find((s) => s.family === "sequence_recall");
+      for (const idx of seqShot.answer.sequence.slice(0, 2)) await page.click(`[data-seq-cell="${idx}"]`);
       await page.evaluate(() => window.scrollTo(0, 0));
-      await page.waitForTimeout(100);
+      await page.waitForTimeout(150);
       await fs.promises.mkdir(path.dirname(SHOT), { recursive: true });
       await page.screenshot({ path: SHOT, fullPage: true });
       console.log(`screenshot: ${SHOT}`);
@@ -216,13 +264,25 @@ async function run() {
     try {
       const mod = await import("@axe-core/playwright");
       const AxeBuilder = mod.default;
-      await page.click("#tab-hidden_clicks");
-      const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"]).analyze();
-      const serious = results.violations.filter((v) => ["critical", "serious"].includes(v.impact));
-      if (serious.length) {
-        failures.push("axe serious violations: " + serious.map((v) => `${v.id} (${v.nodes.length})`).join(", "));
+      let totalAxe = 0;
+      let totalSerious = 0;
+      for (const fam of ["hidden_clicks", "sequence_recall"]) {
+        await page.click(`#tab-${fam}`);
+        if (fam === "sequence_recall") {
+          await page.waitForFunction(() => {
+            const cells = [...document.querySelectorAll("#cog-seq-grid .cog-seq-cell")];
+            return cells.length === 9 && cells.every((c) => !c.disabled);
+          }, null, { timeout: 10000 });
+        }
+        const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"]).analyze();
+        const serious = results.violations.filter((v) => ["critical", "serious"].includes(v.impact));
+        totalAxe += results.violations.length;
+        totalSerious += serious.length;
+        if (serious.length) {
+          failures.push("axe serious violations on " + fam + ": " + serious.map((v) => `${v.id} (${v.nodes.length})`).join(", "));
+        }
       }
-      axeResult = `${results.violations.length} violations (${serious.length} serious/critical)`;
+      axeResult = `${totalAxe} violations (${totalSerious} serious/critical)`;
     } catch (err) {
       axeResult = `skipped (${err.message.split("\n")[0]})`;
     }

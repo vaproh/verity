@@ -1,5 +1,5 @@
 site_name: Verity
-site_description: Lightweight, self-hostable, adaptive CAPTCHA platform — one small Go binary, post-quantum-first v3 cryptography, six challenge providers with seven cognitive puzzle families, an explainable risk engine and policy rules, zero external services.
+site_description: Lightweight, self-hostable, adaptive CAPTCHA platform — one small Go binary, post-quantum-first v3 cryptography, six challenge providers with eight cognitive puzzle families, an explainable risk engine and policy rules, zero external services.
 site_url: https://vaproh.github.io/verity/docs/
 repo_url: https://github.com/vaproh/verity
 repo_name: vaproh/verity

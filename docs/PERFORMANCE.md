@@ -17,9 +17,9 @@ Everything below was measured on the host machine used to build this release. No
 
 | Target | Measured | Verdict |
 |---|---|---|
-| Go binary < 15 MB | **19.03 MB** (18.15 MiB / 19,030,176 bytes) stripped, linux/amd64 (v3.1-dev remeasure; v3.0.0 was 18.74 MB / 17.87 MiB) | ~27 % over. The pure-Go SQLite engine, embedded fonts/packs/audio, Argon2id/x-crypto code and the embedded widget/WASM bundle dominate. Not chased further because a CGO SQLite build would win ~3 MB at the cost of CGO and cross-compilation. |
+| Go binary < 15 MB | **19.12 MB** (18.24 MiB / 19,124,384 bytes) stripped, linux/amd64 (v3.2.1 remeasure; v3.1 was 19.03 MB / 18.15 MiB, v3.0.0 was 18.74 MB / 17.87 MiB) | ~27.5 % over. The pure-Go SQLite engine, embedded fonts/packs/audio, Argon2id/x-crypto code and the embedded widget/WASM bundle dominate; the v3.2.1 sequence-recall renderer adds ~94 KB to the stripped binary. Not chased further because a CGO SQLite build would win ~3 MB at the cost of CGO and cross-compilation. |
 | Idle RAM < 30 MB | **22.2 MB RSS** right after startup and seeding (154 assets; v2 measurement) | Met (earlier measurement). PoW verification is bounded to 4 concurrent requests (each up to 256 MiB at difficulty 12). |
-| Widget JS < 35 KB gzipped | **31.16 KiB gzipped** (116.94 KiB / 119,750 bytes raw; 31,912 bytes with Python/zlib gzip level 9) + lazy `widget-pq.wasm` 12.32 KB raw / 4.61 KiB gzip | Met. Includes six locales, embedded CSS, Argon2id wasm loader/worker, floating trigger, animations, privacy fingerprint/behavior summaries, checkbox+popup flow, dark-theme fixes and cognitive click/order/count/choose/rotate/slider/chain renderers. |
+| Widget JS < 35 KB gzipped | **33.06 KiB gzipped** (126.46 KiB / 129,490 bytes raw; 33,850 bytes with Python/zlib gzip level 9) + lazy `widget-pq.wasm` 12.32 KB raw / 4.61 KiB gzip | Met. Includes six locales, embedded CSS, Argon2id wasm loader/worker, floating trigger, animations, privacy fingerprint/behavior summaries, checkbox+popup flow, dark-theme fixes and cognitive click/order/count/choose/rotate/slider/sequence/chain renderers. |
 | Config API p95 < 20 ms | **0.35 ms/op** sequential in-process benchmark (v3 remeasure) | Met with >50× margin. |
 | Local token verification p95 < 10 ms | **0.90 ms/op** isolated `siteverify` benchmark (v3); **17 ms p50 / 61 ms p95** at 50 concurrent workers (earlier load run) | Met sequentially; under saturation the queue dominates (see load test). |
 | Challenge creation p95 < 30 ms | **1.88–2.10 ms/op** sequential (v3); **30 ms p50 / 74 ms p95** at 50 concurrent workers (~817 flows/s, earlier load run) | Met sequentially; under saturation latency is throughput-bound. |
@@ -105,17 +105,23 @@ Result: 524 → 804–817 flows/s (+53–56 %), challenge p95 133 → 72–74 ms
 
 | Artifact | Raw | Gzip |
 |---|---|---|
-| `web/widget/dist/widget.js` | 116.94 KiB (119,750 bytes) | **31.16 KiB (31,912 bytes) |
+| `web/widget/dist/widget.js` | 126.46 KiB (129,490 bytes) | **33.06 KiB (33,850 bytes) |
 | `web/widget/dist/widget.css` | 648 B | 0.35 KiB |
 | `web/widget/dist/widget-pq.wasm` | 12.32 KB (12,612 bytes) | **4.61 KiB** (4,723 bytes) |
-| `web/dashboard/dist/app.js` | 307.39 KiB (314,765 bytes) | 94.70 KiB (96,974 bytes) |
-| `web/dashboard/dist/app.css` | 110.13 KiB (112,772 bytes) | 20.28 KiB (20,763 bytes) |
+| `web/dashboard/dist/app.js` | 307.52 KiB (314,898 bytes) | 94.70 KiB (96,973 bytes) |
+| `web/dashboard/dist/app.css` | 110.13 KiB (112,772 bytes) | 20.13 KiB (20,614 bytes) |
 | Dashboard fonts (Inter variable, JetBrains Mono regular/semibold, woff2) | 525 KB | — |
 | 154 built-in PNG illustrations + manifest + README | 748 KB | — |
 | Embedded audio digit samples (6 languages × 10 digits) | 748 KB | — |
-| `verity` Linux amd64 binary (stripped, `-trimpath`) | 19.03 MB (18.15 MiB) (v3.1-dev remeasure) | — |
+| `verity` Linux amd64 binary (stripped, `-trimpath`) | 19.12 MB (18.24 MiB, 19,124,384 bytes) (v3.2.1 remeasure) | — |
 
 The widget bundle is enforced by `web/widget/build.mjs`: `widget.js` build fails above 35 KB gzipped. `widget-pq.wasm` is served lazily beside `widget.js` (`/widget-pq.wasm`, `/v/<alias>/widget-pq.wasm`) and is not embedded.
+
+### Sequence recall GIF payloads and timing
+
+- Provider test `TestSequenceRecallCreateAndVerify` generated 12 `sequence_recall` GIFs across chain 1 and chain 2: **18,465–25,350 bytes** in that run (overall observed range 17–28 KB), 420×300, one-shot (`LoopCount:-1`, no Netscape loop extension, no comments/metadata), with 3–4 highlights on step 0 and 4–5 on step 1 of a 2-step chain.
+- Public `duration_ms` is derived from frame delays (initial idle 0.6–0.8 s, each highlight 0.5–0.65 s, inter-highlight gaps 0.15–0.25 s, final idle 0.4–0.55 s); the two current demo GIFs carry 3340 ms and 3410 ms. The demo assets generated for this release are 20,696 B (`sequence-recall-1.gif`) and 20,624 B (`sequence-recall-2.gif`); assets regenerate with fresh randomness on every `go run ./scripts/gen-demo-assets`.
+- Encoding cost measured through the provider test loop on this host: 4 chain-1 challenges in ~0.49 s and 4 chain-2 challenges (8 GIFs) in ~1.09 s, including verification/serialization test overhead (~0.12–0.14 s per generated GIF). GIF encoding happens once at challenge creation and is not on the verify path.
 
 ## Reproduce
 

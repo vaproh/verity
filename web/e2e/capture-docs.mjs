@@ -14,10 +14,11 @@ import { chromium } from "playwright-core";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const OUT = path.join(ROOT, "docs/assets");
-const TMP = "/tmp/verity-docs-capture";
-const PORT = 8097;
+const TMP = process.env.VERITY_CAPTURE_TMP || "/tmp/verity-docs-capture";
+const PORT = Number(process.env.VERITY_CAPTURE_PORT || 8097);
+const CUSTOMER_PORT = Number(process.env.VERITY_CAPTURE_CUSTOMER_PORT || 8099);
 const API = `http://127.0.0.1:${PORT}`;
-const CUSTOMER = "http://localhost:8099";
+const CUSTOMER = `http://localhost:${CUSTOMER_PORT}`;
 const PASSWORD = "docs-capture-password";
 const DESKTOP_UA =
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
@@ -102,8 +103,8 @@ async function main() {
   );
   await waitHealth(`${API}/health`);
 
-  start("node", ["web/e2e/customer-app-server.mjs"], { CUSTOMER_APP_PORT: "8099" }, "customer.log");
-  await waitHealth("http://127.0.0.1:8099/health");
+  start("node", ["web/e2e/customer-app-server.mjs"], { CUSTOMER_APP_PORT: String(CUSTOMER_PORT) }, "customer.log");
+  await waitHealth(`${CUSTOMER}/health`);
 
   // Login (capture cookie manually).
   const loginRes = await fetch(`${API}/api/v1/admin/login`, {
@@ -305,7 +306,7 @@ async function main() {
     await ctx.close();
   }
 
-  // 4. Cognitive puzzle popups for all seven families.
+  // 4. Cognitive puzzle popups for all eight families.
   {
     async function waitDialogImages(pg) {
       for (let i = 0; i < 80; i++) {
@@ -335,6 +336,17 @@ async function main() {
       { family: "dot_count", file: "state-count.png", wait: ".v-cog-count", interact: async (pg) => { await pg.locator(".v-cog-count").fill("3"); } },
       { family: "block_fit", file: "state-choose.png", wait: ".v-cog-opt", interact: async (pg) => { await pg.locator(".v-cog-opt").nth(1).click(); } },
       { family: "slider_fit", file: "state-slider.png", wait: ".v-cog-piece", interact: async (pg) => { await setRange(pg, 540); } },
+      {
+        family: "sequence_recall",
+        file: "state-sequence.png",
+        wait: ".v-cog-seq-grid",
+        interact: async (pg) => {
+          // The grid stays locked until the one-shot GIF's duration_ms elapses.
+          await pg.locator(".v-cog-seq-cell:not(:disabled)").first().waitFor({ timeout: 15000 });
+          await pg.locator(".v-cog-seq-cell").nth(0).click();
+          await pg.locator(".v-cog-seq-cell").nth(4).click();
+        },
+      },
     ];
     for (const st of states) {
       await adminFetch("PATCH", `/api/v1/admin/sites/${cognitiveSite.id}`, {
@@ -357,6 +369,9 @@ async function main() {
       if (st.interact) await st.interact(page);
       await page.waitForTimeout(300);
       await page.locator(".v-dialog").screenshot({ path: path.join(TMP, st.file) });
+      if (st.family === "sequence_recall") {
+        await page.locator(".v-dialog").screenshot({ path: path.join(OUT, "widget-sequence.png") });
+      }
       await ctx.close();
       console.log(`captured cognitive ${st.family}`);
     }

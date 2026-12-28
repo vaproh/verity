@@ -80,6 +80,16 @@
       interaction: "Drag the position slider until the piece overlaps the matching gap.",
       tolerance: "Piece center within ±18 px of the gap",
       shape: "{ x: 0..1 } (normalized piece centre)"
+    },
+    {
+      id: "sequence_recall",
+      name: "Sequence recall",
+      kindLabel: "sequence",
+      tests: "Temporal memory + order",
+      blurb: "A one-shot animated 3×3 GIF lights tiles in a random order on a camouflage/noise scene. The grid stays locked until the animation has finished, then unlocks for input.",
+      interaction: "Watch the tiles light up, then tap them in the same order. Numbered pins mark your answer; repeats and extra taps are ignored. Clear resets pins, Replay restarts the GIF and clears pins. Arrow keys move between grid cells; Enter/Space picks.",
+      tolerance: "Exact sequence length and order (tile indices are row-major 0–8)",
+      shape: "{ sequence: [0–8, …] } (row-major cell indices)"
     }
   ];
 
@@ -92,6 +102,9 @@
     count: "",
     choice: -1,
     slider: 0,
+    sequence: [],
+    seqLocked: false,
+    seqTimer: null,
     result: { state: "idle", text: "Held locally. Solve the sample, then check your answer." }
   };
 
@@ -185,6 +198,10 @@
     state.count = "";
     state.choice = -1;
     state.slider = 0;
+    state.sequence = [];
+    state.seqLocked = false;
+    state.seqReadyAt = 0;
+    if (state.seqTimer) { clearTimeout(state.seqTimer); state.seqTimer = null; }
     state.result = { state: "idle", text: "Held locally. Solve the sample, then check your answer." };
   }
   function setResult(kind, html) {
@@ -273,6 +290,35 @@
         '<div class="cog-slider-row"><label class="cog-slider-row-label" for="cog-slider">Angle</label>' +
         '<input class="cog-slider" id="cog-slider" type="range" min="0" max="359" step="1" value="' + state.angle + '" aria-valuetext="' + state.angle + ' degrees">' +
         '<output class="cog-deg" id="cog-deg" for="cog-slider">' + state.angle + "&deg;</output></div>";
+    } else if (sample.kind === "sequence") {
+      var rows = sample.grid_rows || 3;
+      var cols = sample.grid_cols || 3;
+      var cells = "";
+      for (var r = 0; r < rows; r++) {
+        for (var c = 0; c < cols; c++) {
+          var ci = r * cols + c;
+          var label = "Tile " + (ci + 1) + ", row " + (r + 1) + " column " + (c + 1);
+          cells +=
+            '<button type="button" class="cog-seq-cell" data-seq-cell="' + ci + '" aria-pressed="false" aria-label="' + label + '" disabled>' +
+            '<span class="cog-seq-pin" aria-hidden="true" hidden></span>' +
+            "</button>";
+        }
+      }
+      body +=
+        '<div class="cog-seq-wrap">' +
+        '<div class="cog-stage cog-seq-stage" id="cog-stage" role="group" aria-label="' + esc(sample.prompt) + '" aria-describedby="cog-seq-status">' +
+        '<img class="cog-img" id="cog-seq-img" src="' + esc(sample.image) + '" alt="Animated 3 by 3 grid of dark tiles lighting up one at a time in sequence" width="' + sample.width + '" height="' + sample.height + '" draggable="false">' +
+        '<div class="cog-seq-grid" id="cog-seq-grid" role="group" aria-label="3 by 3 tile grid" style="--cog-seq-cols:' + cols + ";--cog-seq-rows:" + rows + '">' + cells + "</div>" +
+        "</div>" +
+        '<div class="cog-seq-tools">' +
+        '<p class="cog-seq-status" id="cog-seq-status" role="status" aria-live="polite">Watch the tiles light up in order…</p>' +
+        '<div class="cog-tool-btns">' +
+        '<button type="button" class="btn btn-secondary btn-sm" data-cog-replay>Replay</button>' +
+        '<button type="button" class="btn btn-secondary btn-sm" data-cog-clear hidden>Clear</button>' +
+        "</div></div>" +
+        '<p class="cog-keyhint">One-shot GIF: the grid unlocks after ' + Number(sample.duration_ms || 0) + '&nbsp;ms. The essential tile animation still plays with reduced motion; use Replay to watch again.</p>' +
+        "</div>" +
+        '<p class="sr-only" id="cog-announce" role="status" aria-live="polite"></p>';
     } else if (sample.kind === "slider") {
       var pw = sample.piece_width || 0;
       var frac0 = sliderFraction(sample, state.slider);
@@ -309,10 +355,13 @@
       '<div class="wb-meta-fact"><dt>Interaction</dt><dd>' + esc(meta.interaction) + "</dd></div>" +
       '<div class="wb-meta-fact"><dt>Provider tolerance</dt><dd>' + esc(meta.tolerance) + "</dd></div>" +
       '<div class="wb-meta-fact"><dt>Public step</dt><dd><code>' + esc(meta.shape) + "</code></dd></div>" +
-      '<div class="wb-meta-fact"><dt>Sample</dt><dd><code>' + esc(sample.id) + "</code> · " + sample.width + "×" + sample.height + " PNG</dd></div>" +
+      (sample.kind === "sequence"
+        ? '<div class="wb-meta-fact"><dt>Timing</dt><dd>' + Number(sample.sequence_length || 0) + " tiles · " + Number(sample.duration_ms || 0) + " ms one-shot GIF · " + (sample.grid_rows || 3) + "×" + (sample.grid_cols || 3) + " grid</dd></div>"
+        : "") +
+      '<div class="wb-meta-fact"><dt>Sample</dt><dd><code>' + esc(sample.id) + "</code> · " + sample.width + "×" + sample.height + " " + (sample.kind === "sequence" ? "GIF" : "PNG") + "</dd></div>" +
       "</dl>" +
       '<details class="wb-answer-key"><summary>Demo answer key</summary><pre>' + esc(JSON.stringify(sample.answer, null, 2)) + "</pre></details>" +
-      '<p class="wb-meta-caveat">Public here on purpose so the local checker can grade you. In Verity the answer lives only in the server-side secret payload; the widget receives the prompt, PNG data URIs and public options.</p>';
+      '<p class="wb-meta-caveat">Public here on purpose so the local checker can grade you. In Verity the answer lives only in the server-side secret payload; the widget receives the prompt, ' + (sample.kind === "sequence" ? "animated GIF data URI" : "PNG data URIs") + ' and public options.</p>';
 
     wirePuzzle(sample);
     if (opts && opts.focusPanel && panelEl.focus) panelEl.focus({ preventScroll: true });
@@ -438,6 +487,13 @@
     var clearBtn = $("[data-cog-clear]", panelEl);
     if (clearBtn) {
       clearBtn.addEventListener("click", function () {
+        if (sample.kind === "sequence") {
+          state.sequence = [];
+          markEdited();
+          updateSeqDom();
+          announce("Cleared.");
+          return;
+        }
         state.points = [];
         markEdited();
         updatePins();
@@ -453,6 +509,104 @@
         markEdited();
         updatePins();
         announce("Removed last point. " + state.points.length + " point(s) remain.");
+      });
+    }
+
+    var seqGrid = $("#cog-seq-grid");
+    function updateSeqDom() {
+      if (!seqGrid) return;
+      var locked = !!state.seqLocked;
+      $$(".cog-seq-cell", seqGrid).forEach(function (cell) {
+        var idx = Number(cell.getAttribute("data-seq-cell"));
+        var pos = state.sequence.indexOf(idx);
+        var picked = pos >= 0;
+        cell.disabled = locked;
+        cell.setAttribute("aria-pressed", picked ? "true" : "false");
+        cell.setAttribute("aria-label", picked ? "Tile " + (idx + 1) + ", pick " + (pos + 1) : "Tile " + (idx + 1));
+        var pin = $(".cog-seq-pin", cell);
+        if (pin) {
+          pin.textContent = picked ? String(pos + 1) : "";
+          pin.hidden = !picked;
+        }
+      });
+      var statusEl = $("#cog-seq-status");
+      if (statusEl) statusEl.textContent = locked ? "Watch the tiles light up in order…" : "Now click the tiles in the same order.";
+      var clearS = $("[data-cog-clear]", panelEl);
+      if (clearS) clearS.hidden = state.sequence.length === 0;
+    }
+    function scheduleSeqUnlock(sample, delayMs) {
+      if (state.seqTimer) { clearTimeout(state.seqTimer); state.seqTimer = null; }
+      var dur = Math.max(0, Number(delayMs) || 0);
+      state.seqReadyAt = Date.now() + dur;
+      state.seqLocked = dur > 0;
+      updateSeqDom();
+      if (dur <= 0) return;
+      var onUnlock = function () {
+        state.seqTimer = null;
+        if (state.family !== "sequence_recall" || currentSample() !== sample) return;
+        var remain = state.seqReadyAt - Date.now();
+        if (remain > 0) {
+          state.seqTimer = setTimeout(onUnlock, remain);
+          return;
+        }
+        state.seqLocked = false;
+        updateSeqDom();
+        var ann = $("#cog-announce");
+        if (ann) ann.textContent = "Grid unlocked. Click the tiles in the order they lit up.";
+      };
+      state.seqTimer = setTimeout(onUnlock, dur);
+    }
+    function restartSeqGif(sample) {
+      var imgEl = $("#cog-seq-img");
+      if (imgEl) imgEl.src = sample.image + "?replay=" + Date.now();
+    }
+    if (seqGrid) {
+      updateSeqDom();
+      scheduleSeqUnlock(sample, sample.duration_ms);
+    }
+    if (seqGrid) {
+      seqGrid.addEventListener("click", function (ev) {
+        var btn = ev.target.closest ? ev.target.closest(".cog-seq-cell") : null;
+        if (!btn || state.seqLocked) return;
+        var idx = Number(btn.getAttribute("data-seq-cell"));
+        if (!Number.isInteger(idx)) return;
+        var need = Number(sample.sequence_length) || 0;
+        if (state.sequence.length >= need || state.sequence.indexOf(idx) >= 0) return;
+        state.sequence.push(idx);
+        markEdited();
+        updateSeqDom();
+      });
+      seqGrid.addEventListener("keydown", function (ev) {
+        var btn = ev.target.closest ? ev.target.closest(".cog-seq-cell") : null;
+        if (!btn) return;
+        var idx = Number(btn.getAttribute("data-seq-cell"));
+        var cols = sample.grid_cols || 3;
+        var rows = sample.grid_rows || 3;
+        var r = Math.floor(idx / cols);
+        var c = idx % cols;
+        var nr = r;
+        var nc = c;
+        if (ev.key === "ArrowLeft") nc = (c - 1 + cols) % cols;
+        else if (ev.key === "ArrowRight") nc = (c + 1) % cols;
+        else if (ev.key === "ArrowUp") nr = (r - 1 + rows) % rows;
+        else if (ev.key === "ArrowDown") nr = (r + 1) % rows;
+        else if (ev.key === "Home") { nr = 0; nc = 0; }
+        else if (ev.key === "End") { nr = rows - 1; nc = cols - 1; }
+        else return;
+        ev.preventDefault();
+        var next = $('.cog-seq-cell[data-seq-cell="' + (nr * cols + nc) + '"]', seqGrid);
+        if (next && !next.disabled) next.focus();
+      });
+    }
+    var seqReplay = $("[data-cog-replay]", panelEl);
+    if (seqReplay) {
+      seqReplay.addEventListener("click", function () {
+        state.sequence = [];
+        markEdited();
+        restartSeqGif(sample);
+        scheduleSeqUnlock(sample, sample.duration_ms);
+        var ann = $("#cog-announce");
+        if (ann) ann.textContent = "Replay started. Watch the tiles light up in order.";
       });
     }
 
@@ -639,6 +793,18 @@
         return setResult("err", "Not quite — slide the piece into the gap that matches its shape and fill (±" + tolS + " px).");
       }
       return setResult("ok", "Correct — piece centre within ±" + tolS + " px of the matching gap.");
+    }
+    if (sample.kind === "sequence") {
+      var need = Number(sample.sequence_length) || (a.sequence ? a.sequence.length : 0);
+      if (state.sequence.length !== need) {
+        return setResult("err", "Not quite — click exactly " + need + " tiles in the order they lit up.");
+      }
+      for (var si = 0; si < need; si++) {
+        if (state.sequence[si] !== a.sequence[si]) {
+          return setResult("err", "Not quite — the order or tiles differ from the animation. Use Replay to watch again, then Clear to retry.");
+        }
+      }
+      return setResult("ok", "Correct — exact tile order matched (" + need + " tiles). On a real deployment the server would now issue a single-use token.");
     }
     return setResult("err", "Unknown puzzle kind.");
   }

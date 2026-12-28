@@ -3,7 +3,7 @@
 
 Usage: compose-strip.py TMP_DIR OUT_PNG [states|cognitive]
   states     checkbox (dark), passive approval, matching-pairs popup, arithmetic dark
-  cognitive  seven cognitive puzzle popups in two rows (4 + 3)
+  cognitive  eight cognitive puzzle popups in two rows (4 + 4)
 """
 import os
 import sys
@@ -31,6 +31,7 @@ LAYOUTS = {
             ("state-count.png", "Dot count", "visible shape count"),
             ("state-choose.png", "Block fit", "complete the 3×3"),
             ("state-slider.png", "Slide-to-fit", "±18 px slider"),
+            ("state-sequence.png", "Sequence recall", "watch → repeat order"),
         ],
     },
 }

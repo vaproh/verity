@@ -78,7 +78,7 @@
 }
 .wb-tabs {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   background: var(--paper-2);
   border-bottom: 1px solid var(--rule-2);
 }
@@ -237,6 +237,39 @@
 .cog-deg { flex: none; min-width: 5ch; text-align: right; font-family: var(--font-mono); font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .cog-slider-row-label { font-family: var(--font-mono); font-size: 9.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-3); flex: none; }
 
+/* Sequence recall: 3x3 overlay grid aligned over the GIF's tile region. */
+.cog-seq-wrap { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.cog-seq-stage { cursor: default; max-width: 560px; }
+.cog-seq-grid {
+  position: absolute; left: 50%; top: 50%; width: 61.9%; aspect-ratio: 1 / 1;
+  transform: translate(-50%, -50%);
+  display: grid; grid-template-columns: repeat(var(--cog-seq-cols, 3), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--cog-seq-rows, 3), minmax(0, 1fr)); gap: 2px;
+}
+.cog-seq-cell {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 0; margin: 0;
+  border: 1.5px solid transparent; border-radius: 12px; background: transparent;
+  color: #fff; cursor: pointer; appearance: none; -webkit-appearance: none;
+  touch-action: manipulation;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+.cog-seq-cell:not(:disabled):hover { border-color: rgba(255, 255, 255, 0.85); background: rgba(127, 127, 127, 0.18); }
+.cog-seq-cell:disabled { cursor: not-allowed; border-color: rgba(255, 255, 255, 0.22); background: rgba(0, 0, 0, 0.18); }
+.cog-seq-cell[aria-pressed="true"] { border-color: var(--accent); background: rgba(127, 127, 127, 0.25); box-shadow: 0 0 0 2px var(--accent-wash); }
+.cog-seq-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; z-index: 2; }
+.cog-seq-pin {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border: 2px solid #fff; border-radius: 50%;
+  background: var(--accent-fill); color: #fff;
+  font-family: var(--font-sans); font-size: 12.5px; font-weight: 700; line-height: 1;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.cog-seq-pin[hidden] { display: none; }
+.cog-seq-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; max-width: 560px; width: 100%; margin: 0 auto; }
+.cog-seq-status { margin: 0; font-size: 12.5px; font-weight: 600; line-height: 1.45; color: var(--ink-2); min-width: 0; }
+.cog-seq-wrap .cog-keyhint { max-width: 560px; width: 100%; margin: 0 auto; }
+
 .cog-slider-stage { cursor: default; max-width: 560px; }
 .cog-piece {
   position: absolute; top: 50%; display: block; max-width: none; height: auto;
@@ -342,6 +375,8 @@
   .wb-tab:nth-child(4) { border-right: 1px solid var(--rule); }
   .wb-tab:nth-child(even) { border-right: 0; }
   .wb-tab:nth-child(n+3) { border-top: 1px solid var(--rule); }
+  .wb-tab:nth-child(4n) { border-right: 0; }
+  .cog-seq-pin { width: 24px; height: 24px; font-size: 11.5px; }
   .wb-tab { min-height: 58px; padding: 10px 12px; }
   .cog-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .live-form-row { grid-template-columns: minmax(0, 1fr); }
@@ -364,6 +399,7 @@
 /* Reduced motion: site.css already shortens all animations/transitions; avoid
    hover transforms on puzzle tiles as well. */
 @media (prefers-reduced-motion: reduce) {
-  .cog-opt, .cog-pin, .wb-tab { transition: none !important; }
+  .cog-opt, .cog-pin, .cog-seq-cell, .wb-tab { transition: none !important; }
   .cog-opt:hover, .cog-pin:hover { transform: none; }
+  /* The GIF is the puzzle itself; it still plays so the sequence remains solvable. */
 }

@@ -2,8 +2,9 @@
 // website's interactive cognitive demo (website/demo.html).
 //
 // It calls the real internal/providers/cognitive provider with chain=1 for
-// each of the seven families, writes the raster PNGs to
-// website/assets/demo/, and emits website/assets/demo/samples.js with the
+// each of the eight families, writes raster PNGs (and one-shot animated GIFs
+// for sequence_recall) to website/assets/demo/, and emits
+// website/assets/demo/samples.js with the
 // public prompts plus local demo answer keys. Those answer keys are only for
 // the browser-only demo — never copy this pattern into a production embed.
 //
@@ -19,6 +20,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"image/gif"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -32,7 +34,7 @@ import (
 
 var families = []string{
 	"hidden_clicks", "path_trace", "rotate_match", "click_order",
-	"dot_count", "block_fit", "slider_fit",
+	"dot_count", "block_fit", "slider_fit", "sequence_recall",
 }
 
 type publicPayload struct {
@@ -40,17 +42,21 @@ type publicPayload struct {
 }
 
 type publicStep struct {
-	Family      string   `json:"family"`
-	Kind        string   `json:"kind"`
-	Prompt      string   `json:"prompt"`
-	Reference   string   `json:"reference"`
-	Image       string   `json:"image"`
-	Piece       string   `json:"piece"`
-	Width       int      `json:"width"`
-	Height      int      `json:"height"`
-	PieceWidth  int      `json:"piece_width"`
-	PieceHeight int      `json:"piece_height"`
-	Options     []string `json:"options"`
+	Family         string   `json:"family"`
+	Kind           string   `json:"kind"`
+	Prompt         string   `json:"prompt"`
+	Reference      string   `json:"reference"`
+	Image          string   `json:"image"`
+	Piece          string   `json:"piece"`
+	Width          int      `json:"width"`
+	Height         int      `json:"height"`
+	PieceWidth     int      `json:"piece_width"`
+	PieceHeight    int      `json:"piece_height"`
+	Options        []string `json:"options"`
+	GridRows       int      `json:"grid_rows"`
+	GridCols       int      `json:"grid_cols"`
+	SequenceLength int      `json:"sequence_length"`
+	DurationMS     int      `json:"duration_ms"`
 }
 
 type secretPayload struct {
@@ -67,6 +73,9 @@ type secretStep struct {
 	Height    int      `json:"height"`
 	Angle     int      `json:"angle"`
 	Tolerance int      `json:"tolerance"`
+	Sequence  []int    `json:"sequence"`
+	GridRows  int      `json:"grid_rows"`
+	GridCols  int      `json:"grid_cols"`
 }
 
 // demoAnswer mirrors the public step fields plus the local answer key the
@@ -81,25 +90,31 @@ type demoAnswer struct {
 	Count       *int         `json:"count,omitempty"`
 	Choice      *int         `json:"choice,omitempty"`
 	TargetX     *float64     `json:"target_x,omitempty"`
+	Sequence    []int        `json:"sequence,omitempty"`
 }
 
 type demoSample struct {
-	ID           string     `json:"id"`
-	Family       string     `json:"family"`
-	Kind         string     `json:"kind"`
-	Prompt       string     `json:"prompt"`
-	Image        string     `json:"image"`
-	Reference    string     `json:"reference,omitempty"`
-	Piece        string     `json:"piece,omitempty"`
-	Options      []string   `json:"options,omitempty"`
-	Width        int        `json:"width"`
-	Height       int        `json:"height"`
-	RefWidth     int        `json:"ref_width,omitempty"`
-	RefHeight    int        `json:"ref_height,omitempty"`
-	PieceWidth   int        `json:"piece_width,omitempty"`
-	PieceHeight  int        `json:"piece_height,omitempty"`
-	PreviewLabel string     `json:"preview_label"`
-	Answer       demoAnswer `json:"answer"`
+	ID             string     `json:"id"`
+	Family         string     `json:"family"`
+	Title          string     `json:"title"`
+	Kind           string     `json:"kind"`
+	Prompt         string     `json:"prompt"`
+	Image          string     `json:"image"`
+	Reference      string     `json:"reference,omitempty"`
+	Piece          string     `json:"piece,omitempty"`
+	Options        []string   `json:"options,omitempty"`
+	Width          int        `json:"width"`
+	Height         int        `json:"height"`
+	RefWidth       int        `json:"ref_width,omitempty"`
+	RefHeight      int        `json:"ref_height,omitempty"`
+	PieceWidth     int        `json:"piece_width,omitempty"`
+	PieceHeight    int        `json:"piece_height,omitempty"`
+	GridRows       int        `json:"grid_rows,omitempty"`
+	GridCols       int        `json:"grid_cols,omitempty"`
+	SequenceLength int        `json:"sequence_length,omitempty"`
+	DurationMS     int        `json:"duration_ms,omitempty"`
+	PreviewLabel   string     `json:"preview_label"`
+	Answer         demoAnswer `json:"answer"`
 }
 
 func main() {
@@ -121,10 +136,12 @@ func run(outDir string, perFamily int) error {
 		return err
 	}
 	// Clear previously generated demo images/JS so stale files do not linger.
-	if old, err := filepath.Glob(filepath.Join(outDir, "*.png")); err == nil {
-		for _, p := range old {
-			if err := os.Remove(p); err != nil {
-				return err
+	for _, pattern := range []string{"*.png", "*.gif"} {
+		if old, err := filepath.Glob(filepath.Join(outDir, pattern)); err == nil {
+			for _, p := range old {
+				if err := os.Remove(p); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -194,7 +211,7 @@ func generate(ctx context.Context, p *cognitive.Provider, outDir, family string,
 	id := fmt.Sprintf("%s-%d", family, index)
 	answer := demoAnswer{Kind: ps.Kind}
 	ds := demoSample{
-		ID: id, Family: ps.Family, Kind: ps.Kind, Prompt: ps.Prompt,
+		ID: id, Family: ps.Family, Title: familyTitle(ps.Family), Kind: ps.Kind, Prompt: ps.Prompt,
 		Width: ps.Width, Height: ps.Height, Answer: answer,
 		PreviewLabel: previewLabel(ps.Family),
 	}
@@ -251,6 +268,13 @@ func generate(ctx context.Context, p *cognitive.Provider, outDir, family string,
 		tx := pxNorm(ss.Target[0], ps.Width)
 		answer.TargetX = &tx
 		answer.TolerancePx = float64(tol)
+	case "sequence_recall":
+		if len(ss.Sequence) == 0 {
+			return demoSample{}, errors.New("sequence_recall missing sequence")
+		}
+		answer.Sequence = append([]int(nil), ss.Sequence...)
+		ds.GridRows, ds.GridCols = ps.GridRows, ps.GridCols
+		ds.SequenceLength, ds.DurationMS = ps.SequenceLength, ps.DurationMS
 	}
 	ds.Answer = answer
 
@@ -271,7 +295,11 @@ func generate(ctx context.Context, p *cognitive.Provider, outDir, family string,
 	}
 
 	base := strings.ReplaceAll(id, "_", "-")
-	imgPath, w, h, err := writeDataURI(outDir, base+".png", ps.Image)
+	imgExt := ".png"
+	if strings.HasPrefix(ps.Image, "data:image/gif;") {
+		imgExt = ".gif"
+	}
+	imgPath, w, h, err := writeDataURI(outDir, base+imgExt, ps.Image)
 	if err != nil {
 		return demoSample{}, fmt.Errorf("image: %w", err)
 	}
@@ -315,6 +343,28 @@ func pxNorm(v, size int) float64 {
 	return float64(v) / float64(size)
 }
 
+func familyTitle(family string) string {
+	switch family {
+	case "hidden_clicks":
+		return "Hidden clicks"
+	case "path_trace":
+		return "Path trace"
+	case "rotate_match":
+		return "Rotate match"
+	case "click_order":
+		return "Click order"
+	case "dot_count":
+		return "Dot count"
+	case "block_fit":
+		return "Block fit"
+	case "slider_fit":
+		return "Slide-to-fit"
+	case "sequence_recall":
+		return "Sequence recall"
+	}
+	return family
+}
+
 func previewLabel(family string) string {
 	switch family {
 	case "hidden_clicks":
@@ -331,28 +381,43 @@ func previewLabel(family string) string {
 		return "Complete the 3×3"
 	case "slider_fit":
 		return "Slide the piece into the gap"
+	case "sequence_recall":
+		return "Watch the tiles, then repeat the order"
 	}
 	return family
 }
 
-func decodePNG(uri string) ([]byte, int, int, error) {
-	const prefix = "data:image/png;base64,"
-	if !strings.HasPrefix(uri, prefix) {
-		return nil, 0, 0, errors.New("not a PNG data URI")
+func decodeImage(uri string) ([]byte, int, int, error) {
+	const pngPrefix = "data:image/png;base64,"
+	const gifPrefix = "data:image/gif;base64,"
+	switch {
+	case strings.HasPrefix(uri, pngPrefix):
+		data, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(uri, pngPrefix))
+		if err != nil {
+			return nil, 0, 0, err
+		}
+		cfg, err := png.DecodeConfig(bytes.NewReader(data))
+		if err != nil {
+			return nil, 0, 0, err
+		}
+		return data, cfg.Width, cfg.Height, nil
+	case strings.HasPrefix(uri, gifPrefix):
+		data, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(uri, gifPrefix))
+		if err != nil {
+			return nil, 0, 0, err
+		}
+		cfg, err := gif.DecodeConfig(bytes.NewReader(data))
+		if err != nil {
+			return nil, 0, 0, err
+		}
+		return data, cfg.Width, cfg.Height, nil
+	default:
+		return nil, 0, 0, errors.New("not a PNG or GIF data URI")
 	}
-	data, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(uri, prefix))
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	cfg, err := png.DecodeConfig(bytes.NewReader(data))
-	if err != nil {
-		return nil, 0, 0, err
-	}
-	return data, cfg.Width, cfg.Height, nil
 }
 
 func writeDataURI(outDir, name, uri string) (string, int, int, error) {
-	data, w, h, err := decodePNG(uri)
+	data, w, h, err := decodeImage(uri)
 	if err != nil {
 		return "", 0, 0, fmt.Errorf("%s: %w", name, err)
 	}
@@ -385,6 +450,8 @@ func buildVerifyAnswer(ss secretStep, width, height int) (json.RawMessage, error
 		step["choice"] = *ss.Choice
 	case "slider_fit":
 		step["x"] = pxNorm(ss.Target[0], width)
+	case "sequence_recall":
+		step["sequence"] = ss.Sequence
 	default:
 		return nil, fmt.Errorf("unknown family %q", ss.Family)
 	}

@@ -5,6 +5,7 @@ window.VERITY_DEMO_SAMPLES = [
   {
     "id": "hidden_clicks-1",
     "family": "hidden_clicks",
+    "title": "Hidden clicks",
     "kind": "points",
     "prompt": "Click every fully visible eye on the cats.",
     "image": "assets/demo/hidden-clicks-1.png",
@@ -15,20 +16,32 @@ window.VERITY_DEMO_SAMPLES = [
       "kind": "points",
       "targets": [
         [
-          0.611904761904762,
-          0.69
+          0.5547619047619048,
+          0.65
         ],
         [
-          0.7,
-          0.69
+          0.4095238095238095,
+          0.4766666666666667
         ],
         [
-          0.6880952380952381,
-          0.3566666666666667
+          0.6,
+          0.44666666666666666
         ],
         [
-          0.780952380952381,
-          0.3566666666666667
+          0.7357142857142858,
+          0.5233333333333333
+        ],
+        [
+          0.8095238095238095,
+          0.5233333333333333
+        ],
+        [
+          0.25,
+          0.21333333333333335
+        ],
+        [
+          0.3476190476190476,
+          0.21333333333333335
         ]
       ],
       "tolerance_px": 16
@@ -37,6 +50,7 @@ window.VERITY_DEMO_SAMPLES = [
   {
     "id": "hidden_clicks-2",
     "family": "hidden_clicks",
+    "title": "Hidden clicks",
     "kind": "points",
     "prompt": "Click every fully visible eye on the cats.",
     "image": "assets/demo/hidden-clicks-2.png",
@@ -47,28 +61,40 @@ window.VERITY_DEMO_SAMPLES = [
       "kind": "points",
       "targets": [
         [
-          0.1738095238095238,
-          0.58
+          0.6785714285714286,
+          0.5033333333333333
         ],
         [
-          0.2571428571428571,
-          0.58
+          0.7666666666666667,
+          0.5033333333333333
         ],
         [
-          0.7428571428571429,
-          0.31666666666666665
+          0.3476190476190476,
+          0.3933333333333333
         ],
         [
-          0.8357142857142857,
-          0.31666666666666665
+          0.15,
+          0.47333333333333333
         ],
         [
-          0.5047619047619047,
-          0.6233333333333333
+          0.22142857142857142,
+          0.47333333333333333
         ],
         [
-          0.5904761904761905,
-          0.6233333333333333
+          0.8023809523809524,
+          0.27
+        ],
+        [
+          0.8857142857142857,
+          0.27
+        ],
+        [
+          0.38095238095238093,
+          0.8166666666666667
+        ],
+        [
+          0.4595238095238095,
+          0.8166666666666667
         ]
       ],
       "tolerance_px": 16
@@ -77,8 +103,9 @@ window.VERITY_DEMO_SAMPLES = [
   {
     "id": "path_trace-1",
     "family": "path_trace",
+    "title": "Path trace",
     "kind": "point",
-    "prompt": "Use the color swatch at the top. Follow the blue line from the left to its end, then click the dot at the end.",
+    "prompt": "Use the color swatch at the top. Follow the red line from the left to its end, then click the dot at the end.",
     "image": "assets/demo/path-trace-1.png",
     "width": 420,
     "height": 300,
@@ -88,12 +115,12 @@ window.VERITY_DEMO_SAMPLES = [
       "targets": [
         [
           0.9214285714285714,
-          0.7666666666666667
+          0.61
         ]
       ],
       "target": [
         0.9214285714285714,
-        0.7666666666666667
+        0.61
       ],
       "tolerance_px": 26
     }
@@ -101,8 +128,9 @@ window.VERITY_DEMO_SAMPLES = [
   {
     "id": "path_trace-2",
     "family": "path_trace",
+    "title": "Path trace",
     "kind": "point",
-    "prompt": "Use the color swatch at the top. Follow the red line from the left to its end, then click the dot at the end.",
+    "prompt": "Use the color swatch at the top. Follow the orange line from the left to its end, then click the dot at the end.",
     "image": "assets/demo/path-trace-2.png",
     "width": 420,
     "height": 300,
@@ -111,13 +139,13 @@ window.VERITY_DEMO_SAMPLES = [
       "kind": "point",
       "targets": [
         [
-          0.85,
-          0.7633333333333333
+          0.95,
+          0.8066666666666666
         ]
       ],
       "target": [
-        0.85,
-        0.7633333333333333
+        0.95,
+        0.8066666666666666
       ],
       "tolerance_px": 26
     }
@@ -125,6 +153,7 @@ window.VERITY_DEMO_SAMPLES = [
   {
     "id": "rotate_match-1",
     "family": "rotate_match",
+    "title": "Rotate match",
     "kind": "rotate",
     "prompt": "Rotate the pattern until it matches the reference.",
     "image": "assets/demo/rotate-match-1.png",
@@ -136,13 +165,14 @@ window.VERITY_DEMO_SAMPLES = [
     "preview_label": "Rotation slider ±7°",
     "answer": {
       "kind": "rotate",
-      "angle": 77,
+      "angle": 122,
       "tolerance": 7
     }
   },
   {
     "id": "rotate_match-2",
     "family": "rotate_match",
+    "title": "Rotate match",
     "kind": "rotate",
     "prompt": "Rotate the pattern until it matches the reference.",
     "image": "assets/demo/rotate-match-2.png",
@@ -154,15 +184,16 @@ window.VERITY_DEMO_SAMPLES = [
     "preview_label": "Rotation slider ±7°",
     "answer": {
       "kind": "rotate",
-      "angle": 169,
+      "angle": 294,
       "tolerance": 7
     }
   },
   {
     "id": "click_order-1",
     "family": "click_order",
+    "title": "Click order",
     "kind": "order",
-    "prompt": "Click the triangles from largest to smallest.",
+    "prompt": "Click the diamonds from smallest to largest.",
     "image": "assets/demo/click-order-1.png",
     "width": 420,
     "height": 300,
@@ -171,28 +202,28 @@ window.VERITY_DEMO_SAMPLES = [
       "kind": "order",
       "targets": [
         [
-          0.6666666666666666,
-          0.18666666666666668
+          0.10714285714285714,
+          0.09
         ],
         [
-          0.17857142857142858,
-          0.15666666666666668
+          0.6476190476190476,
+          0.8833333333333333
         ],
         [
-          0.6761904761904762,
-          0.45
+          0.5238095238095238,
+          0.16666666666666666
         ],
         [
-          0.1595238095238095,
-          0.6766666666666666
+          0.1523809523809524,
+          0.26
         ],
         [
-          0.3904761904761905,
-          0.6133333333333333
+          0.8119047619047619,
+          0.6
         ],
         [
-          0.8547619047619047,
-          0.8366666666666667
+          0.30714285714285716,
+          0.4533333333333333
         ]
       ],
       "tolerance_px": 18
@@ -201,8 +232,9 @@ window.VERITY_DEMO_SAMPLES = [
   {
     "id": "click_order-2",
     "family": "click_order",
+    "title": "Click order",
     "kind": "order",
-    "prompt": "Click the diamonds from smallest to largest.",
+    "prompt": "Click the hexagons from largest to smallest.",
     "image": "assets/demo/click-order-2.png",
     "width": 420,
     "height": 300,
@@ -211,24 +243,32 @@ window.VERITY_DEMO_SAMPLES = [
       "kind": "order",
       "targets": [
         [
-          0.34523809523809523,
-          0.41333333333333333
+          0.5904761904761905,
+          0.31666666666666665
         ],
         [
-          0.7071428571428572,
-          0.21
+          0.29523809523809524,
+          0.49666666666666665
         ],
         [
-          0.10476190476190476,
-          0.43
+          0.24285714285714285,
+          0.7566666666666667
         ],
         [
-          0.4119047619047619,
-          0.6333333333333333
+          0.4642857142857143,
+          0.8666666666666667
         ],
         [
-          0.6714285714285714,
-          0.7
+          0.20476190476190476,
+          0.20666666666666667
+        ],
+        [
+          0.8785714285714286,
+          0.12666666666666668
+        ],
+        [
+          0.6547619047619048,
+          0.8433333333333334
         ]
       ],
       "tolerance_px": 18
@@ -237,6 +277,7 @@ window.VERITY_DEMO_SAMPLES = [
   {
     "id": "dot_count-1",
     "family": "dot_count",
+    "title": "Dot count",
     "kind": "count",
     "prompt": "How many purple circles are visible?",
     "image": "assets/demo/dot-count-1.png",
@@ -245,26 +286,28 @@ window.VERITY_DEMO_SAMPLES = [
     "preview_label": "Visible shape count",
     "answer": {
       "kind": "count",
-      "count": 5
+      "count": 7
     }
   },
   {
     "id": "dot_count-2",
     "family": "dot_count",
+    "title": "Dot count",
     "kind": "count",
-    "prompt": "How many yellow circles are visible?",
+    "prompt": "How many purple circles are visible?",
     "image": "assets/demo/dot-count-2.png",
     "width": 420,
     "height": 300,
     "preview_label": "Visible shape count",
     "answer": {
       "kind": "count",
-      "count": 6
+      "count": 3
     }
   },
   {
     "id": "block_fit-1",
     "family": "block_fit",
+    "title": "Block fit",
     "kind": "choose",
     "prompt": "Which tile completes the pattern?",
     "image": "assets/demo/block-fit-1.png",
@@ -279,12 +322,13 @@ window.VERITY_DEMO_SAMPLES = [
     "preview_label": "Complete the 3×3",
     "answer": {
       "kind": "choose",
-      "choice": 3
+      "choice": 1
     }
   },
   {
     "id": "block_fit-2",
     "family": "block_fit",
+    "title": "Block fit",
     "kind": "choose",
     "prompt": "Which tile completes the pattern?",
     "image": "assets/demo/block-fit-2.png",
@@ -305,26 +349,28 @@ window.VERITY_DEMO_SAMPLES = [
   {
     "id": "slider_fit-1",
     "family": "slider_fit",
+    "title": "Slide-to-fit",
     "kind": "slider",
-    "prompt": "Slide the puzzle piece into the matching gap.",
+    "prompt": "Drag the slider to fit the puzzle piece.",
     "image": "assets/demo/slider-fit-1.png",
     "piece": "assets/demo/slider-fit-1-piece.png",
     "width": 420,
     "height": 300,
-    "piece_width": 120,
-    "piece_height": 120,
+    "piece_width": 118,
+    "piece_height": 118,
     "preview_label": "Slide the piece into the gap",
     "answer": {
       "kind": "slider",
       "tolerance_px": 18,
-      "target_x": 0.4976190476190476
+      "target_x": 0.8238095238095238
     }
   },
   {
     "id": "slider_fit-2",
     "family": "slider_fit",
+    "title": "Slide-to-fit",
     "kind": "slider",
-    "prompt": "Slide the puzzle piece into the matching gap.",
+    "prompt": "Drag the slider to fit the puzzle piece.",
     "image": "assets/demo/slider-fit-2.png",
     "piece": "assets/demo/slider-fit-2-piece.png",
     "width": 420,
@@ -335,7 +381,53 @@ window.VERITY_DEMO_SAMPLES = [
     "answer": {
       "kind": "slider",
       "tolerance_px": 18,
-      "target_x": 0.5666666666666667
+      "target_x": 0.611904761904762
+    }
+  },
+  {
+    "id": "sequence_recall-1",
+    "family": "sequence_recall",
+    "title": "Sequence recall",
+    "kind": "sequence",
+    "prompt": "Watch 3 tiles light up in order, then click them in the same order.",
+    "image": "assets/demo/sequence-recall-1.gif",
+    "width": 420,
+    "height": 300,
+    "grid_rows": 3,
+    "grid_cols": 3,
+    "sequence_length": 3,
+    "duration_ms": 3340,
+    "preview_label": "Watch the tiles, then repeat the order",
+    "answer": {
+      "kind": "sequence",
+      "sequence": [
+        6,
+        0,
+        5
+      ]
+    }
+  },
+  {
+    "id": "sequence_recall-2",
+    "family": "sequence_recall",
+    "title": "Sequence recall",
+    "kind": "sequence",
+    "prompt": "Watch 3 tiles light up in order, then click them in the same order.",
+    "image": "assets/demo/sequence-recall-2.gif",
+    "width": 420,
+    "height": 300,
+    "grid_rows": 3,
+    "grid_cols": 3,
+    "sequence_length": 3,
+    "duration_ms": 3410,
+    "preview_label": "Watch the tiles, then repeat the order",
+    "answer": {
+      "kind": "sequence",
+      "sequence": [
+        3,
+        8,
+        7
+      ]
     }
   }
 ]

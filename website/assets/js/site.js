@@ -98,7 +98,7 @@
     {
       key: "passive", name: "Passive", low: 0, high: 19, action: "allow", state: "passive",
       desc: "Risk allows passive approval. Production hardening overrides it: a new client gets a ticket PoW + strong challenge (cognitive puzzles lead by default), and a verified returning client gets a silent PoW within the cheap-token quota.",
-      note: "The risk band allows passive approval, but production keeps it off by default. A new client sees a ticket proof-of-work and then a strong challenge — seven procedural cognitive puzzle families lead the default strong order, with image/text fallbacks and a two-step chain under strong or suspicious conditions; a verified returning client gets a silent proof-of-work within 3 tokens/min and 10/hour, then steps up again."
+      note: "The risk band allows passive approval, but production keeps it off by default. A new client sees a ticket proof-of-work and then a strong challenge — eight procedural cognitive puzzle families (including the animated temporal sequence_recall) lead the default strong order, with image/text fallbacks and a two-step chain under strong or suspicious conditions; a verified returning client gets a silent proof-of-work within 3 tokens/min and 10/hour, then steps up again."
     },
     {
       key: "monitor", name: "Monitor", low: 20, high: 39, action: "monitor", state: "monitor",

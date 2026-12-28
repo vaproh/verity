@@ -81,7 +81,8 @@ unchanged. On first start of a v3.1 binary:
    configs are preserved.
 2. **Cognitive puzzles** (`internal/providers/cognitive`) are registered as a
    challenge provider with seven families (`hidden_clicks`, `path_trace`,
-   `rotate_match`, `click_order`, `dot_count`, `block_fit`, `slider_fit`) and
+   `rotate_match`, `click_order`, `dot_count`, `block_fit`, `slider_fit`; the
+   eighth, `sequence_recall`, arrives in v3.2.1 below) and
    adaptive 1–2 step chains. New sites default `strong_order` to
    `["cognitive","image","text"]`; sites created on an older binary keep their
    stored order, so open **Challenges** and add `cognitive` if you want it
@@ -108,3 +109,39 @@ unchanged. On first start of a v3.1 binary:
 Rollback for v3.1 to v3.0 is a binary downgrade; the additive `gate_devices`
 table can remain (older binaries ignore it). Revoke any issued device
 passports before downgrading if you relied on them.
+
+## v3.2.1 additions (no crypto or schema cutover)
+
+The v3.2.1 release is additive on top of the v3.1 database — there is no new
+cipher, key format, password/hash migration or SQL migration, and the
+automatic v2→v3 steps above run unchanged. On first start of a v3.2.1 binary:
+
+1. **Eighth cognitive family `sequence_recall`** (`internal/providers/cognitive`):
+   a temporal observe → remember → reproduce puzzle rendered as a one-shot
+   animated 420×300 GIF (`LoopCount:-1`, no comments/metadata) of 3×3 dark
+   tiles on camouflage/noise; 3–4 tiles light on the first step, 4–5 on step 1
+   of a 2-step chain. Public steps add `kind:"sequence"`, GIF `image`,
+   `grid_rows:3`, `grid_cols:3`, `sequence_length` and `duration_ms`; the exact
+   ordered answer `{"sequence":[row-major indices…]}` stays in the server-side
+   secret `sequence`. `challenge.cognitive.families` accepts all eight families
+   (cap 8; empty still means all eight, so existing sites with `families: []`
+   pick up `sequence_recall` automatically). No existing challenge payload or
+   configuration is broken.
+2. **Widget bundle**: the self-hosted `widget.js` gains the sequence renderer
+   (autoplay GIF, grid locked until `duration_ms`, 3×3 tappable overlay,
+   ordered numbered pins, ignore repeats/extras, Clear, Replay restarting the
+   GIF and clearing pins, clicks preserved across failed verify, keyboard
+   accessible, six locales, dark host theme, 280/320 px layouts; the essential
+   animation still plays under reduced motion). Replace any self-hosted
+   `widget.js` copy as in step 4 of the v3.1 section; `widget-pq.wasm` is
+   unchanged (12,612 bytes / 4,723 bytes gzip).
+3. **Dashboard and docs**: the Challenges page shows an eighth chip
+   "Sequence recall — Tiles light in order; click them in the same order.";
+   the showcase demo and docs/screenshots include the new family.
+
+Rollback from v3.2.1 to v3.1 is a binary downgrade (no DB migration to undo).
+If a site's saved config explicitly lists `sequence_recall` in
+`challenge.cognitive.families`, remove it before downgrading so the older
+binary's validator accepts the config; sites using `families: []` need no config
+change. Replace self-hosted `widget.js` with the v3.1 bundle only if rolling
+back the widget as well.

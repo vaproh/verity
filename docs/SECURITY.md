@@ -8,7 +8,7 @@ Open a private security advisory on GitHub (`Security → Report a vulnerability
 
 | Threat | Mitigation |
 |---|---|
-| Challenge answer extraction | Answers live only in the server-side challenge row (`payload`); public payloads contain only what the challenge needs (for cognitive puzzles: prompts, PNG data URIs and randomized options, never target coordinates, counts, choices, angles or slider targets). No endpoint returns secret payloads. |
+| Challenge answer extraction | Answers live only in the server-side challenge row (`payload`); public payloads contain only what the challenge needs (for cognitive puzzles: prompts, PNG/GIF data URIs and randomized options, never target coordinates, counts, choices, angles, slider targets or ordered tile sequences). No endpoint returns secret payloads. |
 | Token replay | Tokens are single-use and consumed with an atomic conditional `UPDATE`. Only one concurrent redemption can succeed. |
 | Token theft / cross-site use | 384-bit random opaque tokens, stored as SHA3-512 hashes, short-lived (120 s default), bound to site, session, action and hostname. Siteverify requires the matching 512-bit site secret (stored as a SHA3-512 hash). |
 | Challenge replay / concurrent verify | State machine guarded by conditional updates; a challenge issues at most one token (`UNIQUE(challenge_id)`). |
@@ -241,8 +241,9 @@ The `/v/<alias>/...` route prefix and widget `storage_tag` are derived from the 
   multimodal agent driving real Chromium passed a static image challenge in
   ~70–120 s, while cognitive puzzles with two-step chains slowed a generic
   vision agent to 20–111 s per cycle and minutes for one token; tailored CV
-  scripts can still solve `rotate_match` and `slider_fit` in seconds. Human
-  baseline error rates across cognitive families are not yet measured (see
+  scripts can still solve `rotate_match` and `slider_fit` in seconds, and a
+  dedicated script can decode the one-shot GIF frames of `sequence_recall`.
+  Human baseline error rates across cognitive families are not yet measured (see
   `docs/ATTACK_LAB.md`). High-value
   actions should still require account authentication, business rate limits and
   a post-quantum step-up (one-time code + ML-DSA-65 token, see
@@ -255,8 +256,9 @@ The `/v/<alias>/...` route prefix and widget `storage_tag` are derived from the 
   cost raisers only. Cognitive puzzles raise the number of screenshot/reason/act
   cycles but are not a proof of humanity: generic vision agents still solve
   them slowly, tailored CV solvers can solve the geometric `rotate_match` /
-  `slider_fit` families, and human baseline error rates are unmeasured. Proof
-  of work and mint quotas are the primary toll.
+  `slider_fit` families, a dedicated script can decode the `sequence_recall`
+  GIF frames, and human baseline error rates are unmeasured. Proof of work and
+  mint quotas are the primary toll.
 - Automatic traffic escalation state is per process with a 5-minute cool-down;
   manual overrides and mode transitions persist in SQLite and reload after
   restart.
@@ -266,8 +268,9 @@ The `/v/<alias>/...` route prefix and widget `storage_tag` are derived from the 
 
 ## Cognitive puzzles, chains and app devices (v3.1)
 
-- **Vision-agent economics, not bot-proofing:** cognitive puzzles are procedural raster challenges with server-only answers; they target localization/counting/topology/orientation and are chained (two independent puzzles) under strong/risky conditions. A determined vision-capable browser agent can still solve individual instances; the goal is more reasoning cycles and cost per token, bounded by budgets, traffic modes and short token TTLs. Tailored CV scripts can solve `rotate_match` and `slider_fit` (geometric families) once adapted, while generic agents are much slower; human baseline error rates per family are unmeasured. Do not put a cognitive puzzle as the only recovery path for accessibility-critical flows; keep the audio/text alternative and measure human false positives before raising difficulty.
-- **No answer leakage:** public payloads contain prompts and PNG data URIs only; coordinates, target counts, rotation angles, choices and slider targets never appear in HTML/DOM IDs/URLs. Puzzle generation uses crypto randomness; images are rasterized server-side.
+- **Vision-agent economics, not bot-proofing:** cognitive puzzles are procedural raster challenges with server-only answers; they target localization/counting/topology/orientation/temporal sequence memory and are chained (two independent puzzles) under strong/risky conditions. A determined vision-capable browser agent can still solve individual instances; the goal is more reasoning cycles and cost per token, bounded by budgets, traffic modes and short token TTLs. Tailored CV scripts can solve `rotate_match` and `slider_fit` (geometric families) once adapted, while generic agents are much slower; human baseline error rates per family are unmeasured. Do not put a cognitive puzzle as the only recovery path for accessibility-critical flows; keep the audio/text alternative and measure human false positives before raising difficulty.
+- **Sequence recall (v3.2.1):** `sequence_recall` presents a one-shot animated 420×300 GIF (`LoopCount:-1`, no comments/metadata) of 3×3 dark tiles lighting 3–4 tiles (4–5 on the second step of a 2-step chain) in random order, then unlocks a 3×3 tappable overlay after the public `duration_ms`. The ordered row-major tile sequence is server-only and never appears in the public payload; the widget autoplays the GIF, records ordered numbered pins, ignores repeats/extras, provides Clear and Replay (restart GIF and clear pins), preserves clicks across a failed verify, works by keyboard and is localized in six locales. The essential GIF animation still plays under reduced motion. Residual limit: a dedicated script can fetch and decode the GIF frames to recover the order — this family raises multimodal temporal reasoning cost, it is not a proof of humanity.
+- **No answer leakage:** public payloads contain prompts and PNG/GIF data URIs only; coordinates, target counts, rotation angles, choices, slider targets and ordered tile sequences never appear in HTML/DOM IDs/URLs. Puzzle generation uses crypto randomness; images are rasterized server-side and the sequence GIF omits comments/metadata and loop extensions.
 - **Device passports are capabilities, not app login:** a passport only lets a client reach the app's own login/API; the app still authenticates credentials. The token is shown once per active device in the admin console (which is Verity-protected), stored in the admin-only database, signed with HMAC-SHA3-512 under `gate.device_secret` (32–512 non-whitespace chars, not a placeholder; configured via `gate.device_secret` / `VERITY_GATE_DEVICE_SECRET`), bound to host/mode/expiry and revocable. Treat the credential like a password: HTTPS only, redact `/d/<token>/` in gate logs, rotate `gate.device_secret` to invalidate all devices. `siteverify` and app sessions are never exposed to the token automatically.
 - **Gate check hardening:** `/api/v1/gate/device-check` takes no cookies, sends no CORS headers, returns only a boolean and is not useful without a valid signed token; invalid/tampered tokens short-circuit before any DB lookup. The gate caches active results for a short TTL and fails closed on check errors; remote revocation is bounded by that TTL.
 - **Native app login protection:** `verity-gate` covers login/signup/install endpoints per profile; network-window grants are opt-in (`VERITY_GATE_NETWORK_WINDOW_SECONDS`), time-boxed, IP-bound and only authorize login attempts, never HTML wall bypass or existing sessions. Quick Connect polling is open by protocol, while browser authorization requires the gate cookie. Without device passport/window/cookie, protected login requests return generic `verification_required`.

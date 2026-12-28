@@ -51,8 +51,9 @@ go run ./scripts/checkpq   # v3 crypto policy scan (must pass; migration notes a
 `make check` is the quickest pre-push gate; also run the relevant e2e suite when
 touching UI or flows. [DEVELOPMENT.md](DEVELOPMENT.md) lists the full test,
 fuzzing, benchmark and regeneration commands. The showcase demo has a headless
-check (`node website/tests/demo-check.mjs`) that exercises all seven cognitive
-families, the opt-in live-widget loader, mobile overflow and axe-core.
+check (`node website/tests/demo-check.mjs`) that exercises all eight cognitive
+families (including the animated sequence-recall GIF), the opt-in live-widget
+loader, mobile overflow and axe-core.
 
 ## Project layout
 
@@ -60,7 +61,7 @@ families, the opt-in live-widget loader, mobile overflow and axe-core.
 |---|---|
 | `cmd/verity` | entry point (`serve`, `backup`, Argon2id `hash-password`, `config show`, `pki init|sign|verify`, `version`) |
 | `internal/engine` | challenge lifecycle, verification, token issuing |
-| `internal/providers` | `Provider` contract and `pow`, `arithmetic`, `image`, `text`, `audio`, procedural `cognitive` |
+| `internal/providers` | `Provider` contract and `pow`, `arithmetic`, `image`, `text`, `audio`, procedural `cognitive` (all 8 families incl. `sequence_recall`) |
 | `internal/risk` | signal collectors and deterministic scoring policies |
 | `internal/assets`, `internal/storage` | image validation, uploads, packs; `Store`, SQLite, embedded migrations |
 | `internal/gatedevice` | signed `vd_` verity-gate device passport helpers |

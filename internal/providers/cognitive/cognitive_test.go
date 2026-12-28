@@ -931,6 +931,12 @@ func TestChainRequiresAllSteps(t *testing.T) {
 					x = math.Min(1, (float64(st.Target[0])+40)/float64(st.Width))
 				}
 				steps = append(steps, map[string]any{"x": x})
+			case familySequenceRecall:
+				seq := append([]int(nil), st.Sequence...)
+				if mode == "wrong" && len(seq) >= 2 {
+					seq[0], seq[1] = seq[1], seq[0]
+				}
+				steps = append(steps, map[string]any{"sequence": seq})
 			}
 		}
 		raw, _ := json.Marshal(map[string]any{"steps": steps})

@@ -32,8 +32,9 @@ func shade(c color.RGBA, f float64) color.RGBA {
 // canvas draws in logical coordinates onto a supersample-times larger RGBA
 // image, then box-filters back down for antialiased edges.
 type canvas struct {
-	w, h int
-	hi   *image.RGBA
+	w, h        int
+	hi          *image.RGBA
+	transparent bool
 }
 
 func newCanvas(w, h int, bg color.RGBA) *canvas {
@@ -45,6 +46,15 @@ func newCanvas(w, h int, bg color.RGBA) *canvas {
 		hi.Pix[i+3] = 255
 	}
 	return &canvas{w: w, h: h, hi: hi}
+}
+
+func newTransparentCanvas(w, h int) *canvas {
+	return &canvas{
+		w:           w,
+		h:           h,
+		hi:          image.NewRGBA(image.Rect(0, 0, w*supersample, h*supersample)),
+		transparent: true,
+	}
 }
 
 func (c *canvas) pixelBounds(minx, miny, maxx, maxy float64) (int, int, int, int) {
@@ -75,6 +85,10 @@ func (c *canvas) setHi(px, py int, col color.RGBA) {
 	c.hi.Pix[i] = col.R
 	c.hi.Pix[i+1] = col.G
 	c.hi.Pix[i+2] = col.B
+	if c.transparent {
+		c.hi.Pix[i+3] = col.A
+		return
+	}
 	c.hi.Pix[i+3] = 255
 }
 
@@ -207,8 +221,40 @@ func (c *canvas) segment(x0, y0, x1, y1, width float64, col color.RGBA) {
 	}
 }
 
-func (c *canvas) image() *image.RGBA {
+func (c *canvas) image() image.Image {
+	if c.transparent {
+		return downsampleAlphaNRGBA(c.hi, c.w, c.h)
+	}
 	return downsample(c.hi, c.w, c.h)
+}
+
+func downsampleAlphaNRGBA(hi *image.RGBA, w, h int) *image.NRGBA {
+	out := image.NewNRGBA(image.Rect(0, 0, w, h))
+	n := uint32(supersample * supersample)
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			var r, g, b, a uint32
+			for sy := 0; sy < supersample; sy++ {
+				for sx := 0; sx < supersample; sx++ {
+					p := hi.PixOffset(x*supersample+sx, y*supersample+sy)
+					r += uint32(hi.Pix[p])
+					g += uint32(hi.Pix[p+1])
+					b += uint32(hi.Pix[p+2])
+					a += uint32(hi.Pix[p+3])
+				}
+			}
+			o := out.PixOffset(x, y)
+			if a > 0 {
+				// hi channels are straight colour on either transparent (0)
+				// or opaque pixels, so divide out coverage to stay straight.
+				out.Pix[o] = uint8((r*255 + a/2) / a)
+				out.Pix[o+1] = uint8((g*255 + a/2) / a)
+				out.Pix[o+2] = uint8((b*255 + a/2) / a)
+				out.Pix[o+3] = uint8((a + n/2) / n)
+			}
+		}
+	}
+	return out
 }
 
 func downsample(hi *image.RGBA, w, h int) *image.RGBA {
@@ -345,4 +391,321 @@ func insideEllipse(x, y, cx, cy, rx, ry float64) bool {
 	dx := (x - cx) / rx
 	dy := (y - cy) / ry
 	return dx*dx+dy*dy <= 1
+}
+
+// --- procedural camouflage helpers ---
+
+var darkBgTints = []color.RGBA{
+	rgb(0x3E, 0x4A, 0x5C),
+	rgb(0x4C, 0x3F, 0x58),
+	rgb(0x4E, 0x45, 0x37),
+	rgb(0x2F, 0x4E, 0x4A),
+	rgb(0x3D, 0x4F, 0x3D),
+	rgb(0x3A, 0x47, 0x68),
+	rgb(0x5A, 0x3E, 0x45),
+}
+
+func clampU8(v int) uint8 {
+	if v < 0 {
+		return 0
+	}
+	if v > 255 {
+		return 255
+	}
+	return uint8(v)
+}
+
+func jitterColor(base color.RGBA, amount int) (color.RGBA, error) {
+	var d [3]int
+	for i := range d {
+		n, err := randIntn(2*amount + 1)
+		if err != nil {
+			return color.RGBA{}, err
+		}
+		d[i] = n - amount
+	}
+	return rgb(
+		clampU8(int(base.R)+d[0]),
+		clampU8(int(base.G)+d[1]),
+		clampU8(int(base.B)+d[2]),
+	), nil
+}
+
+func camoPalette(light bool) (color.RGBA, []color.RGBA, []color.RGBA, error) {
+	var tint color.RGBA
+	if light {
+		idx, err := randIntn(len(lightBgTints))
+		if err != nil {
+			return color.RGBA{}, nil, nil, err
+		}
+		base, err := jitterColor(lightBgTints[idx], 5)
+		if err != nil {
+			return color.RGBA{}, nil, nil, err
+		}
+		tint = base
+	} else {
+		idx, err := randIntn(len(darkBgTints))
+		if err != nil {
+			return color.RGBA{}, nil, nil, err
+		}
+		base, err := jitterColor(darkBgTints[idx], 7)
+		if err != nil {
+			return color.RGBA{}, nil, nil, err
+		}
+		tint = base
+	}
+	nPal, err := randIntn(3)
+	if err != nil {
+		return color.RGBA{}, nil, nil, err
+	}
+	nPal += 4 // 4..6 mosaic colours
+	pal := make([]color.RGBA, 0, nPal+1)
+	pal = append(pal, tint)
+	for i := 0; i < nPal; i++ {
+		f := 1.0
+		if light {
+			f, err = randFloat(0.88, 1.03)
+		} else {
+			f, err = randFloat(0.70, 1.70)
+		}
+		if err != nil {
+			return color.RGBA{}, nil, nil, err
+		}
+		c, err := jitterColor(shade(tint, f), 9)
+		if err != nil {
+			return color.RGBA{}, nil, nil, err
+		}
+		pal = append(pal, c)
+	}
+	accents := make([]color.RGBA, 0, 3)
+	for i := 0; i < 3; i++ {
+		f := 1.0
+		if light {
+			f, err = randFloat(0.72, 0.86)
+		} else {
+			f, err = randFloat(0.60, 1.85)
+		}
+		if err != nil {
+			return color.RGBA{}, nil, nil, err
+		}
+		c, err := jitterColor(shade(tint, f), 10)
+		if err != nil {
+			return color.RGBA{}, nil, nil, err
+		}
+		accents = append(accents, c)
+	}
+	return tint, pal, accents, nil
+}
+
+// drawCamoBackground paints a randomized busy mosaic with low-contrast
+// geometric noise and subtle speckle dots. The light theme stays near-white
+// and low-contrast so vivid foreground targets remain legible; the dark theme
+// is a medium-dark abstract scene for slider_fit.
+func drawCamoBackground(c *canvas, light bool) error {
+	_, pal, accents, err := camoPalette(light)
+	if err != nil {
+		return err
+	}
+	variant, err := randIntn(4)
+	if err != nil {
+		return err
+	}
+	cellRange, err := randIntn(18)
+	if err != nil {
+		return err
+	}
+	cell := 18 + cellRange // 18..35 logical px
+	seedA, err := randIntn(97)
+	if err != nil {
+		return err
+	}
+	seedB, err := randIntn(len(pal))
+	if err != nil {
+		return err
+	}
+	seedC, err := randIntn(29)
+	if err != nil {
+		return err
+	}
+	hi := c.hi
+	w, h := c.w, c.h
+	for y := 0; y < h; y++ {
+		cy := y / cell
+		for x := 0; x < w; x++ {
+			cx := x / cell
+			var col color.RGBA
+			switch variant {
+			case 0: // mosaic patches
+				col = pal[(cx*7+cy*13+seedA)%len(pal)]
+			case 1: // checker
+				if (cx+cy)%2 == 0 {
+					col = pal[seedB%len(pal)]
+				} else {
+					col = pal[(seedB+1+seedC)%len(pal)]
+				}
+				if (cx*3+cy*5+seedA)%19 == 0 {
+					col = accents[(cx+cy+seedC)%len(accents)]
+				}
+			case 2: // coarse blocks with occasional inset accents
+				idx := ((cx/2)*5 + (cy/2)*11 + seedA) % len(pal)
+				col = pal[idx]
+				if cx%2 == 1 && cy%2 == 1 && ((cx+cy)/2+seedC)%5 == 0 {
+					col = accents[(cx+seedC)%len(accents)]
+				}
+			default: // diagonal stripes
+				col = pal[((x+y)/(cell/2)+seedA)%len(pal)]
+			}
+			for dy := 0; dy < supersample; dy++ {
+				row := (y*supersample+dy)*hi.Stride + x*supersample*4
+				for dx := 0; dx < supersample; dx++ {
+					o := row + dx*4
+					hi.Pix[o] = col.R
+					hi.Pix[o+1] = col.G
+					hi.Pix[o+2] = col.B
+					hi.Pix[o+3] = 255
+				}
+			}
+		}
+	}
+
+	// Low-contrast geometric noise: rings, blocks and stripe clusters.
+	nNoise, err := randIntn(4)
+	if err != nil {
+		return err
+	}
+	for i := 0; i < nNoise+4; i++ {
+		kind, err := randIntn(3)
+		if err != nil {
+			return err
+		}
+		col := accents[i%len(accents)]
+		switch kind {
+		case 0:
+			cx, err := randFloat(15, float64(w)-15)
+			if err != nil {
+				return err
+			}
+			cy, err := randFloat(15, float64(h)-15)
+			if err != nil {
+				return err
+			}
+			outer, err := randFloat(20, 62)
+			if err != nil {
+				return err
+			}
+			inner, err := randFloat(outer*0.62, outer*0.88)
+			if err != nil {
+				return err
+			}
+			c.ring(cx, cy, outer, inner, col)
+		case 1:
+			bw, err := randFloat(22, 86)
+			if err != nil {
+				return err
+			}
+			bh, err := randFloat(14, 54)
+			if err != nil {
+				return err
+			}
+			x0, err := randFloat(0, math.Max(1, float64(w)-bw))
+			if err != nil {
+				return err
+			}
+			y0, err := randFloat(0, math.Max(1, float64(h)-bh))
+			if err != nil {
+				return err
+			}
+			c.rect(x0, y0, x0+bw, y0+bh, col)
+		default:
+			horizontal, err := randIntn(2)
+			if err != nil {
+				return err
+			}
+			n, err := randIntn(4)
+			if err != nil {
+				return err
+			}
+			spacing, err := randFloat(7, 15)
+			if err != nil {
+				return err
+			}
+			width, err := randFloat(2.5, 5)
+			if err != nil {
+				return err
+			}
+			bx, err := randFloat(8, float64(w)-8)
+			if err != nil {
+				return err
+			}
+			by, err := randFloat(8, float64(h)-8)
+			if err != nil {
+				return err
+			}
+			for j := 0; j <= n; j++ {
+				off := float64(j) * spacing
+				if horizontal == 0 {
+					y := by + off
+					if y >= float64(h)-2 {
+						continue
+					}
+					x0, err := randFloat(0, float64(w)*0.35)
+					if err != nil {
+						return err
+					}
+					x1, err := randFloat(float64(w)*0.65, float64(w))
+					if err != nil {
+						return err
+					}
+					c.segment(x0, y, x1, y, width, col)
+				} else {
+					x := bx + off
+					if x >= float64(w)-2 {
+						continue
+					}
+					y0, err := randFloat(0, float64(h)*0.35)
+					if err != nil {
+						return err
+					}
+					y1, err := randFloat(float64(h)*0.65, float64(h))
+					if err != nil {
+						return err
+					}
+					c.segment(x, y0, x, y1, width, col)
+				}
+			}
+		}
+	}
+
+	// Subtle speckle dots, tiny and low-contrast so they never read as
+	// countable puzzle shapes.
+	nSpeck, err := randIntn(60)
+	if err != nil {
+		return err
+	}
+	for i := 0; i < nSpeck+80; i++ {
+		x, err := randFloat(0, float64(w))
+		if err != nil {
+			return err
+		}
+		y, err := randFloat(0, float64(h))
+		if err != nil {
+			return err
+		}
+		r, err := randFloat(0.7, 1.8)
+		if err != nil {
+			return err
+		}
+		idx, err := randIntn(len(accents) + 1)
+		if err != nil {
+			return err
+		}
+		col := accents[0]
+		if idx >= len(accents) {
+			col = pal[(i+seedB)%len(pal)]
+		} else {
+			col = accents[idx]
+		}
+		c.ellipse(x, y, r, r, col)
+	}
+	return nil
 }

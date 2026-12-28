@@ -8,12 +8,14 @@ import (
 )
 
 const (
-	hiddenWidth  = 420
-	hiddenHeight = 300
-	pathWidth    = 420
-	pathHeight   = 300
-	rotateWidth  = 320
-	rotateHeight = 260
+	hiddenWidth     = 420
+	hiddenHeight    = 300
+	pathWidth       = 420
+	pathHeight      = 300
+	rotateWidth     = 320
+	rotateHeight    = 260
+	rotateRefWidth  = 160
+	rotateRefHeight = 130
 )
 
 var catPalette = []color.RGBA{
@@ -66,6 +68,55 @@ type catSpec struct {
 	eyeR      float64
 	eyes      [2][2]float64
 	ears      [2][][2]float64
+}
+
+// eyeFullyVisible reports whether an eye circle at pt with radius r is clear
+// of every piece of a later-drawn face, including outlines and halo margins.
+// Eyes failing this check are omitted entirely so no ambiguous sliver remains.
+func eyeFullyVisible(pt [2]float64, r float64, later catSpec) bool {
+	margin := r + 3.0
+	if insideEllipse(pt[0], pt[1], later.cx, later.cy, later.rx+margin, later.ry+margin) {
+		return false
+	}
+	for _, ear := range later.ears {
+		if pointNearPolygon(pt[0], pt[1], margin, ear) {
+			return false
+		}
+	}
+	for _, eye := range later.eyes {
+		dx, dy := pt[0]-eye[0], pt[1]-eye[1]
+		rr := r + later.eyeR + 3.0
+		if dx*dx+dy*dy <= rr*rr {
+			return false
+		}
+	}
+	return true
+}
+
+func pointNearPolygon(x, y, margin float64, pts [][2]float64) bool {
+	if pointInPolygon(x, y, pts) {
+		return true
+	}
+	for i := range pts {
+		a, b := pts[i], pts[(i+1)%len(pts)]
+		dx, dy := b[0]-a[0], b[1]-a[1]
+		l2 := dx*dx + dy*dy
+		t := 0.0
+		if l2 > 0 {
+			t = ((x-a[0])*dx + (y-a[1])*dy) / l2
+			if t < 0 {
+				t = 0
+			} else if t > 1 {
+				t = 1
+			}
+		}
+		qx, qy := a[0]+t*dx, a[1]+t*dy
+		ux, uy := x-qx, y-qy
+		if ux*ux+uy*uy <= margin*margin {
+			return true
+		}
+	}
+	return false
 }
 
 func generateHiddenClicks() (publicStep, secretStep, error) {
@@ -130,35 +181,19 @@ func generateHiddenClicks() (publicStep, secretStep, error) {
 		}
 
 		var targets [][2]int
+		visible := make([][2]bool, nFaces)
 		hidden := 0
 		for i := 0; i < nFaces; i++ {
 			for e := 0; e < 2; e++ {
 				pt := faces[i].eyes[e]
-				covered := false
-				for j := i + 1; j < nFaces && !covered; j++ {
-					later := faces[j]
-					if insideEllipse(pt[0], pt[1], later.cx, later.cy, later.rx, later.ry) {
-						covered = true
-						break
-					}
-					for _, ear := range later.ears {
-						if pointInPolygon(pt[0], pt[1], ear) {
-							covered = true
-							break
-						}
-					}
-					if covered {
-						break
-					}
-					for _, eye := range later.eyes {
-						dx, dy := pt[0]-eye[0], pt[1]-eye[1]
-						if dx*dx+dy*dy <= later.eyeR*later.eyeR {
-							covered = true
-							break
-						}
+				ok := true
+				for j := i + 1; j < nFaces && ok; j++ {
+					if !eyeFullyVisible(pt, faces[i].eyeR, faces[j]) {
+						ok = false
 					}
 				}
-				if covered {
+				visible[i][e] = ok
+				if !ok {
 					hidden++
 					continue
 				}
@@ -180,13 +215,26 @@ func generateHiddenClicks() (publicStep, secretStep, error) {
 		}
 
 		c := newCanvas(hiddenWidth, hiddenHeight, rgb(0xF4, 0xF1, 0xE8))
+		if err := drawCamoBackground(c, true); err != nil {
+			return publicStep{}, secretStep{}, err
+		}
 		eyeDark := rgb(0x1E, 0x1E, 0x28)
-		for _, f := range faces {
+		for i, f := range faces {
 			for _, ear := range f.ears {
+				outline := shade(f.ear, 0.52)
+				for k := 0; k < len(ear); k++ {
+					a, b := ear[k], ear[(k+1)%len(ear)]
+					c.segment(a[0], a[1], b[0], b[1], 3.2, outline)
+				}
 				c.polygon(ear, f.ear)
 			}
+			c.ellipse(f.cx, f.cy, f.rx+2.2, f.ry+2.2, shade(f.head, 0.52))
 			c.ellipse(f.cx, f.cy, f.rx, f.ry, f.head)
-			for _, eye := range f.eyes {
+			for e, eye := range f.eyes {
+				if !visible[i][e] {
+					continue
+				}
+				c.ellipse(eye[0], eye[1], f.eyeR+1.1, f.eyeR+1.1, rgb(0xFB, 0xFB, 0xFA))
 				c.ellipse(eye[0], eye[1], f.eyeR, f.eyeR, eyeDark)
 			}
 		}
@@ -198,7 +246,7 @@ func generateHiddenClicks() (publicStep, secretStep, error) {
 		pub := publicStep{
 			Family: familyHiddenClicks,
 			Kind:   "points",
-			Prompt: "Click every visible eye on the cats.",
+			Prompt: "Click every fully visible eye on the cats.",
 			Image:  img,
 			Width:  hiddenWidth,
 			Height: hiddenHeight,
@@ -380,19 +428,31 @@ func generatePathTrace() (publicStep, secretStep, error) {
 		}
 
 		c := newCanvas(pathWidth, pathHeight, rgb(0xF4, 0xF2, 0xEC))
+		if err := drawCamoBackground(c, true); err != nil {
+			return publicStep{}, secretStep{}, err
+		}
+		lineHalo := rgb(0xFB, 0xFB, 0xF9)
+		for _, p := range paths {
+			drawBezier(c, p.p, 13.5, lineHalo, 64)
+		}
 		for _, p := range paths {
 			drawBezier(c, p.p, 8, p.col, 64)
 		}
+		edgeDark := rgb(0x3E, 0x46, 0x52)
 		for _, p := range paths {
 			sx, sy := p.p[0][0], p.p[0][1]
 			ex, ey := p.p[3][0], p.p[3][1]
-			c.ring(sx, sy, 15, 13.2, rgb(0x3E, 0x46, 0x52))
+			c.ellipse(sx, sy, 16.5, 16.5, lineHalo)
+			c.ring(sx, sy, 15, 13.2, edgeDark)
 			c.ellipse(sx, sy, 9.5, 9.5, p.col)
-			c.ellipse(ex, ey, 13, 13, rgb(0xFF, 0xFF, 0xFF))
+			c.ellipse(ex, ey, 15.5, 15.5, lineHalo)
+			c.ring(ex, ey, 14.5, 13.0, edgeDark)
+			c.ellipse(ex, ey, 12.8, 12.8, rgb(0xFF, 0xFF, 0xFF))
 			c.ellipse(ex, ey, 10.5, 10.5, p.col)
 		}
 		// Matching color swatch near the top center.
-		c.ellipse(210, 23, 13, 13, rgb(0x33, 0x3A, 0x45))
+		c.ellipse(210, 23, 16, 16, lineHalo)
+		c.ellipse(210, 23, 13, 13, edgeDark)
 		c.ellipse(210, 23, 10.5, 10.5, targetColor.col)
 
 		img, err := pngDataURI(c.image())
@@ -533,35 +593,20 @@ func generateRotateMatch() (publicStep, secretStep, error) {
 	}
 
 	const cx, cy = 160.0, 130.0
-	const half = 86.0
 	c := newCanvas(rotateWidth, rotateHeight, rgb(0xE9, 0xED, 0xF2))
-	c.rect(cx-half, cy-half, cx+half, cy+half, rgb(0xF8, 0xFA, 0xFC))
-	const borderW = 8.0
-	const topW = 11.0
-	c.rect(cx-half, cy-half, cx-half+borderW, cy+half, cols[1])
-	c.rect(cx+half-borderW, cy-half, cx+half, cy+half, cols[2])
-	c.rect(cx-half, cy+half-borderW, cx+half, cy+half, cols[3])
-	c.rect(cx-half, cy-half, cx+half, cy-half+topW, cols[0])
+	if err := drawCamoBackground(c, true); err != nil {
+		return publicStep{}, secretStep{}, err
+	}
+	drawRotateTile(c, cx, cy, 1, cols)
 
-	// Asymmetric L-shaped polygon.
-	c.polygon([][2]float64{
-		{cx - 48, cy - 48},
-		{cx - 20, cy - 48},
-		{cx - 20, cy - 4},
-		{cx + 20, cy - 4},
-		{cx + 20, cy + 24},
-		{cx - 48, cy + 24},
-	}, cols[4])
-	// Three differently shaped, differently colored markers.
-	c.ellipse(cx-2, cy-38, 12, 12, cols[5])
-	c.rect(cx+32, cy-52, cx+52, cy-32, cols[6])
-	c.polygon([][2]float64{
-		{cx + 26, cy + 56},
-		{cx + 60, cy + 56},
-		{cx + 44, cy + 26},
-	}, cols[7])
-
-	refImg, err := pngDataURI(c.image())
+	// The reference is rendered at half resolution with its own independent
+	// camouflage background so raw pixel correlation with the subject fails.
+	ref := newCanvas(rotateRefWidth, rotateRefHeight, rgb(0xE9, 0xED, 0xF2))
+	if err := drawCamoBackground(ref, true); err != nil {
+		return publicStep{}, secretStep{}, err
+	}
+	drawRotateTile(ref, float64(rotateRefWidth)/2, float64(rotateRefHeight)/2, 0.5, cols)
+	refImg, err := pngDataURI(ref.image())
 	if err != nil {
 		return publicStep{}, secretStep{}, err
 	}
@@ -586,4 +631,34 @@ func generateRotateMatch() (publicStep, secretStep, error) {
 		Tolerance: int(defaultRotateTolerance),
 	}
 	return pub, sec, nil
+}
+
+// drawRotateTile renders the canonical upright asymmetric tile at scale s
+// around (cx, cy), so the reference can use a smaller scale than the subject.
+func drawRotateTile(c *canvas, cx, cy, s float64, cols [8]color.RGBA) {
+	half := 86 * s
+	const borderW = 8.0
+	const topW = 11.0
+	c.rect(cx-half, cy-half, cx+half, cy+half, rgb(0xF8, 0xFA, 0xFC))
+	c.rect(cx-half, cy-half, cx-half+borderW*s, cy+half, cols[1])
+	c.rect(cx+half-borderW*s, cy-half, cx+half, cy+half, cols[2])
+	c.rect(cx-half, cy+half-borderW*s, cx+half, cy+half, cols[3])
+	c.rect(cx-half, cy-half, cx+half, cy-half+topW*s, cols[0])
+
+	pt := func(x, y float64) [2]float64 { return [2]float64{cx + x*s, cy + y*s} }
+	c.polygon([][2]float64{
+		pt(-48, -48),
+		pt(-20, -48),
+		pt(-20, -4),
+		pt(20, -4),
+		pt(20, 24),
+		pt(-48, 24),
+	}, cols[4])
+	c.ellipse(cx-2*s, cy-38*s, 12*s, 12*s, cols[5])
+	c.rect(cx+32*s, cy-52*s, cx+52*s, cy-32*s, cols[6])
+	c.polygon([][2]float64{
+		pt(26, 56),
+		pt(60, 56),
+		pt(44, 26),
+	}, cols[7])
 }

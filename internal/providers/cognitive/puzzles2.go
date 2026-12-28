@@ -162,6 +162,7 @@ func drawShape(c *canvas, kind string, cx, cy, radius, rot float64, col color.RG
 }
 
 func drawOutlinedShape(c *canvas, kind string, cx, cy, radius, rot float64, col color.RGBA) {
+	drawShape(c, kind, cx, cy, radius+2.6, rot, rgb(0xFB, 0xFB, 0xFA))
 	drawShape(c, kind, cx, cy, radius+1.6, rot, shade(col, 0.42))
 	drawShape(c, kind, cx, cy, radius, rot, col)
 }
@@ -386,6 +387,9 @@ func generateClickOrder() (publicStep, secretStep, error) {
 		}
 
 		c := newCanvas(clickOrderWidth, clickOrderHeight, bg)
+		if err := drawCamoBackground(c, true); err != nil {
+			return publicStep{}, secretStep{}, err
+		}
 		for _, sh := range placed {
 			drawOutlinedShape(c, sh.kind, sh.cx, sh.cy, sh.size, sh.rot, sh.col)
 		}
@@ -863,6 +867,9 @@ func generateDotCount() (publicStep, secretStep, error) {
 		}
 
 		c := newCanvas(dotCountWidth, dotCountHeight, bg)
+		if err := drawCamoBackground(c, true); err != nil {
+			return publicStep{}, secretStep{}, err
+		}
 		all := make([]dotShape, 0, len(hiddenShapes)+len(visibleShapes))
 		all = append(all, hiddenShapes...)
 		all = append(all, visibleShapes...)
@@ -910,6 +917,7 @@ type tileStyle struct {
 	dotCorner int
 	shapeRot  float64
 	shapeSize float64
+	texture   int
 }
 
 type tileContent struct {
@@ -957,8 +965,42 @@ func drawQuestionMark(c *canvas, cx, cy, s float64, col color.RGBA) {
 	c.ellipse(cx, cy+0.52*s, 0.13*s, 0.13*s, col)
 }
 
+func drawTileTexture(c *canvas, x0, y0, size float64, st tileStyle) {
+	base := shade(st.tileBg, 0.935)
+	const inset = 4.0
+	switch st.texture {
+	case 0:
+		for y := y0 + inset; y+3 <= y0+size-inset; y += 10 {
+			c.rect(x0+inset, y, x0+size-inset, y+3, base)
+		}
+	case 1:
+		const step = 10.0
+		for gy := 0; float64(gy+1)*step <= size-2*inset; gy++ {
+			for gx := 0; float64(gx+1)*step <= size-2*inset; gx++ {
+				if (gx+gy)%2 == 0 {
+					c.rect(
+						x0+inset+float64(gx)*step,
+						y0+inset+float64(gy)*step,
+						x0+inset+float64(gx+1)*step,
+						y0+inset+float64(gy+1)*step,
+						base,
+					)
+				}
+			}
+		}
+	default:
+		const step = 9.0
+		for gy := 0.0; y0+inset+gy+2 <= y0+size-inset; gy += step {
+			for gx := 0.0; x0+inset+gx+2 <= x0+size-inset; gx += step {
+				c.ellipse(x0+inset+gx+2, y0+inset+gy+2, 1.7, 1.7, base)
+			}
+		}
+	}
+}
+
 func drawTile(c *canvas, x0, y0, size float64, st tileStyle, tc tileContent, blank bool) {
 	c.rect(x0, y0, x0+size, y0+size, st.tileBg)
+	drawTileTexture(c, x0, y0, size, st)
 	if blank {
 		inset := 3.0
 		drawDashedLine(c, x0+inset, y0+inset, x0+size-inset, y0+inset, 2.6, 9, 6, st.dash)
@@ -1139,6 +1181,9 @@ func generateBlockFit() (publicStep, secretStep, error) {
 	originX := (float64(blockFitWidth) - total) / 2
 	originY := (float64(blockFitHeight) - total) / 2
 	c := newCanvas(blockFitWidth, blockFitHeight, bg)
+	if err := drawCamoBackground(c, true); err != nil {
+		return publicStep{}, secretStep{}, err
+	}
 	for r := 0; r < 3; r++ {
 		for col := 0; col < 3; col++ {
 			x := originX + float64(col)*(blockFitTileSize+blockFitGap)
@@ -1195,6 +1240,10 @@ func randomTileStyle() (tileStyle, error) {
 	if err != nil {
 		return tileStyle{}, err
 	}
+	texture, err := randIntn(3)
+	if err != nil {
+		return tileStyle{}, err
+	}
 	border := tileBorderColors[borderIdx]
 	return tileStyle{
 		tileBg:    tileBgTints[bgIdx],
@@ -1204,5 +1253,6 @@ func randomTileStyle() (tileStyle, error) {
 		dotCorner: dotsCorner,
 		shapeRot:  shapeRot,
 		shapeSize: shapeSize,
+		texture:   texture,
 	}, nil
 }

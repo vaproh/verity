@@ -1,6 +1,6 @@
 // Package cognitive implements procedural, vision-agent-resistant visual
-// puzzles: hidden_clicks, path_trace, rotate_match, click_order, dot_count and
-// block_fit.
+// puzzles: hidden_clicks, path_trace, rotate_match, click_order, dot_count,
+// block_fit and slider_fit.
 package cognitive
 
 import (
@@ -27,6 +27,7 @@ const (
 	familyClickOrder   = "click_order"
 	familyDotCount     = "dot_count"
 	familyBlockFit     = "block_fit"
+	familySliderFit    = "slider_fit"
 
 	toleranceHiddenClicksPx = 16.0
 	tolerancePathTracePx    = 26.0
@@ -38,7 +39,7 @@ const (
 
 var allFamilies = []string{
 	familyHiddenClicks, familyPathTrace, familyRotateMatch,
-	familyClickOrder, familyDotCount, familyBlockFit,
+	familyClickOrder, familyDotCount, familyBlockFit, familySliderFit,
 }
 
 // Provider implements providers.Provider for cognitive puzzles.
@@ -101,6 +102,8 @@ func (*Provider) Create(ctx context.Context, in providers.CreateInput) (*provide
 			ps, ss, err = generateDotCount()
 		case familyBlockFit:
 			ps, ss, err = generateBlockFit()
+		case familySliderFit:
+			ps, ss, err = generateSliderFit()
 		default:
 			err = fmt.Errorf("unknown family %q", family)
 		}
@@ -124,14 +127,17 @@ type publicPayload struct {
 }
 
 type publicStep struct {
-	Family    string   `json:"family"`
-	Kind      string   `json:"kind"`
-	Prompt    string   `json:"prompt"`
-	Reference string   `json:"reference,omitempty"`
-	Image     string   `json:"image"`
-	Width     int      `json:"width"`
-	Height    int      `json:"height"`
-	Options   []string `json:"options,omitempty"`
+	Family      string   `json:"family"`
+	Kind        string   `json:"kind"`
+	Prompt      string   `json:"prompt"`
+	Reference   string   `json:"reference,omitempty"`
+	Image       string   `json:"image"`
+	Piece       string   `json:"piece,omitempty"`
+	Width       int      `json:"width"`
+	Height      int      `json:"height"`
+	PieceWidth  int      `json:"piece_width,omitempty"`
+	PieceHeight int      `json:"piece_height,omitempty"`
+	Options     []string `json:"options,omitempty"`
 }
 
 type secretPayload struct {
@@ -263,6 +269,13 @@ func validateSecret(sec secretPayload) error {
 			if optionCount < 1 || optionCount > 16 || *st.Choice < 0 || *st.Choice >= optionCount {
 				return fmt.Errorf("step %d: invalid block_fit secret", i)
 			}
+		case familySliderFit:
+			if st.Target == nil || st.Width <= 0 || st.Height <= 0 || st.Tolerance <= 0 {
+				return fmt.Errorf("step %d: invalid slider_fit secret", i)
+			}
+			if st.Target[0] < 0 || st.Target[0] >= st.Width || st.Target[1] < 0 || st.Target[1] >= st.Height {
+				return fmt.Errorf("step %d: invalid slider_fit target %v", i, *st.Target)
+			}
 		default:
 			return fmt.Errorf("step %d: unknown family %q", i, st.Family)
 		}
@@ -325,6 +338,15 @@ func verifyAnswer(sec secretPayload, raw []byte) (providers.VerifyResult, error)
 			if !ans.hasChoice || ss.Choice == nil || ans.choice != *ss.Choice {
 				allCorrect = false
 			}
+		case familySliderFit:
+			tol := float64(ss.Tolerance)
+			if tol <= 0 {
+				tol = sliderFitTolerance
+			}
+			if !ans.hasX || ss.Target == nil ||
+				math.Abs(ans.x*float64(ss.Width)-float64(ss.Target[0])) > tol+1e-9 {
+				allCorrect = false
+			}
 		default:
 			return providers.VerifyResult{}, fmt.Errorf("cognitive: unknown family %q", ss.Family)
 		}
@@ -343,6 +365,8 @@ type answerStep struct {
 	hasCount  bool
 	choice    int
 	hasChoice bool
+	x         float64
+	hasX      bool
 }
 
 func parseAnswerSteps(sec secretPayload, raw []byte) ([]answerStep, bool) {
@@ -409,6 +433,16 @@ func parseAnswerSteps(sec secretPayload, raw []byte) ([]answerStep, bool) {
 			}
 			out[i].choice = n
 			out[i].hasChoice = true
+		case familySliderFit:
+			if key != "x" {
+				return nil, false
+			}
+			x, ok := parseNumber(rawValue)
+			if !ok || x < 0 || x > 1 {
+				return nil, false
+			}
+			out[i].x = x
+			out[i].hasX = true
 		default:
 			return nil, false
 		}

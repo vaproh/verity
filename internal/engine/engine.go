@@ -1108,11 +1108,7 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 				// Scripted/automation traffic gets the strong visual challenge,
 				// not a cheap proof-of-work.
 				bandAction = domain.BandStrong
-				if _, ok := e.registry.Get(domain.ProviderImage); ok {
-					forced = domain.ProviderImage
-				} else {
-					forced = ""
-				}
+				forced = e.preferredStrongProvider(cfg)
 			default:
 				if minAss >= 2 || !policyToken && (ag.Action == "allow" || ag.Action == "limited") {
 					// An unverified allow/limited rule or an assurance floor above
@@ -1168,11 +1164,7 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 			bandAction = domain.BandStrong
 			usePassive = false
 			if forced == "" || forced == "auto" || forced == domain.ProviderPoW {
-				if _, ok := e.registry.Get(domain.ProviderImage); ok {
-					forced = domain.ProviderImage
-				} else {
-					forced = ""
-				}
+				forced = e.preferredStrongProvider(cfg)
 			}
 		}
 		if report.Band == domain.BandPassive && bandAction == domain.BandPassive && !cfg.Challenge.PassiveApproval {
@@ -1283,6 +1275,17 @@ func (e *Engine) CreateChallenge(ctx context.Context, req CreateRequest) (*Creat
 		// rather than a labelled category selection grid.
 		chCfg.Image.Mode = "odd_one_out"
 	}
+	if provider.Type() == domain.ProviderCognitive {
+		// Adaptive chain: risky/suspicious sessions and verified clients past
+		// their cheap-token quota must clear two independent puzzles. Normal
+		// first visits and returning humans stay on one.
+		if report.Band == domain.BandStrong || report.Band == domain.BandBlock || fingerprintSuspicious(req.Fingerprint) ||
+			policyHarder > 0 || (newClientTier && (trustedClientTier || req.ClientID != "")) {
+			if chCfg.Cognitive.Chain < 2 {
+				chCfg.Cognitive.Chain = 2
+			}
+		}
+	}
 	createIn := providers.CreateInput{
 		ChallengeID: chID, SiteID: site.ID, SessionID: session.ID, Action: action,
 		Strength: strength, ExpiresAt: expiresAt, Now: now, Config: chCfg,
@@ -1383,12 +1386,32 @@ func (e *Engine) rateLimited(ctx context.Context, siteID, scope, ipHash string, 
 	return &Error{Code: CodeRateLimited, Message: "too many requests", Status: http.StatusTooManyRequests, RetryAfter: secs}
 }
 
+// preferredStrongProvider returns the site's first configured strong provider
+// that is registered, falling back to image when available. It keeps forced
+// strong paths (new clients, scripted agents) aligned with strong_order, so a
+// site that prefers cognitive puzzles is not sent to static images.
+func (e *Engine) preferredStrongProvider(cfg *domain.SiteConfig) string {
+	for _, t := range cfg.Challenge.StrongOrder {
+		if t == domain.ProviderImage || t == domain.ProviderCognitive || t == domain.ProviderText {
+			if _, ok := e.registry.Get(t); ok {
+				return t
+			}
+		}
+	}
+	for _, t := range []string{domain.ProviderCognitive, domain.ProviderImage} {
+		if _, ok := e.registry.Get(t); ok {
+			return t
+		}
+	}
+	return ""
+}
+
 // selectForcedProvider returns the manually configured challenge provider for
 // a site, regardless of the interactive/strong order lists. High-risk requests
 // keep the stronger parameters of the strong band.
 func (e *Engine) selectForcedProvider(cfg *domain.SiteConfig, forced, band string) (providers.Provider, string, bool) {
 	switch forced {
-	case domain.ProviderPoW, domain.ProviderArithmetic, domain.ProviderImage, domain.ProviderText, domain.ProviderAudio:
+	case domain.ProviderPoW, domain.ProviderArithmetic, domain.ProviderImage, domain.ProviderText, domain.ProviderAudio, domain.ProviderCognitive:
 	default:
 		return nil, "", false
 	}
@@ -1429,7 +1452,7 @@ func (e *Engine) selectProvider(cfg *domain.SiteConfig, band, preferred string) 
 		if t == domain.ProviderAudio && !cfg.Challenge.AudioAlternative {
 			return false
 		}
-		return t == domain.ProviderPoW || t == domain.ProviderArithmetic || t == domain.ProviderImage || t == domain.ProviderText || t == domain.ProviderAudio
+		return t == domain.ProviderPoW || t == domain.ProviderArithmetic || t == domain.ProviderImage || t == domain.ProviderText || t == domain.ProviderAudio || t == domain.ProviderCognitive
 	}
 
 	// Honour an explicit client preference only when the site permits that

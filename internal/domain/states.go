@@ -8,11 +8,12 @@ const (
 	ProviderImage      = "image"
 	ProviderText       = "text"
 	ProviderAudio      = "audio"
+	ProviderCognitive  = "cognitive"
 )
 
 // ProviderTypes returns the user-facing challenge providers.
 func ProviderTypes() []string {
-	return []string{ProviderPoW, ProviderArithmetic, ProviderImage, ProviderText, ProviderAudio}
+	return []string{ProviderPoW, ProviderArithmetic, ProviderImage, ProviderText, ProviderAudio, ProviderCognitive}
 }
 
 // ChallengeState is the explicit lifecycle state of a challenge.

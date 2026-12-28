@@ -74,10 +74,17 @@ type AudioConfig struct {
 	MaxAttempts int    `json:"max_attempts"`
 }
 
+// CognitiveConfig controls procedural vision-agent-resistant puzzles.
+type CognitiveConfig struct {
+	Families    []string `json:"families"` // hidden_clicks, path_trace, rotate_match; empty = all
+	Chain       int      `json:"chain"`    // consecutive puzzles in one challenge: 1 or 2
+	MaxAttempts int      `json:"max_attempts"`
+}
+
 // ChallengeConfig controls provider selection and provider settings.
 type ChallengeConfig struct {
 	PassiveApproval  bool             `json:"passive_approval"`
-	ForceChallenge   string           `json:"force_challenge"` // "", "auto", "pow", "arithmetic", "image", "text" or "audio"
+	ForceChallenge   string           `json:"force_challenge"` // "", "auto", "pow", "arithmetic", "image", "text", "audio" or "cognitive"
 	InteractiveOrder []string         `json:"interactive_order"`
 	StrongOrder      []string         `json:"strong_order"`
 	AudioAlternative bool             `json:"audio_alternative"`
@@ -86,6 +93,7 @@ type ChallengeConfig struct {
 	Image            ImageConfig      `json:"image"`
 	Text             TextConfig       `json:"text"`
 	Audio            AudioConfig      `json:"audio"`
+	Cognitive        CognitiveConfig  `json:"cognitive"`
 }
 
 // RiskThresholds are exclusive upper bounds for each band.
@@ -305,13 +313,14 @@ func DefaultSiteConfig() SiteConfig {
 			PassiveApproval:  true,
 			ForceChallenge:   "",
 			InteractiveOrder: []string{ProviderArithmetic, ProviderImage, ProviderText},
-			StrongOrder:      []string{ProviderImage, ProviderText},
+			StrongOrder:      []string{ProviderCognitive, ProviderImage, ProviderText},
 			AudioAlternative: true,
 			PoW:              PoWConfig{Difficulty: 8},
 			Arithmetic:       ArithmeticConfig{Operations: []string{"add", "sub", "mul"}, Difficulty: "easy"},
 			Image:            ImageConfig{Mode: "mixed", Categories: append([]string(nil), ImageCategories...), Packs: []string{}, GridSize: 9, MaxAttempts: 3},
 			Text:             TextConfig{Length: 5, Font: "sans", Background: "light", MaxAttempts: 3},
 			Audio:            AudioConfig{Language: "en", Length: 5, MaxAttempts: 3},
+			Cognitive:        CognitiveConfig{Families: []string{}, Chain: 1, MaxAttempts: 3},
 		},
 		Risk: RiskConfig{
 			Thresholds:      RiskThresholds{PassiveApprove: 20, Monitor: 40, Challenge: 70, Strong: 90},
@@ -387,7 +396,7 @@ func AssuranceForProvider(provider string) int {
 	switch provider {
 	case ProviderPoW, "agent_policy":
 		return 1
-	case ProviderArithmetic, ProviderImage, ProviderText, ProviderAudio:
+	case ProviderArithmetic, ProviderImage, ProviderText, ProviderAudio, ProviderCognitive:
 		return 2
 	default:
 		return 0
@@ -486,9 +495,9 @@ func (c *SiteConfig) Validate() error {
 		}
 	}
 	switch ch.ForceChallenge {
-	case "", "auto", ProviderPoW, ProviderArithmetic, ProviderImage, ProviderText, ProviderAudio:
+	case "", "auto", ProviderPoW, ProviderArithmetic, ProviderImage, ProviderText, ProviderAudio, ProviderCognitive:
 	default:
-		return fmt.Errorf("challenge.force_challenge must be empty, auto, pow, arithmetic, image, text or audio")
+		return fmt.Errorf("challenge.force_challenge must be empty, auto, pow, arithmetic, image, text, audio or cognitive")
 	}
 	if ch.ForceChallenge == ProviderAudio && !ch.AudioAlternative {
 		return fmt.Errorf("challenge.force_challenge audio requires challenge.audio_alternative to be enabled")
@@ -641,6 +650,25 @@ func (c *SiteConfig) Validate() error {
 			return fmt.Errorf("origins entry %q must be an origin like https://app.example.com", o)
 		}
 	}
+	if ch.Cognitive.Chain < 1 || ch.Cognitive.Chain > 2 {
+		return fmt.Errorf("challenge.cognitive.chain must be 1 or 2")
+	}
+	if ch.Cognitive.MaxAttempts < 1 || ch.Cognitive.MaxAttempts > 5 {
+		return fmt.Errorf("challenge.cognitive.max_attempts must be between 1 and 5")
+	}
+	if len(ch.Cognitive.Families) > 3 {
+		return fmt.Errorf("challenge.cognitive.families must contain at most 3 entries")
+	}
+	seenCF := map[string]bool{}
+	for _, f := range ch.Cognitive.Families {
+		if f != "hidden_clicks" && f != "path_trace" && f != "rotate_match" {
+			return fmt.Errorf("challenge.cognitive.families contains unsupported family %q", f)
+		}
+		if seenCF[f] {
+			return fmt.Errorf("challenge.cognitive.families contains duplicate %q", f)
+		}
+		seenCF[f] = true
+	}
 	if len(c.Hostnames) > 50 {
 		return fmt.Errorf("hostnames must contain at most 50 entries")
 	}
@@ -653,7 +681,7 @@ func (c *SiteConfig) Validate() error {
 }
 
 func isInteractiveProvider(t string) bool {
-	return t == ProviderArithmetic || t == ProviderImage || t == ProviderText || t == ProviderAudio
+	return t == ProviderArithmetic || t == ProviderImage || t == ProviderText || t == ProviderAudio || t == ProviderCognitive
 }
 
 func validateURLOrPath(v string, max int) error {

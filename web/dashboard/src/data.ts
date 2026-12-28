@@ -201,6 +201,7 @@ export const COGNITIVE_FAMILIES = [
   { value: "dot_count", label: "Count the shapes", description: "Count the shapes shown and choose the right number." },
   { value: "block_fit", label: "Complete the pattern", description: "Choose the block that completes the pattern." },
   { value: "slider_fit", label: "Slide to fit", description: "Slide the puzzle piece into the matching gap." },
+  { value: "sequence_recall", label: "Sequence recall", description: "Tiles light in order; click them in the same order." },
 ] as const;
 export function validCognitiveFamilies(families: readonly string[]): boolean {
   return (

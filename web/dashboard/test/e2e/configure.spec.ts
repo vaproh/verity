@@ -207,14 +207,15 @@ test("challenges: configures cognitive puzzles and validates max attempts", asyn
     ["Count the shapes", "dot_count", "Count the shapes shown and choose the right number."],
     ["Complete the pattern", "block_fit", "Choose the block that completes the pattern."],
     ["Slide to fit", "slider_fit", "Slide the puzzle piece into the matching gap."],
+    ["Sequence recall", "sequence_recall", "Tiles light in order; click them in the same order."],
   ];
-  await expect(families.locator(".chip")).toHaveCount(7);
+  await expect(families.locator(".chip")).toHaveCount(8);
   for (const [label, value, desc] of familyLabels) {
     const chip = families.locator(".chip", { hasText: label });
     await expect(chip.locator("input")).toHaveValue(value);
     await expect(chip).toContainText(desc);
   }
-  await expect(cog.locator(".field__hint", { hasText: "leave empty to use all seven" })).toBeVisible();
+  await expect(cog.locator(".field__hint", { hasText: "leave empty to use all eight" })).toBeVisible();
   await expect(cog.getByRole("radio", { name: "Single puzzle" })).toBeChecked();
   await expect(cog.getByLabel("Max attempts (1–5)")).toHaveValue("3");
 
@@ -266,9 +267,9 @@ test("challenges: configures cognitive puzzles and validates max attempts", asyn
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 
-  // All seven families stay readable at a 280px viewport.
+  // All eight families stay readable at a 280px viewport.
   await page.setViewportSize({ width: 280, height: 844 });
-  await expect(reloaded.getByRole("group", { name: "Cognitive puzzle families" }).locator(".chip")).toHaveCount(7);
+  await expect(reloaded.getByRole("group", { name: "Cognitive puzzle families" }).locator(".chip")).toHaveCount(8);
   for (const [label] of familyLabels) await expect(reloaded.locator(".chip", { hasText: label })).toBeVisible();
   const narrowOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(narrowOverflow).toBeLessThanOrEqual(0);
@@ -281,10 +282,10 @@ test("challenges: mock validates cognitive family lists", async ({ page }) => {
       headers: { "X-CSRF-Token": csrf },
       data: { config: { challenge: { cognitive: { families, chain: 1, max_attempts: 3 } } } },
     });
-  const allFamilies = ["hidden_clicks", "path_trace", "rotate_match", "click_order", "dot_count", "block_fit", "slider_fit"];
+  const allFamilies = ["hidden_clicks", "path_trace", "rotate_match", "click_order", "dot_count", "block_fit", "slider_fit", "sequence_recall"];
   const tooMany = await patchFamilies([...allFamilies, "hidden_clicks"]);
   expect(tooMany.status()).toBe(422);
-  expect((await tooMany.json()).error.message).toContain("at most 7 entries");
+  expect((await tooMany.json()).error.message).toContain("at most 8 entries");
   const dup = await patchFamilies(["hidden_clicks", "hidden_clicks"]);
   expect(dup.status()).toBe(422);
   expect((await dup.json()).error.message).toContain("must not contain duplicates");

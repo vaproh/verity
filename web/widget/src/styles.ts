@@ -256,6 +256,18 @@ export const BASE_CSS = `
 .v-cog-opt[aria-pressed=true]{box-shadow:0 0 0 2px var(--p)}
 .v-cog-opt:disabled{cursor:not-allowed;opacity:.7}
 @media (max-width:380px){.v-cog-options{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.v-cog-seq{display:flex;flex-direction:column;gap:8px;min-width:0;max-width:100%}
+.v-cog-seq-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:34px}
+.v-cog-seq-status{margin:0;font-size:12.5px;font-weight:600;line-height:1.35;color:var(--mu);min-width:0;overflow-wrap:anywhere}
+.v-root .v-cog-seq-bar .v-cog-seq-replay{flex:none;min-height:34px;padding:0 12px;font-size:12.5px}
+.v-cog-seq-stage{cursor:default}
+.v-cog-seq-grid{position:absolute;inset:0;display:grid;grid-template-columns:repeat(var(--v-seq-cols,3),minmax(0,1fr));grid-template-rows:repeat(var(--v-seq-rows,3),minmax(0,1fr));gap:4px;padding:4px}
+.v-cog-seq-cell{position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:100%;min-width:0;min-height:0;padding:0;margin:0;border:1.5px solid rgba(255,255,255,.55);border-radius:calc(var(--rad)*.4);background:rgba(0,0,0,.08);color:var(--on-p);cursor:pointer;appearance:none;-webkit-appearance:none;touch-action:manipulation;transition:border-color .15s ease,background-color .15s ease,box-shadow .15s ease,transform .15s ease}
+.v-cog-seq-cell:not(:disabled):hover{border-color:var(--p);background:rgba(127,127,127,.22)}
+.v-cog-seq-cell:not(:disabled):active{transform:scale(.97)}
+.v-cog-seq-cell:disabled{cursor:not-allowed;background:rgba(0,0,0,.32)}
+.v-cog-seq-cell[aria-pressed=true]{border-color:var(--p);background:rgba(127,127,127,.28);box-shadow:0 0 0 2px var(--p)}
+.v-cog-seq-pin{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:2px solid #fff;border-radius:50%;background:var(--p);color:var(--on-p);font-family:inherit;font-size:12.5px;font-weight:700;line-height:1;box-shadow:0 2px 6px rgba(0,0,0,.35)}
 @media (prefers-reduced-motion:reduce){
 .v-root *{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
 .v-root .v-tile,.v-root .v-tile[aria-pressed=true],.v-root .v-tile:not(:disabled):hover,.v-root .v-tile:not(:disabled):hover img,.v-root .v-btn,.v-root .v-primary:not(:disabled):hover,.v-root .v-audio,.v-root .v-fab,.v-root .v-fab:hover,.v-root .v-turnstile:not(:disabled):active,.v-root .v-turnstile:not(:disabled):hover .v-checkbox,.v-root .v-close:not(:disabled):active,.v-root .v-float-close:not(:disabled):active,.v-root .v-secondary:not(:disabled):active{transform:none!important}

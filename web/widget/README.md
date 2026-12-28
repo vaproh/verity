@@ -159,6 +159,7 @@ States: `loading` → `idle` → `loading` → passive `success` or a `challenge
 | `image` | Modes `select_category` (multi-select, ≥1), `odd_one_out` (single-select, exactly 1), `pairs` (max 2, exactly 2). Tiles are buttons with `aria-pressed`, visible check badge, border and scale; images use `alt=""` and `aria-label="Option N"`. Root-relative image URLs are prefixed with `apiBase`. |
 | `text` | Shows payload image (`data:image/...`, alt "Text challenge image"), text input `maxlength=12`, case-insensitive server check. |
 | `audio` | Hidden `<audio>` using `data:audio/...`; custom Play audio button (user gesture calls `play()`), "Playing…" state, "Replay" after first play/ended, and an error hint plus secondary Play audio button if `play()` rejects. Numeric digit input. |
+| `cognitive` | 1–3 chained procedural steps rendered in the same popup: `hidden_clicks` (normalized points, max 12), `path_trace` (one point), `rotate_match` (angle slider), `click_order` (ordered points, max 10), `dot_count` (integer input), `block_fit` (single choice), `slider_fit` (piece x slider) and `sequence_recall` (animated GIF tile grid). `sequence_recall` steps carry `image` (GIF data URI), `width`/`height`, `grid_rows`/`grid_cols`, `sequence_length` and `duration_ms`; the transparent tile overlay stays locked with the localized "Watch the tiles…" status until playback ends, then ordered taps append cell indices with numbered badges. Replay restarts the GIF locally and clears pins, Clear resets while not verifying, failed attempts preserve the picks, and the answer is `{"sequence":[cellIndex,…]}` (row-major, exactly `sequence_length` distinct cells) inside `{"steps":[…]}`. The true order is never placed in public payloads or DOM attributes. |
 
 Every interactive challenge also has Refresh and, when `challenges.audio_available && challenges.audio_alternative` and the type is not `audio`, an Audio challenge button that requests a new challenge with `preferred_type: "audio"`. A countdown (`mm:ss`) appears in the footer when expiry is within 10 minutes; the footer shows attempts left once any attempt has been used.
 
@@ -192,17 +193,17 @@ From the repository root:
 ```bash
 npm run build:widget   # node web/widget/build.mjs -> dist/widget.js + dist/widget.css + dist/widget-pq.wasm (fails if widget.js gzip > 35 KB)
 npm run typecheck      # tsc -p web/widget/tsconfig.json --noEmit (plus dashboard when present)
-npm run test:widget    # node --test web/widget/test/ (jsdom unit/flow tests, real WASM; 63 tests)
-npm run test:e2e:widget # playwright test -c web/widget/playwright.config.ts (real Chromium + mock API, 37 tests)
+npm run test:widget    # node --test web/widget/test/ (jsdom unit/flow tests, real WASM; 88 tests)
+npm run test:e2e:widget # playwright test -c web/widget/playwright.config.ts (real Chromium + mock API, 62 tests)
 ```
 
 Playwright uses `VERITY_CHROMIUM_PATH` or the local `~/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome` when present, with `--no-sandbox`. The mock server (`test/mock-server.mjs`) serves the harness, widget assets (`widget.js`, `widget.css`, `widget-pq.wasm`) and a docs-conformant subset of the API (server-side Argon2id verification with Node crypto for both `pow` and `ticket_required` via `test/pq-node.mjs`). Unit tests use the real `dist/widget-pq.wasm` (fetched through the jsdom fetch mock) and Node `crypto.argon2Sync` for expected answers.
 
 ## Size
 
-- `dist/widget.js`: 116.94 KiB raw (119,750 bytes), 31.16 KiB gzip (31,912 bytes) (budget: 35 KiB; includes embedded CSS, Argon2id wasm loader/worker source, modal popup, floating trigger, success animation/micro-interactions and six locales).
-- `dist/widget.css`: 648 B raw, ~0.35 KiB gzip.
-- `dist/widget-pq.wasm`: 12.32 KB raw (12,612 bytes), 4.61 KiB gzip (Argon2id v19, output 32 bytes; served separately at `/widget-pq.wasm` and `/v/<alias>/widget-pq.wasm`, not embedded in widget.js).
+- `dist/widget.js`: 126.46 KiB raw (129,490 bytes), 33.06 KiB gzip level 9 (33,850 bytes) (budget: 35 KiB; includes embedded CSS, Argon2id wasm loader/worker source, modal popup, floating trigger, success animation/micro-interactions and six locales).
+- `dist/widget.css`: 648 B raw, 362 B gzip.
+- `dist/widget-pq.wasm`: 12.32 KB raw (12,612 bytes), 4.61 KB gzip (Argon2id v19, output 32 bytes; served separately at `/widget-pq.wasm` and `/v/<alias>/widget-pq.wasm`, not embedded in widget.js).
 
 ## Known limitations
 

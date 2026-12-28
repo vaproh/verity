@@ -11,6 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.VERITY_MOCK_PORT || 4173);
 const WIDGET_DIR = path.resolve(here, "../dist");
 const BASE = `http://127.0.0.1:${PORT}`;
+const SEQUENCE_GIF_DATA_URL = "data:image/gif;base64," + readFileSync(path.join(here, "fixtures/sequence.gif")).toString("base64");
 
 const challenges = new Map();
 const tickets = new Map();
@@ -202,6 +203,8 @@ function makeChallenge(sitekey, body) {
     sitekey === "pub_cognitive_count" ||
     sitekey === "pub_cognitive_choose" ||
     sitekey === "pub_cognitive_slider" ||
+    sitekey === "pub_cognitive_sequence" ||
+    sitekey === "pub_cognitive_sequence_mixed" ||
     sitekey === "pub_cognitive_mixed"
   ) {
     type = "cognitive";
@@ -318,6 +321,43 @@ function makeChallenge(sitekey, body) {
         ],
       };
       record.expected = { steps: [{ kind: "slider" }] };
+    } else if (sitekey === "pub_cognitive_sequence") {
+      record.payload = {
+        steps: [
+          {
+            family: "sequence_recall",
+            kind: "sequence",
+            prompt: "Watch 3 tiles light up in order, then click them in the same order.",
+            image: SEQUENCE_GIF_DATA_URL,
+            width: 420,
+            height: 300,
+            grid_rows: 3,
+            grid_cols: 3,
+            sequence_length: 3,
+            duration_ms: 700,
+          },
+        ],
+      };
+      record.expected = { steps: [{ kind: "sequence", sequence: [4, 0, 8] }] };
+    } else if (sitekey === "pub_cognitive_sequence_mixed") {
+      record.payload = {
+        steps: [
+          {
+            family: "sequence_recall",
+            kind: "sequence",
+            prompt: "Watch 3 tiles light up in order, then click them in the same order.",
+            image: SEQUENCE_GIF_DATA_URL,
+            width: 420,
+            height: 300,
+            grid_rows: 3,
+            grid_cols: 3,
+            sequence_length: 3,
+            duration_ms: 700,
+          },
+          { family: "dot_count", kind: "count", prompt: "Count the dots", image, width: 260, height: 84 },
+        ],
+      };
+      record.expected = { steps: [{ kind: "sequence", sequence: [4, 0, 8] }, { kind: "count", count: 4 }] };
     } else if (sitekey === "pub_cognitive_mixed") {
       record.payload = {
         steps: [
@@ -418,6 +458,13 @@ function checkCogStep(expected, actual) {
       actual.x >= 0 &&
       actual.x <= 1 &&
       (expected.x === undefined || Math.abs(actual.x - expected.x) <= (expected.tol || 0.05))
+    );
+  }
+  if (expected.kind === "sequence") {
+    return (
+      Array.isArray(actual.sequence) &&
+      actual.sequence.length === expected.sequence.length &&
+      actual.sequence.every((v, i) => Number.isInteger(v) && v === expected.sequence[i])
     );
   }
   return false;

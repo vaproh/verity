@@ -1893,6 +1893,7 @@ html[data-theme="dark"] .select {
    -------------------------------------------------------------------------- */
 
 .table-wrap {
+  position: relative;
   overflow-x: auto;
   max-width: 100%;
   -webkit-overflow-scrolling: touch;
@@ -6649,6 +6650,17 @@ html[data-density="compact"] .nav-link {
 }
 .integrations-page .card-head__actions {
   min-width: 0;
+}
+
+/* ---- Devices -------------------------------------------------------------- */
+.devices-table {
+  min-width: 760px;
+}
+.devices-table td code {
+  word-break: break-all;
+}
+.devices-page .callout__text {
+  line-height: 1.55;
 }
 
 .risk-cell {

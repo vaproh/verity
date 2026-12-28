@@ -192,6 +192,21 @@ export interface AudioConfig {
   length: number;
   max_attempts: number;
 }
+export type CognitiveChain = 1 | 2;
+export const COGNITIVE_FAMILIES = [
+  { value: "hidden_clicks", label: "Hidden object count" },
+  { value: "path_trace", label: "Trace the line" },
+  { value: "rotate_match", label: "Match rotation" },
+] as const;
+export const COGNITIVE_CHAINS: { value: CognitiveChain; label: string }[] = [
+  { value: 1, label: "Single puzzle" },
+  { value: 2, label: "Two-puzzle chain" },
+];
+export interface CognitiveConfig {
+  families: string[];
+  chain: CognitiveChain;
+  max_attempts: number;
+}
 export interface ChallengeConfig {
   passive_approval: boolean;
   /** "" = adaptive; "auto" = any interactive challenge; or a provider type. */
@@ -204,6 +219,7 @@ export interface ChallengeConfig {
   image: ImageConfig;
   text: TextConfig;
   audio: AudioConfig;
+  cognitive: CognitiveConfig;
 }
 
 export interface RiskCollectors {
@@ -340,7 +356,7 @@ export const AUDIO_LANGUAGES = [
   { value: "de", label: "German" },
   { value: "pt", label: "Portuguese" },
 ] as const;
-export const INTERACTIVE_TYPES = ["arithmetic", "image", "text", "audio"] as const;
+export const INTERACTIVE_TYPES = ["arithmetic", "image", "text", "audio", "cognitive"] as const;
 export const ARITHMETIC_OPS = [
   { value: "add", label: "Addition" },
   { value: "sub", label: "Subtraction" },
@@ -434,13 +450,14 @@ export function defaultChallengeConfig(): ChallengeConfig {
     passive_approval: true,
     force_challenge: "",
     interactive_order: ["arithmetic", "image", "text"],
-    strong_order: ["image", "text"],
+    strong_order: ["cognitive", "image", "text"],
     audio_alternative: true,
     pow: { difficulty: 8 },
     arithmetic: { operations: ["add", "sub", "mul"], difficulty: "easy" },
     image: { mode: "mixed", categories: [...IMAGE_CATEGORIES], packs: [], grid_size: 9, max_attempts: 3 },
     text: { length: 5, font: "sans", background: "light", max_attempts: 3 },
     audio: { language: "en", length: 5, max_attempts: 3 },
+    cognitive: { families: [], chain: 1, max_attempts: 3 },
   };
 }
 
@@ -603,6 +620,14 @@ export function normalizeChallengeConfig(raw: unknown): ChallengeConfig {
   const image = asObj(o.image);
   const text = asObj(o.text);
   const audio = asObj(o.audio);
+  const cognitive = asObj(o.cognitive);
+  const seenFamilies = new Set<string>();
+  const families = pickStrArr(cognitive, "families", d.cognitive.families).filter((f) => {
+    if (seenFamilies.has(f) || !COGNITIVE_FAMILIES.some((x) => x.value === f)) return false;
+    seenFamilies.add(f);
+    return true;
+  });
+  const chain = pickNum(cognitive, "chain", d.cognitive.chain) === 2 ? 2 : 1;
   return {
     passive_approval: pickBool(o, "passive_approval", d.passive_approval),
     force_challenge: pickStr(o, "force_challenge", d.force_challenge),
@@ -631,6 +656,11 @@ export function normalizeChallengeConfig(raw: unknown): ChallengeConfig {
       language: pickStr(audio, "language", d.audio.language),
       length: pickNum(audio, "length", d.audio.length),
       max_attempts: pickNum(audio, "max_attempts", d.audio.max_attempts),
+    },
+    cognitive: {
+      families,
+      chain,
+      max_attempts: pickNum(cognitive, "max_attempts", d.cognitive.max_attempts),
     },
   };
 }
@@ -1799,4 +1829,123 @@ export function normalizeLiveEvents(raw: unknown): LiveEvent[] {
   const o = asObj(raw);
   const list = Array.isArray(raw) ? raw : asArr(o.events ?? o.items ?? o.data);
   return list.map(normalizeLiveEvent).filter((e) => e.id !== "");
+}
+
+// ---------------------------------------------------------------------------
+// Devices (manually enrolled native/mobile/TV/app clients)
+// ---------------------------------------------------------------------------
+
+export type DeviceMode = "url" | "header";
+export const DEVICE_MODES: { value: DeviceMode; label: string }[] = [
+  { value: "url", label: "Device URL" },
+  { value: "header", label: "Device header" },
+];
+export type DeviceStatus = "active" | "revoked" | "expired";
+export interface DeviceItem {
+  id: string;
+  label: string;
+  host: string;
+  mode: DeviceMode;
+  credential: string;
+  created_at: string;
+  expires_at: string | null;
+  revoked_at: string | null;
+  last_seen_at: string | null;
+}
+export const DEVICE_LABEL_MAX = 64;
+export const DEVICE_DEFAULT_EXPIRES_DAYS = 90;
+export const DEVICE_EXPIRES_DAYS_MIN = 1;
+export const DEVICE_EXPIRES_DAYS_MAX = 3650;
+
+function optRfc3339(o: Obj, key: string): string | null {
+  const v = o[key];
+  return typeof v === "string" && v ? v : null;
+}
+
+export function normalizeDevice(raw: unknown): DeviceItem {
+  const o = asObj(raw);
+  return {
+    id: pickStr(o, "id"),
+    label: pickStr(o, "label"),
+    host: pickStr(o, "host"),
+    mode: pickOne<DeviceMode>(o, "mode", ["url", "header"], "url"),
+    credential: pickStr(o, "credential"),
+    created_at: pickStr(o, "created_at"),
+    expires_at: optRfc3339(o, "expires_at"),
+    revoked_at: optRfc3339(o, "revoked_at"),
+    last_seen_at: optRfc3339(o, "last_seen_at"),
+  };
+}
+
+export function normalizeDeviceList(raw: unknown): DeviceItem[] {
+  const o = asObj(raw);
+  const list = Array.isArray(raw) ? raw : asArr(o.devices ?? o.items ?? o.data);
+  return list.map(normalizeDevice).filter((d) => d.id !== "");
+}
+
+export function normalizeDeviceEnvelope(raw: unknown): DeviceItem {
+  const o = asObj(raw);
+  const src = o.device && typeof o.device === "object" ? asObj(o.device) : o;
+  return normalizeDevice(src);
+}
+
+export function deviceStatus(d: Pick<DeviceItem, "revoked_at" | "expires_at">, now = Date.now()): DeviceStatus {
+  if (d.revoked_at) return "revoked";
+  if (d.expires_at) {
+    const expires = Date.parse(d.expires_at);
+    if (Number.isFinite(expires) && expires <= now) return "expired";
+  }
+  return "active";
+}
+
+export interface DeviceInput {
+  label: string;
+  host: string;
+  mode: DeviceMode;
+  expires_days: number;
+}
+export interface DeviceInputCheck {
+  ok: boolean;
+  value: DeviceInput;
+  errors: Partial<Record<keyof DeviceInput, string>>;
+}
+
+const DEVICE_HOST_RE = /^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/;
+
+export function checkDeviceInput(raw: { label: string; host: string; mode: string; expires_days: number }): DeviceInputCheck {
+  const errors: Partial<Record<keyof DeviceInput, string>> = {};
+  const label = raw.label.trim();
+  if (!label) errors.label = "Enter a device label.";
+  else if (label.length > DEVICE_LABEL_MAX) errors.label = `Use at most ${DEVICE_LABEL_MAX} characters.`;
+
+  const host = raw.host.trim().toLowerCase();
+  if (!host) {
+    errors.host = "Enter the app host.";
+  } else if (/^https?:\/\//i.test(host)) {
+    errors.host = "Enter a hostname only (for example media.example.com), without the scheme.";
+  } else if (host.length > 253 || !DEVICE_HOST_RE.test(host) || host.includes("..")) {
+    errors.host = "Enter a valid hostname like media.example.com.";
+  }
+
+  const mode: DeviceMode = raw.mode === "header" ? "header" : "url";
+  if (raw.mode !== "url" && raw.mode !== "header") errors.mode = "Choose Device URL or Device header.";
+
+  const days = raw.expires_days;
+  if (!Number.isInteger(days) || days < DEVICE_EXPIRES_DAYS_MIN || days > DEVICE_EXPIRES_DAYS_MAX) {
+    errors.expires_days = `Lifetime must be between ${DEVICE_EXPIRES_DAYS_MIN} and ${DEVICE_EXPIRES_DAYS_MAX} days.`;
+  }
+
+  return {
+    ok: Object.keys(errors).length === 0,
+    value: { label, host, mode, expires_days: days },
+    errors,
+  };
+}
+
+export function deviceModeLabel(mode: DeviceMode): string {
+  return DEVICE_MODES.find((m) => m.value === mode)?.label ?? mode;
+}
+
+export function deviceStatusLabel(status: DeviceStatus): string {
+  return status === "active" ? "Active" : status === "revoked" ? "Revoked" : "Expired";
 }

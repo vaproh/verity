@@ -5,6 +5,8 @@ import { api, errorMessage } from "../api";
 import {
   ARITHMETIC_OPS,
   AUDIO_LANGUAGES,
+  COGNITIVE_CHAINS,
+  COGNITIVE_FAMILIES,
   IMAGE_CATEGORIES,
   INTERACTIVE_TYPES,
   TEXT_FONTS,
@@ -85,6 +87,7 @@ const FORCE_CHALLENGES: { value: string; label: string }[] = [
   { value: "text", label: "Text recognition" },
   { value: "arithmetic", label: "Arithmetic" },
   { value: "audio", label: "Audio" },
+  { value: "cognitive", label: "Cognitive puzzle" },
   { value: "pow", label: "Proof of work" },
 ];
 
@@ -98,6 +101,8 @@ function optionLabel(type: string): string {
       return "Text";
     case "audio":
       return "Audio";
+    case "cognitive":
+      return "Cognitive puzzle";
     default:
       return type;
   }
@@ -187,6 +192,10 @@ export function mount(ctx: PageCtx): void {
     if (!int(c.text.max_attempts) || c.text.max_attempts < 1 || c.text.max_attempts > 10) errs.push("Text max attempts must be between 1 and 10.");
     if (!int(c.audio.length) || c.audio.length < 4 || c.audio.length > 8) errs.push("Audio length must be between 4 and 8.");
     if (!int(c.audio.max_attempts) || c.audio.max_attempts < 1 || c.audio.max_attempts > 10) errs.push("Audio max attempts must be between 1 and 10.");
+    const fam = c.cognitive.families;
+    if (fam.length > 3 || new Set(fam).size !== fam.length || fam.some((f) => !COGNITIVE_FAMILIES.some((x) => x.value === f))) errs.push("Choose valid cognitive puzzle families.");
+    if (!int(c.cognitive.chain) || (c.cognitive.chain !== 1 && c.cognitive.chain !== 2)) errs.push("Cognitive chain must be 1 or 2.");
+    if (!int(c.cognitive.max_attempts) || c.cognitive.max_attempts < 1 || c.cognitive.max_attempts > 5) errs.push("Cognitive max attempts must be between 1 and 5.");
     for (const e of originsParsed().errors) errs.push(e.message);
     for (const e of hostnamesParsed().errors) errs.push(e.message);
     return errs;
@@ -417,11 +426,48 @@ export function mount(ctx: PageCtx): void {
       h("div", { class: "field-row" }, audioLengthField.el, audioAttemptsField),
     );
 
+    const cognitiveFamilies = chips({
+      options: COGNITIVE_FAMILIES.map((f) => ({ value: f.value as string, label: f.label })),
+      values: ch.cognitive.families,
+      ariaLabel: "Cognitive puzzle families",
+      onChange: (values) => {
+        set((c) => (c.cognitive.families = values));
+        cognitiveFamiliesGroup.setError(null);
+      },
+    });
+    const cognitiveFamiliesGroup = groupBlock({
+      label: "Puzzle families",
+      control: cognitiveFamilies.el,
+      hint: "Choose one or more families, or leave empty to use all families.",
+    });
+    const cognitiveChain = segmented<string>({
+      options: COGNITIVE_CHAINS.map((c) => ({ value: String(c.value), label: c.label })),
+      value: String(ch.cognitive.chain),
+      ariaLabel: "Cognitive puzzle chain",
+      onChange: (v) => set((c) => (c.cognitive.chain = v === "2" ? 2 : 1)),
+    });
+    const cognitiveChainGroup = groupBlock({
+      label: "Chain",
+      control: h("div", { class: "seg-flex" }, cognitiveChain.el),
+      hint: "Single puzzle asks one question; a two-puzzle chain asks two consecutive puzzles in one challenge.",
+    });
+    const cognitiveAttempts = input({ value: String(ch.cognitive.max_attempts), inputmode: "numeric", class: "input--number" });
+    cognitiveAttempts.addEventListener("input", () => set((c) => (c.cognitive.max_attempts = parseIntStrict(cognitiveAttempts.value))));
+    const cognitiveAttemptsField = field({ label: "Max attempts (1–5)", control: cognitiveAttempts });
+    const cognitiveBlock = h(
+      "div",
+      { class: "provider-block provider-block--wide" },
+      h("div", { class: "provider-block__head" }, h("h3", { class: "provider-block__title", text: "Cognitive puzzles" }), h("span", { class: "provider-block__tag", text: "Visual" })),
+      h("p", { class: "provider-block__desc", text: "Procedural visual puzzles designed to resist vision agents: hidden object count, trace the line and match rotation." }),
+      cognitiveFamiliesGroup.el,
+      h("div", { class: "field-row" }, cognitiveChainGroup.el, cognitiveAttemptsField),
+    );
+
     const providersCard = card({
       overline: "02 · Provider settings",
       title: "How each challenge behaves",
       sub: "Settings apply whenever the provider is used by an order above. Proof of work runs silently for the monitor band.",
-      body: h("div", { class: "provider-grid" }, powBlock, arithmeticBlock, imageBlock, textBlock, audioBlock),
+      body: h("div", { class: "provider-grid" }, powBlock, arithmeticBlock, imageBlock, textBlock, audioBlock, cognitiveBlock),
     });
 
     // ---- Site permissions ----
@@ -485,6 +531,9 @@ export function mount(ctx: PageCtx): void {
       setFieldError(textAttemptsField, has("Text max attempts"));
       audioLengthField.setError(has("Audio length"));
       setFieldError(audioAttemptsField, has("Audio max attempts"));
+      cognitiveFamiliesGroup.setError(has("cognitive puzzle families"));
+      cognitiveChainGroup.setError(has("Cognitive chain"));
+      setFieldError(cognitiveAttemptsField, has("Cognitive max attempts"));
       if (errs.length > 0) renderLineErrors();
     };
 

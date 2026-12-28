@@ -33,6 +33,8 @@ import {
   normalizeAccountList,
   normalizeAccountVerdict,
   normalizeLiveEvents,
+  normalizeDeviceList,
+  normalizeDeviceEnvelope,
   pickBool,
   pickStr,
   type AgentSimulation,
@@ -65,6 +67,8 @@ import {
   type AccountList,
   type AccountVerdict,
   type LiveEvent,
+  type DeviceItem,
+  type DeviceMode,
 } from "./data";
 
 export class ApiError extends Error {
@@ -428,5 +432,17 @@ export const api = {
 
   async setSecurityRetention(auditRetentionDays: number, ipAnonymization: boolean): Promise<SecurityInfo> {
     return normalizeSecurity(await request<unknown>("POST", "/security/retention", { body: { audit_retention_days: auditRetentionDays, ip_anonymization: ipAnonymization } }));
+  },
+
+  async listDevices(signal?: AbortSignal): Promise<DeviceItem[]> {
+    return normalizeDeviceList(await request<unknown>("GET", "/devices", { signal }));
+  },
+
+  async createDevice(input: { label: string; host: string; mode: DeviceMode; expires_days: number }): Promise<DeviceItem> {
+    return normalizeDeviceEnvelope(await request<unknown>("POST", "/devices", { body: input }));
+  },
+
+  async revokeDevice(id: string): Promise<DeviceItem> {
+    return normalizeDeviceEnvelope(await request<unknown>("DELETE", `/devices/${encodeURIComponent(id)}`));
   },
 };

@@ -38,6 +38,7 @@ test("every console page passes an axe scan", async ({ page }) => {
     ["#/assets", ".asset-card"],
     ["#/access", ".traffic-current"],
     ["#/integrations", "[data-api-keys] tbody tr"],
+    ["#/devices", "[data-devices] tbody tr"],
     ["#/security", ".audit-row"],
   ];
   for (const [hash, ready] of pages) {

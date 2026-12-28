@@ -15,7 +15,23 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 
 const SITE = path.resolve(import.meta.dirname, "..");
-const CHROME = process.env.VERITY_CHROMIUM_PATH || path.join(os.homedir(), ".cache/ms-playwright/chromium-1259/chrome-linux64/chrome");
+function findChrome() {
+  if (process.env.VERITY_CHROMIUM_PATH) return process.env.VERITY_CHROMIUM_PATH;
+  const expected = chromium.executablePath();
+  if (fs.existsSync(expected)) return expected;
+  const cache = path.join(os.homedir(), ".cache", "ms-playwright");
+  if (fs.existsSync(cache)) {
+    const dirs = fs.readdirSync(cache).filter((d) => d.startsWith("chromium-")).sort().reverse();
+    for (const d of dirs) {
+      for (const sub of ["chrome-linux64", "chrome-linux"]) {
+        const p = path.join(cache, d, sub, "chrome");
+        if (fs.existsSync(p)) return p;
+      }
+    }
+  }
+  return expected;
+}
+const CHROME = findChrome();
 const SHOT = process.argv.includes("--screenshot") ? process.argv[process.argv.indexOf("--screenshot") + 1] : "";
 
 const MIME = {

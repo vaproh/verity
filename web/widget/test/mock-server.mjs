@@ -100,6 +100,12 @@ function textImageDataUrl(_code) {
   return "data:image/png;base64," + TINY_CAPTCHA_PNG;
 }
 
+// 260x84 checker background with a 48x48 gap and a 48x48 transparent piece PNG.
+const SLIDER_BG_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAQQAAABUCAYAAABk8UlJAAAB+ElEQVR42u3coQ3AIBRFUSbBd4bur9AdoKjKblBUZZMSzP/JEeib8MiRlHacz8rp17109PX14/SLC9HX1weCvr4+EPT19YGgr68PBH19fSDo6+sDQV9fHwj6+vpA0NfXB4K+vj4Q9PX1gaCvrw8EfX19IOjr6wNBX18/CAguVF9f/z1A0NfXB0K2ft321Mf+QDAIEIAABIMAAQhAMAgQgAAEgwABCEAwCBCAAASDAAEIQDAIEIAABIMAAQhAMAgQgAAEFwIEIADBhQABCPpAAAIQ9IEABCDof4PgQnP0s4Ngfz8mGQQIQACCQYAABCAYBAhAAIJBgAAEIBgECEAAgkGAAAQgGAQIQACCQYAABCAYBAhAAIILAQIQgOBCgAAEfSAAAQj6QAACEPSBAAQg6AMBCEDw/mZAcKE+SPFBir4fk4AABH0gAAEI+kAAAhD0gQAEIHh/QAACELw/IAABCN4fEIAABO8PCEAAgvcHBCAAwfsDAhCA4P0BQR8I9geCPhDsDwR9INgfCPpAsD8QDAIE+0cDwYX6IMUHKfp+TAICEPSBoK+vDwR9fX0g6OvrA0FfXx8I+vr6QNDX1weCvr4+EPT19YGgr68PBH19fSDo6+sDQV9fHwj6+vpAMIi+fjQQXKi+vr4fk/T19YGgr68PBH19/R/9AWa4MNgGCeG+AAAAAElFTkSuQmCC";
+const SLIDER_PIECE_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAAsElEQVR4nO3SSwqAMAyEYe8qeH9PUF25kL6imaRpZyD7/4NsG8dx3NRL97wbupcE8259JokeDqMR74KQhO3HORakFdt7LgiN8F5IiHhTBCq+hggTD0VYxcMQlvElxLoAj3hVBAEErAzwjJ8CwRcigAAFgBdCLX5KABqR2y+AJQISb4WAxpcAWojSVAEohFl8CyGF1AaL70HkUJLB479ChgrXRrjFvxcyurVQsRzH2e8CAmavgnhvuiIAAAAASUVORK5CYII=";
+
 function wavDataUrl(freq = 520, duration = 0.45, rate = 8000) {
   const samples = Math.floor(rate * duration);
   const buf = Buffer.alloc(44 + samples * 2);
@@ -195,6 +201,7 @@ function makeChallenge(sitekey, body) {
     sitekey === "pub_cognitive_order" ||
     sitekey === "pub_cognitive_count" ||
     sitekey === "pub_cognitive_choose" ||
+    sitekey === "pub_cognitive_slider" ||
     sitekey === "pub_cognitive_mixed"
   ) {
     type = "cognitive";
@@ -294,6 +301,23 @@ function makeChallenge(sitekey, body) {
         ],
       };
       record.expected = { steps: [{ kind: "choose", choice: 2 }] };
+    } else if (sitekey === "pub_cognitive_slider") {
+      record.payload = {
+        steps: [
+          {
+            family: "slider_fit",
+            kind: "slider",
+            prompt: "Slide the puzzle piece into the matching gap",
+            image: "data:image/png;base64," + SLIDER_BG_PNG,
+            piece: "data:image/png;base64," + SLIDER_PIECE_PNG,
+            width: 260,
+            height: 84,
+            piece_width: 48,
+            piece_height: 48,
+          },
+        ],
+      };
+      record.expected = { steps: [{ kind: "slider" }] };
     } else if (sitekey === "pub_cognitive_mixed") {
       record.payload = {
         steps: [
@@ -386,6 +410,15 @@ function checkCogStep(expected, actual) {
   }
   if (expected.kind === "rotate") {
     return typeof actual.angle === "number" && isFinite(actual.angle) && Math.abs(actual.angle - expected.angle) <= expected.tol;
+  }
+  if (expected.kind === "slider") {
+    return (
+      typeof actual.x === "number" &&
+      isFinite(actual.x) &&
+      actual.x >= 0 &&
+      actual.x <= 1 &&
+      (expected.x === undefined || Math.abs(actual.x - expected.x) <= (expected.tol || 0.05))
+    );
   }
   return false;
 }

@@ -60,6 +60,21 @@ function chooseStep(extra = {}) {
   return { family: "block_fit", kind: "choose", prompt: "Pick the match", image: IMG, width: 420, height: 300, options: [IMG, IMG, IMG, IMG], ...extra };
 }
 
+function sliderStep(extra = {}) {
+  return {
+    family: "slider_fit",
+    kind: "slider",
+    prompt: "Slide the piece",
+    image: IMG,
+    piece: IMG,
+    width: 420,
+    height: 300,
+    piece_width: 110,
+    piece_height: 110,
+    ...extra,
+  };
+}
+
 function cognitive(steps, extra = {}) {
   return { id: "chl_cog", type: "cognitive", payload: { steps }, ...extra };
 }
@@ -700,6 +715,189 @@ test("mixed chain: click_order, dot_count and block_fit accumulate with Next/Ver
       assert.deepEqual(steps[2], { choice: 2 });
     }
     assert.deepEqual(env.tokens, ["vfy_mix"]);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("slider_fit: malformed payloads become invalid_challenge", async () => {
+  const invalid = [
+    { steps: [{ family: "slider_fit", kind: "slider", image: IMG, width: 420, height: 300, piece_width: 110, piece_height: 110 }] },
+    { steps: [sliderStep({ piece: "data:image/svg+xml;base64,PHN2Zz4=" })] },
+    { steps: [sliderStep({ piece: "javascript:alert(1)" })] },
+    { steps: [sliderStep({ piece: 42 })] },
+    { steps: [sliderStep({ piece: undefined, piece_url: IMG })] },
+    { steps: [sliderStep({ kind: "rotate" })] },
+    { steps: [sliderStep({ kind: "points" })] },
+    { steps: [{ ...sliderStep(), family: "rotate_match" }] },
+    { steps: [sliderStep({ image: "data:image/svg+xml;base64,PHN2Zz4=" })] },
+    { steps: [sliderStep({ width: 0 })] },
+    { steps: [sliderStep({ piece_width: undefined })] },
+    { steps: [sliderStep({ piece_height: undefined })] },
+    { steps: [sliderStep({ piece_width: 0 })] },
+    { steps: [sliderStep({ piece_height: 0 })] },
+    { steps: [sliderStep({ piece_width: 23 })] },
+    { steps: [sliderStep({ piece_height: 23 })] },
+    { steps: [sliderStep({ piece_width: 421 })] },
+    { steps: [sliderStep({ piece_height: 301 })] },
+    { steps: [sliderStep({ piece_width: 110.5 })] },
+    { steps: [sliderStep({ piece_height: "110.5" })] },
+    { steps: [sliderStep({ piece_width: -48 })] },
+    { steps: [sliderStep({ piece_width: "abc" })] },
+  ];
+  for (const payload of invalid) {
+    const env = setup({
+      handler: router({
+        onChallenge: () => challengeResponse({ id: "chl_bad", type: "cognitive", payload }),
+        onVerify: () => jsonResponse(500, {}),
+      }),
+    });
+    try {
+      const errors = [];
+      env.window.Verity.render("#captcha", { sitekey: "pub_test", apiBase: API, error: (e) => errors.push(e) });
+      const root = env.root();
+      await waitFor(() => root.dataset.state === "error", { message: "invalid slider cognitive challenge" });
+      assert.equal(errors.length, 1);
+      assert.equal(errors[0].code, "invalid_challenge");
+    } finally {
+      env.cleanup();
+    }
+  }
+});
+
+test("slider_fit: renders background and piece, slider maps to center fraction, verify sends x", async () => {
+  let verifyBody;
+  const env = makeEnv({
+    challenge: cognitive([sliderStep({ prompt: "" })]),
+    onVerify: (call) => {
+      verifyBody = call.body;
+      return jsonResponse(200, { status: "verified", token: "vfy_slider", expires_at: nowSec() + 120 });
+    },
+  });
+  try {
+    const root = await renderChallenge(env);
+    assert.equal(root.querySelector(".v-prompt").textContent, "Slide the puzzle piece into the matching gap.");
+    const stage = root.querySelector(".v-cog-stage");
+    assert.equal(stage.getAttribute("role"), "group");
+    assert.equal(stage.getAttribute("aria-label"), "Fit the puzzle piece");
+    const bg = stage.querySelector(".v-cog-img");
+    assert.equal(bg.getAttribute("src"), IMG);
+    assert.equal(bg.getAttribute("alt"), "Puzzle image");
+    const piece = stage.querySelector(".v-cog-piece");
+    assert.ok(piece, "piece overlay rendered");
+    assert.equal(piece.getAttribute("src"), IMG);
+    assert.equal(piece.getAttribute("alt"), "");
+    assert.equal(piece.getAttribute("draggable"), "false");
+    const expectedWidth = (110 / 420) * 100;
+    approx(parseFloat(piece.style.width), expectedWidth, 1e-4);
+    const expectedAtZero = (55 / 420) * 100;
+    approx(parseFloat(piece.style.left), expectedAtZero, 1e-4);
+    assert.match(piece.style.transform, /translate\(-50%,\s*-50%\)/);
+    const slider = root.querySelector(".v-cog-slider");
+    assert.equal(slider.getAttribute("type"), "range");
+    assert.equal(slider.getAttribute("min"), "0");
+    assert.equal(slider.getAttribute("max"), "1000");
+    assert.equal(slider.getAttribute("step"), "1");
+    assert.equal(slider.value, "0");
+    assert.equal(slider.getAttribute("aria-label"), "Piece position");
+    assert.equal(root.querySelector(".v-cog-stage .v-cog-slider"), null, "slider is outside the image stage");
+    const verify = root.querySelector("[data-act=verify]");
+    assert.equal(verify.disabled, false, "initial slider 0 is allowed");
+
+    slide(env, slider, 1000);
+    assert.equal(slider.value, "1000");
+    approx(parseFloat(piece.style.left), ((365 / 420) * 100), 1e-4);
+    slide(env, slider, 500);
+    approx(parseFloat(piece.style.left), 50, 1e-4);
+    verify.click();
+    await waitFor(() => root.dataset.state === "success");
+    assert.equal(verifyBody.answer.steps.length, 1);
+    approx(verifyBody.answer.steps[0].x, 0.5);
+    assert.deepEqual(env.tokens, ["vfy_slider"]);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("slider_fit: endpoints answer, retry preserves slider value and answer", async () => {
+  let attempts = 0;
+  const bodies = [];
+  const env = makeEnv({
+    challenge: cognitive([sliderStep({ prompt: "Fit it" })]),
+    onVerify: (call) => {
+      bodies.push(call.body);
+      attempts++;
+      if (attempts === 1) return jsonResponse(200, { status: "failed", attempts_left: 2 });
+      return jsonResponse(200, { status: "verified", token: "vfy_slider2", expires_at: nowSec() + 120 });
+    },
+  });
+  try {
+    const root = await renderChallenge(env);
+    assert.equal(root.querySelector(".v-prompt").textContent, "Fit it");
+    const slider = root.querySelector(".v-cog-slider");
+    const piece = root.querySelector(".v-cog-piece");
+    slide(env, slider, 0);
+    const verify = root.querySelector("[data-act=verify]");
+    assert.equal(verify.disabled, false);
+    verify.click();
+    await waitFor(() => root.querySelector(".v-err"), { message: "failed slider verify" });
+    assert.equal(root.querySelector(".v-cog-slider").value, "0", "slider value preserved on retry");
+    assert.ok(Math.abs(parseFloat(root.querySelector(".v-cog-piece").style.left) - (55 / 420) * 100) < 1e-4);
+    approx(bodies[0].answer.steps[0].x, 55 / 420);
+
+    slide(env, root.querySelector(".v-cog-slider"), 1000);
+    assert.equal(piece.style.left, root.querySelector(".v-cog-piece").style.left);
+    root.querySelector("[data-act=verify]").click();
+    await waitFor(() => root.dataset.state === "success");
+    assert.equal(bodies.length, 2);
+    for (const body of bodies) assert.equal(body.answer.steps.length, 1);
+    approx(bodies[1].answer.steps[0].x, 365 / 420);
+    assert.deepEqual(env.tokens, ["vfy_slider2"]);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("slider_fit: mixed chain with other kinds accumulates and submits slider x", async () => {
+  let verifyBody;
+  const env = makeEnv({
+    challenge: cognitive([
+      clickStep({ prompt: "Targets" }),
+      sliderStep({ prompt: "Slide" }),
+      countStep({ prompt: "Count" }),
+    ]),
+    onVerify: (call) => {
+      verifyBody = call.body;
+      return jsonResponse(200, { status: "verified", token: "vfy_smix", expires_at: nowSec() + 120 });
+    },
+  });
+  try {
+    const root = await renderChallenge(env);
+    assert.equal(root.querySelector(".v-cog-step").textContent, "Step 1 of 3");
+    const stage = root.querySelector(".v-cog-stage");
+    const rect = stubRect(stage.querySelector(".v-cog-img"));
+    clickStage(env.window, stage, rect, 0.3, 0.6);
+    root.querySelector("[data-act=cog-next]").click();
+
+    assert.equal(root.querySelector(".v-cog-step").textContent, "Step 2 of 3");
+    assert.equal(root.querySelector(".v-prompt").textContent, "Slide");
+    const slider = root.querySelector(".v-cog-slider");
+    assert.equal(slider.value, "0");
+    slide(env, slider, 750);
+    assert.equal(slider.value, "750");
+    root.querySelector("[data-act=cog-next]").click();
+
+    assert.equal(root.querySelector(".v-cog-step").textContent, "Step 3 of 3");
+    const input = root.querySelector(".v-cog-count");
+    typeInto(env, input, "7");
+    root.querySelector("[data-act=verify]").click();
+    await waitFor(() => root.dataset.state === "success");
+    const steps = verifyBody.answer.steps;
+    assert.equal(steps.length, 3);
+    approx(steps[0].points[0][0], 0.3);
+    approx(steps[0].points[0][1], 0.6);
+    approx(steps[1].x, (55 + 0.75 * 310) / 420);
+    assert.deepEqual(steps[2], { count: 7 });
   } finally {
     env.cleanup();
   }

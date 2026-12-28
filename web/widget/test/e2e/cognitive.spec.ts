@@ -545,6 +545,159 @@ test("mobile 280px: new cognitive kinds have no horizontal overflow", async ({ p
   expect(m.rootRight).toBeLessThanOrEqual(280);
 });
 
+test("checkbox popup: cognitive slider_fit renders image and piece, moves piece and submits normalized x", async ({ page }) => {
+  const bodies = captureVerify(page);
+  await openHarness(page);
+  await mount(page, "pub_cognitive_slider", { verificationMode: "checkbox", theme: "light" });
+  const w = widget(page);
+  await w.locator("[data-act=start]").click();
+  const dialog = w.locator(".v-dialog");
+  await expect(dialog).toBeVisible();
+  await settle(dialog);
+  await expect(dialog.locator(".v-prompt")).toHaveText("Slide the puzzle piece into the matching gap");
+  await expect(dialog.locator(".v-cog-step")).toHaveCount(0);
+  const stage = dialog.locator(".v-cog-stage");
+  await expect(stage).toHaveAttribute("role", "group");
+  await expect(stage).toHaveAttribute("aria-label", "Fit the puzzle piece");
+  await waitImg(page, dialog);
+  const piece = dialog.locator(".v-cog-piece");
+  await expect(piece).toBeVisible();
+  await expect(piece).toHaveAttribute("alt", "");
+  await expect(piece).toHaveAttribute("draggable", "false");
+  await expect.poll(() => piece.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
+  expect(await piece.evaluate((el) => el.getAttribute("src"))).toContain("data:image/png;base64,");
+  expect(await piece.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe("none");
+  const slider = dialog.locator(".v-cog-slider");
+  await expect(slider).toHaveAttribute("type", "range");
+  await expect(slider).toHaveAttribute("min", "0");
+  await expect(slider).toHaveAttribute("max", "1000");
+  await expect(slider).toHaveAttribute("step", "1");
+  await expect(slider).toHaveValue("0");
+  await expect(slider).toHaveAttribute("aria-label", "Piece position");
+  expect(await activeInShadow(page)).toContain("INPUT.v-cog-slider");
+  await expect(stage.locator(".v-cog-slider")).toHaveCount(0);
+  const verify = dialog.locator("[data-act=verify]");
+  await expect(verify).toBeEnabled();
+  const left0 = parseFloat(await piece.evaluate((el) => (el as HTMLElement).style.left));
+  expect(left0).toBeCloseTo((24 / 260) * 100, 2);
+  const widthPct = parseFloat(await piece.evaluate((el) => (el as HTMLElement).style.width));
+  expect(widthPct).toBeCloseTo((48 / 260) * 100, 2);
+  expect(await piece.evaluate((el) => (el as HTMLElement).style.transform)).toContain("translate(-50%, -50%)");
+  const box0 = (await piece.boundingBox())!;
+  await slider.fill("500");
+  const left500 = parseFloat(await piece.evaluate((el) => (el as HTMLElement).style.left));
+  expect(left500).toBeCloseTo(50, 2);
+  await expect.poll(async () => (await piece.boundingBox())!.x).toBeGreaterThan(box0.x + 10);
+  await verify.click();
+  await expect(w.locator(".v-title")).toHaveText("Verified");
+  await expect.poll(() => page.evaluate(() => (window as any).__tokens.length)).toBe(1);
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0].answer.steps).toHaveLength(1);
+  expect(bodies[0].answer.steps[0].x).toBeCloseTo(0.5, 5);
+});
+
+test("checkbox popup: cognitive slider_fit slider works with keyboard and submits matching x", async ({ page }) => {
+  const bodies = captureVerify(page);
+  await openHarness(page);
+  await mount(page, "pub_cognitive_slider", { verificationMode: "checkbox", theme: "light" });
+  const w = widget(page);
+  await w.locator("[data-act=start]").click();
+  const dialog = w.locator(".v-dialog");
+  await expect(dialog).toBeVisible();
+  await settle(dialog);
+  await waitImg(page, dialog);
+  const slider = dialog.locator(".v-cog-slider");
+  const piece = dialog.locator(".v-cog-piece");
+  await slider.focus();
+  await page.keyboard.press("End");
+  await expect(slider).toHaveValue("1000");
+  await expect
+    .poll(async () => parseFloat(await piece.evaluate((el) => (el as HTMLElement).style.left)))
+    .toBeCloseTo(((24 + 212) / 260) * 100, 2);
+  await page.keyboard.press("ArrowLeft");
+  await expect(slider).toHaveValue("999");
+  await expect
+    .poll(async () => parseFloat(await piece.evaluate((el) => (el as HTMLElement).style.left)))
+    .toBeCloseTo(((24 + 212 * 0.999) / 260) * 100, 2);
+  await page.keyboard.press("Home");
+  await expect(slider).toHaveValue("0");
+  await page.keyboard.press("End");
+  await expect(slider).toHaveValue("1000");
+  const verify = dialog.locator("[data-act=verify]");
+  await expect(verify).toBeEnabled();
+  await verify.click();
+  await expect(w.locator(".v-title")).toHaveText("Verified");
+  await expect.poll(() => page.evaluate(() => (window as any).__tokens.length)).toBe(1);
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0].answer.steps[0].x).toBeCloseTo((24 + 212) / 260, 5);
+});
+
+test("axe: cognitive slider_fit popup has zero violations", async ({ page }) => {
+  await openHarness(page);
+  await mount(page, "pub_cognitive_slider", { verificationMode: "checkbox", theme: "light" });
+  const w = widget(page);
+  await w.locator("[data-act=start]").click();
+  const dialog = w.locator(".v-dialog");
+  await expect(dialog).toBeVisible();
+  await settle(dialog);
+  await waitImg(page, dialog);
+  await dialog.locator(".v-cog-slider").fill("500");
+  await expectA11y(page, "cognitive slider popup");
+});
+
+test("checkbox popup: cognitive slider_fit dark host theme background still works", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await openHarness(page);
+  await page.addStyleTag({ content: "#captcha{--v-background:#203040;--v-card-background:#1d2a3a}" });
+  await mount(page, "pub_cognitive_slider", { verificationMode: "checkbox", theme: "dark" });
+  const w = widget(page);
+  await w.locator("[data-act=start]").click();
+  const dialog = w.locator(".v-dialog");
+  await expect(dialog).toBeVisible();
+  await settle(dialog);
+  await waitImg(page, dialog);
+  const colors = await dialog.evaluate((el) => {
+    const root = el.closest(".v-root") as HTMLElement;
+    return { dialog: getComputedStyle(el).backgroundColor, root: getComputedStyle(root).backgroundColor };
+  });
+  expect(colors.dialog).toBe("rgb(32, 48, 64)");
+  expect(colors.root).toBe("rgb(29, 42, 58)");
+  await expect(dialog.locator(".v-cog-piece")).toBeVisible();
+  await dialog.locator(".v-cog-slider").fill("250");
+  await expectA11y(page, "cognitive slider dark popup");
+});
+
+test("mobile 280px: cognitive slider_fit popup has no horizontal overflow", async ({ page }) => {
+  await page.setViewportSize({ width: 280, height: 720 });
+  const overflow = async () =>
+    page.evaluate(() => {
+      const sr = document.querySelector("#captcha")!.shadowRoot!;
+      const root = sr.querySelector(".v-root") as HTMLElement;
+      const dialog = sr.querySelector(".v-dialog") as HTMLElement;
+      return {
+        doc: document.documentElement.scrollWidth,
+        win: window.innerWidth,
+        dialog: dialog.scrollWidth,
+        dialogClient: dialog.clientWidth,
+        rootRight: Math.round(root.getBoundingClientRect().right),
+      };
+    });
+  await openHarness(page);
+  await mount(page, "pub_cognitive_slider", { verificationMode: "checkbox", theme: "light" });
+  const w = widget(page);
+  await w.locator("[data-act=start]").click();
+  const dialog = w.locator(".v-dialog");
+  await expect(dialog).toBeVisible();
+  await settle(dialog);
+  await waitImg(page, dialog);
+  await dialog.locator(".v-cog-slider").fill("500");
+  await expect(dialog.locator(".v-cog-piece")).toBeVisible();
+  const m = await overflow();
+  expect(m.doc).toBeLessThanOrEqual(m.win);
+  expect(m.dialog).toBeLessThanOrEqual(m.dialogClient);
+  expect(m.rootRight).toBeLessThanOrEqual(280);
+});
+
 test("dark theme: turnstile follows host theme vars and navy #0b1220 is gone", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await openHarness(page);

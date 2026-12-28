@@ -48,6 +48,18 @@ function rotateStep(extra = {}) {
   };
 }
 
+function orderStep(extra = {}) {
+  return { family: "click_order", kind: "order", prompt: "Click in order", image: IMG, width: 420, height: 300, ...extra };
+}
+
+function countStep(extra = {}) {
+  return { family: "dot_count", kind: "count", prompt: "How many?", image: IMG, width: 420, height: 300, ...extra };
+}
+
+function chooseStep(extra = {}) {
+  return { family: "block_fit", kind: "choose", prompt: "Pick the match", image: IMG, width: 420, height: 300, options: [IMG, IMG, IMG, IMG], ...extra };
+}
+
 function cognitive(steps, extra = {}) {
   return { id: "chl_cog", type: "cognitive", payload: { steps }, ...extra };
 }
@@ -70,6 +82,11 @@ function clickStage(win, stage, rect, nx, ny) {
 }
 
 function slide(env, input, value) {
+  input.value = String(value);
+  input.dispatchEvent(new env.window.Event("input", { bubbles: true, composed: true }));
+}
+
+function typeInto(env, input, value) {
   input.value = String(value);
   input.dispatchEvent(new env.window.Event("input", { bubbles: true, composed: true }));
 }
@@ -389,6 +406,300 @@ test("chain: accepts three steps defensively and keeps sequential indicators", a
     assert.equal(root.querySelector(".v-cog-step").textContent, "Step 3 of 3");
     assert.equal(next(), null);
     assert.equal(root.querySelector("[data-act=verify]").disabled, false);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("cognitive: malformed new-family payloads become invalid_challenge", async () => {
+  const invalid = [
+    { steps: [{ family: "unknown", kind: "order", image: IMG, width: 100, height: 100 }] },
+    { steps: [{ family: "click_order", kind: "points", image: IMG, width: 100, height: 100 }] },
+    { steps: [{ family: "dot_count", kind: "order", image: IMG, width: 100, height: 100 }] },
+    { steps: [{ family: "block_fit", kind: "order", image: IMG, width: 100, height: 100, options: [IMG] }] },
+    { steps: [{ family: "click_order", kind: "order", width: 100, height: 100 }] },
+    { steps: [{ family: "dot_count", kind: "count", image: "data:image/svg+xml;base64,PHN2Zz4=", width: 100, height: 100 }] },
+    { steps: [{ family: "dot_count", kind: "count", image: IMG, width: 0, height: 100 }] },
+    { steps: [{ family: "block_fit", kind: "choose", image: IMG, width: 100, height: 100 }] },
+    { steps: [{ family: "block_fit", kind: "choose", image: IMG, width: 100, height: 100, options: IMG }] },
+    { steps: [{ family: "block_fit", kind: "choose", image: IMG, width: 100, height: 100, options: [] }] },
+    { steps: [{ family: "block_fit", kind: "choose", image: IMG, width: 100, height: 100, options: [IMG, IMG, IMG, IMG, IMG, IMG, IMG] }] },
+    { steps: [{ family: "block_fit", kind: "choose", image: IMG, width: 100, height: 100, options: [IMG, "javascript:alert(1)", IMG, IMG] }] },
+    { steps: [{ family: "block_fit", kind: "choose", image: IMG, width: 100, height: 100, options: [IMG, "data:image/svg+xml;base64,PHN2Zz4=", IMG, IMG] }] },
+    { steps: [{ family: "block_fit", kind: "choose", image: IMG, width: 100, height: 100, options: [IMG, 42, IMG, IMG] }] },
+  ];
+  for (const payload of invalid) {
+    const env = setup({
+      handler: router({
+        onChallenge: () => challengeResponse({ id: "chl_bad", type: "cognitive", payload }),
+        onVerify: () => jsonResponse(500, {}),
+      }),
+    });
+    try {
+      const errors = [];
+      env.window.Verity.render("#captcha", { sitekey: "pub_test", apiBase: API, error: (e) => errors.push(e) });
+      const root = env.root();
+      await waitFor(() => root.dataset.state === "error", { message: "invalid cognitive challenge" });
+      assert.equal(errors.length, 1);
+      assert.equal(errors[0].code, "invalid_challenge");
+    } finally {
+      env.cleanup();
+    }
+  }
+});
+
+test("click_order: appends ordered pins, pins are fixed, clear resets, max 10, verify sends ordered points", async () => {
+  let verifyBody;
+  const env = makeEnv({
+    challenge: cognitive([orderStep()]),
+    onVerify: (call) => {
+      verifyBody = call.body;
+      return jsonResponse(200, { status: "verified", token: "vfy_cog", expires_at: nowSec() + 120 });
+    },
+  });
+  try {
+    const root = await renderChallenge(env);
+    const verify = root.querySelector("[data-act=verify]");
+    assert.ok(verify.disabled, "verify disabled before any click");
+    assert.ok(root.querySelector(".v-cog-tools"), "toolbar is reserved even before Clear appears");
+    const clear = root.querySelector("[data-act=cog-clear]");
+    assert.equal(clear.hidden, true);
+    const stage = root.querySelector(".v-cog-stage");
+    const rect = stubRect(stage.querySelector(".v-cog-img"));
+    assert.equal(stage.querySelector(".v-cog-img").getAttribute("alt"), "Puzzle image");
+
+    clickStage(env.window, stage, rect, 0.1, 0.2);
+    clickStage(env.window, stage, rect, 0.6, 0.7);
+    let pins = [...root.querySelectorAll(".v-cog-pin")];
+    assert.equal(pins.length, 2);
+    assert.equal(pins[0].tagName, "SPAN");
+    assert.equal(pins[0].textContent, "1");
+    assert.equal(pins[1].textContent, "2");
+    assert.equal(pins[0].getAttribute("aria-hidden"), "true");
+    assert.equal(parseFloat(pins[0].style.left), 10);
+    assert.equal(parseFloat(pins[0].style.top), 20);
+    assert.equal(parseFloat(pins[1].style.left), 60);
+    assert.equal(clear.hidden, false);
+    assert.equal(verify.disabled, false);
+
+    pins[0].click();
+    assert.equal(root.querySelectorAll(".v-cog-pin").length, 2, "fixed pins are not removable");
+    clickStage(env.window, stage, rect, 0.1, 0.2);
+    pins = [...root.querySelectorAll(".v-cog-pin")];
+    assert.equal(pins.length, 3, "same spot clicked again appends another ordered point");
+    assert.equal(pins[2].textContent, "3");
+
+    clear.click();
+    assert.equal(root.querySelectorAll(".v-cog-pin").length, 0);
+    assert.ok(verify.disabled);
+    assert.equal(clear.hidden, true);
+
+    for (let i = 0; i < 12; i++) clickStage(env.window, stage, rect, 0.05 + i * 0.05, 0.1 + i * 0.04);
+    assert.equal(root.querySelectorAll(".v-cog-pin").length, 10, "capped at 10 clicks");
+    assert.equal(verify.disabled, false);
+    verify.click();
+    await waitFor(() => root.dataset.state === "success");
+    const pts = verifyBody.answer.steps[0].points;
+    assert.equal(verifyBody.answer.steps.length, 1);
+    assert.equal(pts.length, 10);
+    approx(pts[0][0], 0.05);
+    approx(pts[0][1], 0.1);
+    approx(pts[9][0], 0.5);
+    approx(pts[9][1], 0.46);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("dot_count: numeric input validates non-negative integers and sends count", async () => {
+  let verifyBody;
+  const env = makeEnv({
+    challenge: cognitive([countStep({ prompt: "How many dots?" })]),
+    onVerify: (call) => {
+      verifyBody = call.body;
+      return jsonResponse(200, { status: "verified", token: "vfy_cog", expires_at: nowSec() + 120 });
+    },
+  });
+  try {
+    const root = await renderChallenge(env);
+    const prompt = root.querySelector(".v-prompt");
+    assert.equal(prompt.textContent, "How many dots?");
+    const input = root.querySelector(".v-cog-count");
+    assert.ok(input, "numeric input rendered");
+    assert.equal(input.tagName, "INPUT");
+    assert.ok(input.classList.contains("v-input"), "reuses v-input styling");
+    assert.equal(input.getAttribute("type"), "text");
+    assert.equal(input.getAttribute("inputmode"), "numeric");
+    assert.equal(input.getAttribute("pattern"), "[0-9]*");
+    assert.equal(input.getAttribute("maxlength"), "4");
+    assert.equal(input.getAttribute("aria-label"), "Count answer");
+    assert.equal(root.querySelector(".v-cog-img").getAttribute("alt"), "Puzzle image");
+    assert.equal(root.querySelector(".v-cog-stage"), null, "count image is not a click stage");
+    const verify = root.querySelector("[data-act=verify]");
+    assert.ok(verify.disabled, "verify disabled while empty");
+
+    for (const bad of ["", " ", "abc", "-1", "1.5", "12.0", "1e3", "+2", "10000", " 4 5 "]) {
+      typeInto(env, input, bad);
+      assert.ok(verify.disabled, `verify stays disabled for ${JSON.stringify(bad)}`);
+    }
+    typeInto(env, input, "0");
+    assert.equal(verify.disabled, false, "zero is a valid non-negative integer");
+    typeInto(env, input, "42");
+    assert.equal(verify.disabled, false);
+
+    verify.click();
+    await waitFor(() => root.dataset.state === "success");
+    assert.deepEqual(verifyBody.answer, { steps: [{ count: 42 }] });
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("block_fit: single-select option grid uses aria-pressed and sends zero-based choice", async () => {
+  let verifyBody;
+  const opts = [IMG, "data:image/png;base64,AAAA", "/assets/opt2.png", "https://cdn.test/o.png"];
+  const env = makeEnv({
+    challenge: cognitive([chooseStep({ options: opts })]),
+    onVerify: (call) => {
+      verifyBody = call.body;
+      return jsonResponse(200, { status: "verified", token: "vfy_cog", expires_at: nowSec() + 120 });
+    },
+  });
+  try {
+    const root = await renderChallenge(env);
+    assert.equal(root.querySelector(".v-prompt").textContent, "Pick the match");
+    const matrix = root.querySelector(".v-cog-figure .v-cog-img");
+    assert.equal(matrix.getAttribute("src"), IMG);
+    assert.equal(matrix.getAttribute("alt"), "Puzzle image");
+    assert.equal(root.querySelector(".v-cog-stage"), null, "choose image is not a click stage");
+    const buttons = [...root.querySelectorAll(".v-cog-options .v-cog-opt")];
+    assert.equal(buttons.length, 4);
+    const expectedSrcs = [IMG, "data:image/png;base64,AAAA", API + "/assets/opt2.png", "https://cdn.test/o.png"];
+    buttons.forEach((b, i) => {
+      assert.equal(b.tagName, "BUTTON");
+      assert.equal(b.getAttribute("aria-pressed"), "false");
+      assert.equal(b.getAttribute("aria-label"), "Option " + (i + 1));
+      const img = b.querySelector("img");
+      assert.equal(img.getAttribute("src"), expectedSrcs[i]);
+      assert.equal(img.getAttribute("alt"), "");
+    });
+    const verify = root.querySelector("[data-act=verify]");
+    assert.ok(verify.disabled);
+
+    buttons[2].click();
+    assert.deepEqual(buttons.map((b) => b.getAttribute("aria-pressed")), ["false", "false", "true", "false"]);
+    assert.equal(verify.disabled, false);
+    buttons[0].click();
+    assert.deepEqual(buttons.map((b) => b.getAttribute("aria-pressed")), ["true", "false", "false", "false"]);
+    assert.equal(verify.disabled, false);
+    buttons[2].click();
+    assert.deepEqual(buttons.map((b) => b.getAttribute("aria-pressed")), ["false", "false", "true", "false"]);
+    buttons[2].click();
+    assert.deepEqual(buttons.map((b) => b.getAttribute("aria-pressed")), ["false", "false", "true", "false"], "selected option stays selected");
+
+    verify.click();
+    await waitFor(() => root.dataset.state === "success");
+    assert.deepEqual(verifyBody.answer, { steps: [{ choice: 2 }] });
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("new families: kinds derive from family or match payload, prompts fall back and are capped", async () => {
+  const longPrompt = "x".repeat(400);
+  let env = makeEnv({
+    challenge: cognitive([
+      { family: "click_order", prompt: "", image: IMG, width: 420, height: 300 },
+      { family: "dot_count", kind: "count", prompt: longPrompt, image: IMG, width: 420, height: 300 },
+      { family: "block_fit", prompt: "", image: IMG, width: 420, height: 300, options: [IMG, IMG, IMG, IMG, IMG, IMG] },
+    ]),
+  });
+  try {
+    const root = await renderChallenge(env);
+    assert.equal(root.querySelector(".v-prompt").textContent, "Click the targets in the order instructed");
+    const stage = root.querySelector(".v-cog-stage");
+    const rect = stubRect(stage.querySelector(".v-cog-img"));
+    clickStage(env.window, stage, rect, 0.5, 0.5);
+    root.querySelector("[data-act=cog-next]").click();
+    assert.equal(root.querySelector(".v-prompt").textContent, longPrompt.slice(0, 300), "prompt length capped");
+    assert.ok(root.querySelector(".v-cog-count"));
+    const input = root.querySelector(".v-cog-count");
+    typeInto(env, input, "3");
+    root.querySelector("[data-act=cog-next]").click();
+    assert.equal(root.querySelector(".v-prompt").textContent, "Select the option that matches");
+    assert.equal(root.querySelectorAll(".v-cog-opt").length, 6, "up to 6 options accepted");
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("mixed chain: click_order, dot_count and block_fit accumulate with Next/Verify and keep answers on retry", async () => {
+  let attempts = 0;
+  const bodies = [];
+  const env = makeEnv({
+    challenge: cognitive([orderStep({ prompt: "Order up" }), countStep({ prompt: "How many?" }), chooseStep({ prompt: "Pick one" })]),
+    onVerify: (call) => {
+      bodies.push(call.body);
+      attempts++;
+      if (attempts === 1) return jsonResponse(200, { status: "failed", attempts_left: 2 });
+      return jsonResponse(200, { status: "verified", token: "vfy_mix", expires_at: nowSec() + 120 });
+    },
+  });
+  try {
+    const root = await renderChallenge(env);
+    assert.equal(root.querySelector(".v-cog-step").textContent, "Step 1 of 3");
+    assert.equal(root.querySelector(".v-prompt").textContent, "Order up");
+    assert.equal(root.querySelector("[data-act=verify]"), null);
+    let next = root.querySelector("[data-act=cog-next]");
+    assert.ok(next.disabled);
+    const stage = root.querySelector(".v-cog-stage");
+    const rect = stubRect(stage.querySelector(".v-cog-img"));
+    clickStage(env.window, stage, rect, 0.2, 0.3);
+    clickStage(env.window, stage, rect, 0.8, 0.7);
+    assert.equal(root.querySelectorAll(".v-cog-pin").length, 2);
+    assert.equal(next.disabled, false);
+    next.click();
+
+    assert.equal(root.querySelector(".v-cog-step").textContent, "Step 2 of 3");
+    assert.equal(root.querySelector(".v-prompt").textContent, "How many?");
+    next = root.querySelector("[data-act=cog-next]");
+    assert.ok(next.disabled);
+    const input = root.querySelector(".v-cog-count");
+    typeInto(env, input, "4");
+    assert.equal(next.disabled, false);
+    next.click();
+
+    assert.equal(root.querySelector(".v-cog-step").textContent, "Step 3 of 3");
+    assert.equal(root.querySelector(".v-prompt").textContent, "Pick one");
+    assert.equal(root.querySelector("[data-act=cog-next]"), null);
+    const verify = root.querySelector("[data-act=verify]");
+    assert.ok(verify.disabled);
+    const options = [...root.querySelectorAll(".v-cog-opt")];
+    options[2].click();
+    assert.equal(verify.disabled, false);
+    verify.click();
+
+    await waitFor(() => root.querySelector(".v-err"), { message: "failed verify inline error" });
+    assert.equal(root.querySelector(".v-err").textContent, "Incorrect, try again");
+    assert.equal(root.querySelector(".v-cog-step").textContent, "Step 3 of 3");
+    assert.equal(root.querySelector(".v-cog-opt[aria-pressed=true]").getAttribute("data-cog-choice"), "2", "choice preserved on retry");
+    const verifyAgain = root.querySelector("[data-act=verify]");
+    assert.equal(verifyAgain.disabled, false);
+    verifyAgain.click();
+    await waitFor(() => root.dataset.state === "success");
+    assert.equal(bodies.length, 2);
+    for (const body of bodies) {
+      const steps = body.answer.steps;
+      assert.equal(steps.length, 3);
+      assert.equal(steps[0].points.length, 2);
+      approx(steps[0].points[0][0], 0.2);
+      approx(steps[0].points[0][1], 0.3);
+      approx(steps[0].points[1][0], 0.8);
+      approx(steps[0].points[1][1], 0.7);
+      assert.deepEqual(steps[1], { count: 4 });
+      assert.deepEqual(steps[2], { choice: 2 });
+    }
+    assert.deepEqual(env.tokens, ["vfy_mix"]);
   } finally {
     env.cleanup();
   }

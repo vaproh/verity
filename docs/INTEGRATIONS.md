@@ -1,7 +1,7 @@
 # Verity Integration Guide
 
-This guide covers everything between "I have a Verity site key" and "my backend
-accepts only verified requests":
+This guide covers the steps between having a Verity site key and having a
+backend that accepts only verified requests:
 
 - [How verification works](#how-verification-works)
 - [Agent-hardened defaults (production)](#agent-hardened-defaults-production)
@@ -80,11 +80,12 @@ whole browser side; you only need to verify the token on your backend.
   strong/suspicious conditions and can be switched off per site.
 - **Challenge presentation.** The default `verification_mode: "checkbox"`
   shows an "I'm not a bot" checkbox and opens every real challenge in a popup
-  (a passive approval completes inline). Set `widget.verification_mode:
-  "inline"` or pass the `verificationMode` render option/wrapper prop for the
+  (passive approval completes inline). Set `widget.verification_mode:
+  "inline"` or pass the `verificationMode` render option or wrapper prop for the
   auto-start inline panel. Cognitive puzzles render inside the same popup:
   click markers with removable pins, ordered click pins, a numeric count input,
-  option tiles, a 0–359° rotation slider and a slide-to-fit slider; two-step
+  option tiles, a 0–359° rotation slider, a slide-to-fit slider and the animated
+  sequence grid with locked timing, numbered pins, Clear and Replay. Two-step
   chains show a Next button and submit `{"steps":[...]}`.
 - **Per-install alias and CSP.** The public API is also served under
   `/v/<alias>/...`. Load `https://<verity>/v/<alias>/widget.js` (or omit
@@ -113,7 +114,7 @@ whole browser side; you only need to verify the token on your backend.
   ```
   Match this with the site's `action_policy` (`min_assurance: "interactive"` or
   `"strong"` for that action) so the challenge the browser receives can meet
-  the route's floor. Raising the floor in one place only will reject honest
+  the route's floor. Raising the floor in one place only will reject legitimate
   users; see [API.md](API.md#agent-hardened-protocol) and the dashboard **Access** page.
 - **Reject `limited` tokens unless the action is safe for verified crawlers.**
   `siteverify` returns `access: "full"` or `"limited"` for agent-policy tokens
@@ -133,7 +134,7 @@ whole browser side; you only need to verify the token on your backend.
   budgets exist to make scripted token minting expensive. Server-to-server
   checks use `siteverify` (and the SDKs) only.
 
-Agent policy, traffic modes, canaries and the honest cost ceiling are described
+Agent policy, traffic modes, canaries and the cost ceiling are described
 in [SECURITY.md](SECURITY.md), [API.md](API.md#agent-hardened-protocol) and
 [ATTACK_LAB.md](ATTACK_LAB.md). Site policy rules (`policies`, ordered
 allow/challenge/block/flag/harder/limited/maze/weigh actions) are documented in
@@ -991,7 +992,7 @@ Content-Security-Policy:
 | `media-src data: <verity origin>` | Audio challenges play a `data:audio/wav` sample. |
 | `worker-src blob: 'self'` | Proof-of-work and pre-challenge ticket PoW run Blob Web Workers. If workers are blocked the widget still works but cannot keep PoW/tickets silent; allowing `blob:` keeps the hardened flow fast. |
 
-If your policy cannot allow `'unsafe-inline'` styles, list the widget host container in a `style-src-attr`/`style-src-elem` exception rather than dropping the directive globally; the widget has no nonce support in V1.
+If your policy cannot allow `'unsafe-inline'` styles, list the widget host container in a `style-src-attr`/`style-src-elem` exception rather than dropping the directive globally; the widget has no nonce support.
 
 ## Troubleshooting
 

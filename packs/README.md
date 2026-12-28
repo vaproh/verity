@@ -1,13 +1,13 @@
 # Verity add-on image packs
 
 Curated, multi-category packs for Verity's image-selection challenges. They are
-**optional downloads** — the 154 built-in illustrations stay embedded in the
-binary — and install in one upload through the dashboard or the admin API.
+optional downloads: the 154 built-in illustrations stay embedded in the binary.
+Install a pack in one upload through the dashboard or the admin API.
 
 | Pack | Contents | License | Folder |
 |---|---|---|---|
-| **CC0 Photos** (`photos-cc0`) | 154 real photographs, 22 per category, 256×256 WebP (≈1.6 MiB) | CC0 1.0 — no attribution required | [`photos-cc0/`](photos-cc0/) |
-| **Kenney CC0 Sprites** (`kenney-cc0`) | 154 flat 2D object sprites, 22 per category, 256×256 PNG RGBA (≈4.6 MiB) | CC0 1.0 — attribution not required | [`kenney-cc0/`](kenney-cc0/) |
+| **CC0 Photos** (`photos-cc0`) | 154 real photographs, 22 per category, 256×256 WebP (≈1.6 MiB) | CC0 1.0 (no attribution required) | [`photos-cc0/`](photos-cc0/) |
+| **Kenney CC0 Sprites** (`kenney-cc0`) | 154 flat 2D object sprites, 22 per category, 256×256 PNG RGBA (≈4.6 MiB) | CC0 1.0 (attribution not required) | [`kenney-cc0/`](kenney-cc0/) |
 
 Each pack covers the seven built-in categories (`animals`, `vehicles`, `food`,
 `nature`, `objects`, `architecture`, `household`) with 22 distinct tiles each,
@@ -21,8 +21,8 @@ Every pack has a `preview.png` contact sheet and a `README.md` in its folder.
 2. Open the dashboard → **Assets** → **Upload**, pick the site and choose the
    ZIP. The Category field is ignored for tiles listed in `pack.json`.
 3. Verity imports every tile with its own category, label, license and
-   provenance in a single request. A site's asset quota (default 500) must have
-   room for the pack's 154 tiles.
+   provenance in a single request. The site's asset quota (default 500) must
+   have room for the pack's 154 tiles.
 
 API equivalent:
 
@@ -74,9 +74,9 @@ manifest, categories, 256×256 dimensions and the ZIP limits (≤ 200 entries,
   ShareAlike (CC BY-SA) material unless the pack is clearly separated and
   documented as such.
 - Selection matters as much as licensing: single clear subjects, no
-  identifiable people, no brand logos or text-heavy photos, no duplicates, no
-  images that fit more than one category ambiguously. Small, curated, less
-  famous sets are better CAPTCHAs than famous benchmark datasets.
+  identifiable people, no brand logos or text-heavy photos, no duplicates, and
+  no images that fit more than one category ambiguously. Small, curated sets
+  work better as CAPTCHAs than famous benchmark datasets.
 
 ## Build targets
 

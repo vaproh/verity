@@ -139,7 +139,7 @@
     startBtn.disabled = false;
     startBtn.textContent = "Run it again";
     helpEl.textContent = DEFAULT_HELP;
-    setStatus("Canary tripped — this would block the session. Simulated only: nothing left your browser.");
+    setStatus("Canary tripped: this would block the session. Simulated only; nothing left your browser.");
   }
 
   function start() {
@@ -280,14 +280,14 @@
     var gen = formatGenerated(generatedAt);
     note.textContent = "Live public aggregate from this deployment, last 24 hours" +
       (gen ? " (generated " + gen + ")" : "") +
-      ". Coarse totals only — no per-site, user or IP data.";
+      ". Coarse totals only, with no per-site, user or IP data.";
   }
 
   function showSample() {
     finish();
     badge.textContent = "Sample data";
     tiles.hidden = true;
-    note.textContent = "Sample data only — live stats are not reachable from this page right now. The table below is illustrative.";
+    note.textContent = "Sample data only. Live stats are not reachable from this page right now. The table below is illustrative.";
   }
 
   function load() {

@@ -1,8 +1,8 @@
 # Contributing to Verity
 
 Thanks for wanting to make Verity better. Bug reports, providers, risk signals,
-widget/dashboard work, packs, SDK wrappers and docs fixes are all welcome; this
-guide covers setup, standards, tests, licensing and review.
+widget and dashboard work, packs, SDK wrappers and docs fixes are all welcome.
+This guide covers setup, standards, tests, licensing and review.
 
 ## Ways to contribute
 
@@ -82,7 +82,7 @@ loader, mobile overflow and axe-core.
   All first-party crypto goes through `internal/pq` (SHA3-512/HMAC-SHA3-512/
   SHAKE256/Argon2id/ML-DSA/ML-KEM); never add legacy hashes, legacy password
   KDFs or classical ECC/RSA primitives; run `go run ./scripts/checkpq`.
-- **Docs honesty:** no unsupported "quantum-proof" claims; strict default TLS is
+- **Crypto docs:** no unsupported "quantum-proof" claims; strict default TLS is
   `pq-strict`, `compat` is explicitly non-PQ on the wire; record first-party vs
   external-toolchain boundaries in `docs/PQC.md`; breaking migration steps stay
   in `docs/MIGRATION_V3.md`; policy docs note the risk block band still wins.

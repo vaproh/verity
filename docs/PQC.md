@@ -1,9 +1,10 @@
 # Post-quantum cryptography (v3)
 
-Verity v3 is a **post-quantum-first** verification gateway and **agent-economics
-gateway**. All first-party cryptography goes through `internal/pq` and uses the
-NIST post-quantum standard primitives available in Go 1.27 (`crypto/sha3`,
-`crypto/mlkem`, `crypto/mldsa`) plus Argon2id (`golang.org/x/crypto/argon2`).
+Verity v3 uses post-quantum-first cryptography and an agent-hardened
+verification model. All first-party cryptography goes through `internal/pq` and
+uses the NIST post-quantum standard primitives available in Go 1.27
+(`crypto/sha3`, `crypto/mlkem`, `crypto/mldsa`) plus Argon2id
+(`golang.org/x/crypto/argon2`).
 
 ## Primitives
 
@@ -20,12 +21,12 @@ NIST post-quantum standard primitives available in Go 1.27 (`crypto/sha3`,
 | TLS key exchange | **ML-KEM-1024** (FIPS 203) | Strict profile; hybrid/linked classical code is not used by first-party crypto |
 | Release checksums | SHA3-512 + optional ML-DSA detached signature | `scripts/sha3sum.sh`, `verity pki sign/verify` |
 
-**Why SHA-3/SHAKE are acceptable:** they are the NIST post-quantum-standard hash
-family. Grover's algorithm gives a quadratic speedup against hashing, so
-SHA3-512 still targets ≥256-bit preimage security (far above 128 bits of
-post-quantum margin); SHAKE256 output is expanded to 64 bytes where key
-material is derived. This document does **not** claim SHA-3 is "unbreakable"
-or that a strict deployment has zero classical linked code.
+**Why SHA-3/SHAKE are acceptable:** they belong to the NIST
+post-quantum-standard hash family. Grover's algorithm gives a quadratic speedup
+against hashing, so SHA3-512 still targets ≥256-bit preimage security, far above
+128 bits of post-quantum margin. SHAKE256 output is expanded to 64 bytes where
+key material is derived. This document does not claim SHA-3 is "unbreakable" or
+that a strict deployment has zero classical linked code.
 
 ## Transport profiles
 

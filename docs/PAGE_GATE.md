@@ -549,7 +549,7 @@ the app port or hostname.
   lazily. `country` rules and client CIDRs depend on `VERITY_GATE_TRUSTED_PROXY`
   and correct edge headers; without a trusted proxy `country` never matches.
   Header matches can be spoofed unless the edge strips/replaces the header.
-  Trusted paths and IPs bypass policy blocks by design, and trusted user-agent
+  Trusted paths and IPs bypass policy blocks on purpose, and trusted user-agent
   substrings are spoofable (they only bypass when policy allows).
 - **Firewall log privacy and fail2ban.** `VERITY_GATE_FIREWALL_LOG` writes
   plaintext client IPs and timestamps to disk; protect, rotate and retain it

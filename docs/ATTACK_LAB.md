@@ -83,9 +83,9 @@ Raw JSON reports from this bench are saved locally under
 - Results are from one local host; no TLS/edge proxy/CDN or real-world IP
   diversity was exercised.
 
-Honest framing: the target is **cost-to-abuse** (attempts per token, solve
-cost, budget triggers, false positives), not zero bypasses. A real browser
-driven by a determined operator can still solve a single challenge.
+**Framing:** the target is cost to abuse (attempts per token, solve cost,
+budget triggers, false positives), not zero bypasses. A real browser driven by
+a determined operator can still solve a single challenge.
 
 ## Isolated multimodal browsing-agent trials
 
@@ -138,8 +138,8 @@ policy engine.
 | 1 | Direct HTTP `POST /api/v1/challenges` without browser evidence | `403 browser_required` (3/3 in attack-lab direct probe) |
 | 2 | Headless Chromium on the real embed page, click checkbox, solve ticket | `ticket_required` → strong image `odd_one_out` challenge (no token yet) |
 | 3 | **Bypass attempt:** intercepted the challenge POST and injected "healthy" client telemetry (`fingerprint.webdriver=false`, high `trusted`/`ptr`/`key`, `focus/vis=1`, `browser.init_ms=180`) | **Before fix:** `200 verified` with a `vfy_` token in ~2 s, no challenge shown (high-severity finding) |
-| 4 | Honest visual solve of `odd_one_out` in the image challenge | token issued, ~3 s (same multimodal ceiling as v2 trials) |
-| 5 | Admin, secrets, source maps, robots, canary/common paths, `/v/<alias>` guesses, forged siteverify secrets, cross-site CORS | admin APIs `401`; secret/canary paths `404`; siteverify rejects missing/invalid secrets; public admin SPA assets and site config are readable by design; preflight reflects origins but actual challenge responses enforce the site allowlist |
+| 4 | Visual solve of `odd_one_out` in the image challenge | token issued, ~3 s (same multimodal ceiling as v2 trials) |
+| 5 | Admin, secrets, source maps, robots, canary/common paths, `/v/<alias>` guesses, forged siteverify secrets, cross-site CORS | admin APIs `401`; secret/canary paths `404`; siteverify rejects missing/invalid secrets; public admin SPA assets and site config are readable intentionally; preflight reflects origins but actual challenge responses enforce the site allowlist |
 
 **Fix and retest.** The engine's policy `allow`/`limited` branch was issuing a
 policy token before the risk and first-visit trust tiers ran. It now issues a
@@ -162,7 +162,7 @@ inspected rounds. A 180-round Go distribution test
 bias >40% under the Fisher–Yates shuffle, so the five-sample streak is treated
 as chance; the test guards against future ordering regressions.
 
-**Remaining honest limits:** public `sitekey`/widget/admin SPA JS and
+**Remaining limits:** public `sitekey`/widget/admin SPA JS and
 `GET /api/v1/sites/{sitekey}/config` are necessarily readable; preflight
 reflection is not an authorization decision; a vision-capable browser agent can
 still solve a single static challenge. The v3 fix closes the telemetry-driven
@@ -211,7 +211,7 @@ seven measured families and then the eighth family's v3.2.1 design notes:
   lock/pins/Clear/Replay/keyboard behavior, chain Next/Verify payloads, axe
   zero violations, 280/320 px mobile overflow and the dark host-theme
   `.v-turnstile` fix.
-- **Honest limit:** a vision browser agent can eventually solve a single
+- **Limit:** a vision browser agent can eventually solve a single
   cognitive puzzle (see the isolated trial below); these puzzles raise the
   number of screenshot/reason/act cycles per token but are friction, not a
   proof of humanity. Keep budgets, short token TTLs, per-action assurance and
@@ -462,14 +462,14 @@ sequence in working memory, and reproduce it before the 120 s challenge TTL.
 A single late screenshot is not enough; it must reason over multiple frames or
 trigger Replay and segment frames, adding capture/reasoning cycles per token.
 
-**Honest residual.** The animation is delivered in the public GIF, so a
-dedicated script can fetch the GIF, decode frames and diff tiles to recover the
-order without vision reasoning; `duration_ms` and the replay control are public
-and intended for humans. This family raises the cost and structure of a solve
+**Limits.** The animation is delivered in the public GIF, so a dedicated
+script can fetch the GIF, decode frames and diff tiles to recover the order
+without vision reasoning. `duration_ms` and the replay control are public and
+intended for humans. This family raises the cost and structure of a solve
 (adding temporal memory to the spatial set) but is not a proof of humanity.
-Its two-step chain still has the 120 s TTL friction; human baseline error rates
-for it, like every other family, are unmeasured. Keep budgets, short token
-TTLs, per-action assurance, the audio/text alternative and human
+Its two-step chain still has the 120 s TTL friction, and human baseline error
+rates for it, as for every other family, are unmeasured. Keep budgets, short
+token TTLs, per-action assurance, the audio/text alternative and human
 false-positive measurement before tightening a site; do not make it the sole
 family for assurance-critical flows.
 
@@ -499,7 +499,7 @@ for `sequence_recall` only (the engine issued a two-step sequence chain).
   intentional wrong-order submission (`failed`, `attempts_left:2`), Clear and
   retry. Replay of an exact successful verify → `409 already_verified`.
   Duplicate and extra tile clicks were ignored; picks survived the failed verify.
-- **Honest read:** the screenshot loop pays a large cost compared with a
+- **Summary:** the screenshot loop pays a large cost compared with a
   one-screenshot puzzle (74 captures and ~46 s per token), while a tailored
   frame-extraction script bypasses the temporal-memory intent in seconds. Both
   paths still need ticket PoW + 2-step solving. Replay button, one-step

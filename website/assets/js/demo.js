@@ -16,7 +16,7 @@
       name: "Hidden clicks",
       kindLabel: "points",
       tests: "Localization + occlusion",
-      blurb: "Overlapping stylized cats with camouflage backgrounds; click every fully visible eye. Eyes covered by a later face are omitted from targets so there is no ambiguous sliver.",
+      blurb: "Overlapping stylized cats on camouflage backgrounds. Click every fully visible eye. Eyes covered by a later face are omitted from targets, so there is no ambiguous sliver.",
       interaction: "Click each fully visible eye. Markers are removable; Clear resets them. Keyboard: focus the scene, move the crosshair with arrows, place with Space/Enter.",
       tolerance: "Exact count; one-to-one match within ±16 px per point",
       shape: "{ points: [[x,y], …] } (normalized)"
@@ -26,7 +26,7 @@
       name: "Path trace",
       kindLabel: "point",
       tests: "Topology + color tracking",
-      blurb: "Several Bézier paths cross between a color swatch at the top and endpoint dots. Follow the named color from the left to its endpoint and click that dot.",
+      blurb: "Several Bézier paths cross between a color swatch at the top and endpoint dots. Follow the named color from the left to its endpoint dot and click it.",
       interaction: "Click the endpoint dot of the line matching the top swatch. Clicking again replaces the point. Keyboard: arrows + Space/Enter.",
       tolerance: "One point within ±26 px of the endpoint",
       shape: "{ points: [[x,y]] } (one normalized point)"
@@ -36,7 +36,7 @@
       name: "Rotate match",
       kindLabel: "rotate",
       tests: "Orientation + visual matching",
-      blurb: "An asymmetric tile is pre-rotated and rendered at a randomized non-2× scale with independent noise; the reference is a separate raster with its own camouflage background.",
+      blurb: "An asymmetric tile is pre-rotated and rendered at a randomized non-2× scale with independent noise. The reference is a separate raster with its own camouflage background.",
       interaction: "Drag the angle slider until the subject matches the upright reference. Native range keys work too.",
       tolerance: "Circular angle distance ≤ ±7°",
       shape: "{ angle: 0–359 }"
@@ -46,7 +46,7 @@
       name: "Click order",
       kindLabel: "order",
       tests: "Ordering + size comparison",
-      blurb: "Scattered shapes with occluders and decoys; the prompt names one shape and a direction (smallest to largest or reverse). Clicks are pinned in order.",
+      blurb: "Scattered shapes with occluders and decoys. The prompt names one shape and a direction (smallest to largest or reverse). Clicks are pinned in order.",
       interaction: "Click the named shapes in the requested order; Undo removes the last pin and Clear resets. Keyboard: arrows + Space/Enter.",
       tolerance: "Exact point count and order; ±18 px per point",
       shape: "{ points: [[x,y], …] } in click order"
@@ -56,7 +56,7 @@
       name: "Dot count",
       kindLabel: "count",
       tests: "Counting under occlusion",
-      blurb: "Colored shapes with same-color shape decoys and opaque foreground shapes; the prompt asks how many of a named color + shape are visible.",
+      blurb: "Colored shapes with same-color shape decoys and opaque foreground shapes. The prompt asks how many of a named color and shape are visible.",
       interaction: "Type the count and check. Numeric keyboard on mobile.",
       tolerance: "Exact non-negative integer",
       shape: "{ count: n }"
@@ -66,7 +66,7 @@
       name: "Block fit",
       kindLabel: "choose",
       tests: "Pattern completion",
-      blurb: "A 3×3 Latin-square style matrix of shapes and colors with one missing cell; four raster option tiles are returned in randomized order.",
+      blurb: "A 3×3 Latin-square style matrix of shapes and colors with one missing cell. Four raster option tiles are returned in randomized order.",
       interaction: "Select the option tile that completes the pattern, then check.",
       tolerance: "Exact zero-based option index",
       shape: "{ choice: 0–3 }"
@@ -76,7 +76,7 @@
       name: "Slide-to-fit",
       kindLabel: "slider",
       tests: "Horizontal alignment + matching",
-      blurb: "A noisy mosaic scene has one matching gap and two or three decoy gaps. A transparent piece PNG is overlaid and can move horizontally with the slider.",
+      blurb: "A noisy mosaic scene has one matching gap and two or three decoy gaps. A transparent piece PNG is overlaid and moves horizontally with the slider.",
       interaction: "Drag the position slider until the piece overlaps the matching gap.",
       tolerance: "Piece center within ±18 px of the gap",
       shape: "{ x: 0..1 } (normalized piece centre)"
@@ -87,7 +87,7 @@
       kindLabel: "sequence",
       tests: "Temporal memory + order",
       blurb: "A one-shot animated 3×3 GIF lights tiles in a random order on a camouflage/noise scene. The grid stays locked until the animation has finished, then unlocks for input.",
-      interaction: "Watch the tiles light up, then tap them in the same order. Numbered pins mark your answer; repeats and extra taps are ignored. Clear resets pins, Replay restarts the GIF and clears pins. Arrow keys move between grid cells; Enter/Space picks.",
+      interaction: "Watch the tiles light up, then tap them in the same order. Numbered pins mark your answer; repeats and extra taps are ignored. Clear resets pins. Replay restarts the GIF and clears pins. Arrow keys move between grid cells; Enter/Space picks.",
       tolerance: "Exact sequence length and order (tile indices are row-major 0–8)",
       shape: "{ sequence: [0–8, …] } (row-major cell indices)"
     }
@@ -214,7 +214,7 @@
   }
   function markEdited() {
     if (state.result.state === "ok" || state.result.state === "err") {
-      setResult("idle", "Answer changed — check again.");
+      setResult("idle", "Answer changed. Check again.");
     }
   }
 
@@ -733,78 +733,78 @@
       if (!state.points.length) return setResult("err", "Place at least one point on the image first.");
       var tol = a.tolerance_px || 16;
       if (state.points.length !== a.targets.length) {
-        return setResult("err", "Not quite — " + esc(meta.tolerance) + ". Check that every click is on a fully visible eye and that hidden or partial eyes are skipped.");
+        return setResult("err", "Not quite: " + esc(meta.tolerance) + ". Check that every click is on a fully visible eye and that hidden or partial eyes are skipped.");
       }
       if (!matchUnordered(state.points, a.targets, sample.width, sample.height, tol)) {
-        return setResult("err", "Not quite — one or more clicks missed a target (" + esc(meta.tolerance) + ").");
+        return setResult("err", "Not quite: one or more clicks missed a target (" + esc(meta.tolerance) + ").");
       }
-      return setResult("ok", "Correct — all " + a.targets.length + " targets matched within ±" + tol + " px. On a real deployment the server would now issue a single-use token.");
+      return setResult("ok", "Correct: all " + a.targets.length + " targets matched within ±" + tol + " px. On a real deployment the server would now issue a single-use token.");
     }
     if (sample.kind === "point") {
       if (state.points.length !== 1) return setResult("err", "Place one point at the endpoint dot first.");
       var tolP = a.tolerance_px || 26;
       if (!pointNear(state.points[0], a.targets[0], sample.width, sample.height, tolP)) {
-        return setResult("err", "Not quite — follow the line matching the color swatch at the top to its endpoint and click its dot (±" + tolP + " px).");
+        return setResult("err", "Not quite: follow the line matching the color swatch at the top to its endpoint and click its dot (±" + tolP + " px).");
       }
-      return setResult("ok", "Correct — endpoint matched within ±" + tolP + " px. In production the server checks this answer and keeps the coordinates secret.");
+      return setResult("ok", "Correct: endpoint matched within ±" + tolP + " px. In production the server checks this answer and keeps the coordinates secret.");
     }
     if (sample.kind === "order") {
       if (!state.points.length) return setResult("err", "Click at least one shape first.");
       if (state.points.length !== a.targets.length) {
-        return setResult("err", "Not quite — click exactly the shapes named in the prompt, once each, in the requested order.");
+        return setResult("err", "Not quite: click exactly the shapes named in the prompt, once each, in the requested order.");
       }
       var tolO = a.tolerance_px || 18;
       for (var i = 0; i < a.targets.length; i++) {
         if (!pointNear(state.points[i], a.targets[i], sample.width, sample.height, tolO)) {
-          return setResult("err", "Not quite — check the click order and aim for the centre of each matching shape (±" + tolO + " px).");
+          return setResult("err", "Not quite: check the click order and aim for the centre of each matching shape (±" + tolO + " px).");
         }
       }
-      return setResult("ok", "Correct — exact order and all " + a.targets.length + " points within ±" + tolO + " px.");
+      return setResult("ok", "Correct: exact order and all " + a.targets.length + " points within ±" + tolO + " px.");
     }
     if (sample.kind === "count") {
       var raw = (state.count || "").trim();
       if (!/^\d{1,4}$/.test(raw)) return setResult("err", "Enter a whole number first.");
       if (parseInt(raw, 10) !== a.count) {
-        return setResult("err", "Not quite — count only the named color + shape that remain visible; same-color shape decoys and covered shapes do not count.");
+        return setResult("err", "Not quite: count only the named color + shape that remain visible; same-color shape decoys and covered shapes do not count.");
       }
-      return setResult("ok", "Correct — visible count matched exactly (" + a.count + ").");
+      return setResult("ok", "Correct: visible count matched exactly (" + a.count + ").");
     }
     if (sample.kind === "choose") {
       if (state.choice < 0) return setResult("err", "Select an option tile first.");
       if (state.choice !== a.choice) {
-        return setResult("err", "Not quite — that tile does not complete the shape/color pattern.");
+        return setResult("err", "Not quite: that tile does not complete the shape/color pattern.");
       }
-      return setResult("ok", "Correct — option " + (a.choice + 1) + " completes the pattern.");
+      return setResult("ok", "Correct: option " + (a.choice + 1) + " completes the pattern.");
     }
     if (sample.kind === "rotate") {
       var tolR = a.tolerance || 7;
       var diff = Math.abs(state.angle - a.angle);
       if (diff > 180) diff = 360 - diff;
       if (diff > tolR + 1e-9) {
-        return setResult("err", "Not quite — rotate until the subject matches the upright reference (±" + tolR + "°).");
+        return setResult("err", "Not quite: rotate until the subject matches the upright reference (±" + tolR + "°).");
       }
-      return setResult("ok", "Correct — rotation matched within ±" + tolR + "° (submitted " + state.angle + "°, target " + a.angle + "°).");
+      return setResult("ok", "Correct: rotation matched within ±" + tolR + "° (submitted " + state.angle + "°, target " + a.angle + "°).");
     }
     if (sample.kind === "slider") {
       var tolS = a.tolerance_px || 18;
       var frac = sliderFraction(sample, state.slider);
       var gapPx = Math.abs(frac * sample.width - a.target_x * sample.width);
       if (gapPx > tolS + 1e-9) {
-        return setResult("err", "Not quite — slide the piece into the gap that matches its shape and fill (±" + tolS + " px).");
+        return setResult("err", "Not quite: slide the piece into the gap that matches its shape and fill (±" + tolS + " px).");
       }
-      return setResult("ok", "Correct — piece centre within ±" + tolS + " px of the matching gap.");
+      return setResult("ok", "Correct: piece centre within ±" + tolS + " px of the matching gap.");
     }
     if (sample.kind === "sequence") {
       var need = Number(sample.sequence_length) || (a.sequence ? a.sequence.length : 0);
       if (state.sequence.length !== need) {
-        return setResult("err", "Not quite — click exactly " + need + " tiles in the order they lit up.");
+        return setResult("err", "Not quite: click exactly " + need + " tiles in the order they lit up.");
       }
       for (var si = 0; si < need; si++) {
         if (state.sequence[si] !== a.sequence[si]) {
-          return setResult("err", "Not quite — the order or tiles differ from the animation. Use Replay to watch again, then Clear to retry.");
+          return setResult("err", "Not quite: the order or tiles differ from the animation. Use Replay to watch again, then Clear to retry.");
         }
       }
-      return setResult("ok", "Correct — exact tile order matched (" + need + " tiles). On a real deployment the server would now issue a single-use token.");
+      return setResult("ok", "Correct: exact tile order matched (" + need + " tiles). On a real deployment the server would now issue a single-use token.");
     }
     return setResult("err", "Unknown puzzle kind.");
   }
@@ -859,7 +859,7 @@
     [apiInput, keyInput, actionInput].forEach(function (input) {
       input.addEventListener("input", function () {
         markInvalid(input, false);
-        if (liveWidget) setStatus("idle", "Fields changed — press Load live widget to reload against the new server.");
+        if (liveWidget) setStatus("idle", "Fields changed. Press Load live widget to reload against the new server.");
       });
     });
 
@@ -904,11 +904,11 @@
             theme: theme,
             callback: function (token) {
               var short = typeof token === "string" ? token.slice(0, 12) + "…" : "token";
-              tokenEl.textContent = "Verified — received " + short + " (prefix shown only). In production your backend redeems it with siteverify.";
+              tokenEl.textContent = "Verified: received " + short + " (prefix shown only). In production your backend redeems it with siteverify.";
               setStatus("ok", "Live widget loaded from " + api + " and verification succeeded.");
             },
             expired: function () {
-              tokenEl.textContent = "Verification expired — use the widget to try again.";
+              tokenEl.textContent = "Verification expired. Use the widget to try again.";
               setStatus("idle", "The live challenge or token expired.");
             },
             error: function (err) {
@@ -947,7 +947,7 @@
 
       if (/^vsk_/i.test(rawKey)) {
         markInvalid(keyInput, true);
-        setStatus("err", "That looks like a secret key (vsk_…). Use the site's public sitekey (pub_…) — never paste a secret key into a browser form.");
+        setStatus("err", "That looks like a secret key (vsk_…). Use the site's public sitekey (pub_…). Never paste a secret key into a browser form.");
         keyInput.focus();
         return;
       }
@@ -986,7 +986,7 @@
       }
       if (parsed.username || parsed.password) {
         markInvalid(apiInput, true);
-        setStatus("err", "Remove credentials from the URL — the widget only needs the public API base.");
+        setStatus("err", "Remove credentials from the URL. The widget only needs the public API base.");
         apiInput.focus();
         return;
       }

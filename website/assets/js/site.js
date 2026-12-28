@@ -98,7 +98,7 @@
     {
       key: "passive", name: "Passive", low: 0, high: 19, action: "allow", state: "passive",
       desc: "Risk allows passive approval. Production hardening overrides it: a new client gets a ticket PoW + strong challenge (cognitive puzzles lead by default), and a verified returning client gets a silent PoW within the cheap-token quota.",
-      note: "The risk band allows passive approval, but production keeps it off by default. A new client sees a ticket proof-of-work and then a strong challenge — eight procedural cognitive puzzle families (including the animated temporal sequence_recall) lead the default strong order, with image/text fallbacks and a two-step chain under strong or suspicious conditions; a verified returning client gets a silent proof-of-work within 3 tokens/min and 10/hour, then steps up again."
+      note: "The risk band allows passive approval, but production keeps it off by default. A new client sees a ticket proof of work and then a strong challenge. Eight procedural cognitive puzzle families (including the animated temporal sequence_recall) lead the default strong order, with image and text fallbacks and a two-step chain under strong or suspicious conditions. A verified returning client gets a silent proof of work within 3 tokens/min and 10/hour, then steps up again."
     },
     {
       key: "monitor", name: "Monitor", low: 20, high: 39, action: "monitor", state: "monitor",
@@ -113,7 +113,7 @@
     {
       key: "strong", name: "Strong", low: 70, high: 89, action: "strong_challenge", state: "strong",
       desc: "Issue a stronger challenge from the site’s strong order (cognitive puzzles lead by default).",
-      note: "A stronger challenge from the strong order — cognitive puzzles lead by default, with image and text fallbacks; strong or suspicious sessions escalate to a two-step chain. Shown here: the image pairs fallback (six tiles, two identical) with the audio alternative still available."
+      note: "A stronger challenge from the strong order. Cognitive puzzles lead by default, with image and text fallbacks. Strong or suspicious sessions escalate to a two-step chain. Shown here: the image pairs fallback (six tiles, two identical) with the audio alternative still available."
     },
     {
       key: "block", name: "Block", low: 90, high: 100, action: "block", state: "block",
@@ -457,7 +457,7 @@
         }
         if (clean === AUDIO_ANSWER) {
           audioStatus.className = "audio-status is-ok";
-          audioStatus.textContent = "Correct — that is what the provider generated. In a real challenge the answer is checked server-side.";
+          audioStatus.textContent = "Correct. That is what the provider generated. In a real challenge the answer is checked server-side.";
         } else {
           audioStatus.className = "audio-status is-err";
           audioStatus.textContent = "Not quite. Play the sample again and try once more.";

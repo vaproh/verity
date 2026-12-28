@@ -1,6 +1,6 @@
 # Legacy verification (deprecated)
 
-Archived — do not use; retained for old migration notes.
+Archived. Do not use; retained for old migration notes.
 
 Early Verity verifier builds (pre-1.2) accepted one shared verifier key from
 the deployment notes instead of a per-site server secret. Hosted integration

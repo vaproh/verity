@@ -2,7 +2,7 @@
 
 **Lightweight, self-hostable, adaptive CAPTCHA platform.**
 
-One small Go binary. Post-quantum-first v3 cryptography. Six challenge providers, eight cognitive puzzle families. An explainable risk engine and ordered policy rules. Zero external services.
+One Go binary. Post-quantum-first v3 cryptography. Six challenge providers, eight cognitive puzzle families. An explainable risk engine and ordered policy rules. No external services.
 
 [Interactive demo](https://vaproh.github.io/verity/demo.html){ .md-button .md-button--primary }
 [Quick start](#quick-start){ .md-button }
@@ -10,10 +10,10 @@ One small Go binary. Post-quantum-first v3 cryptography. Six challenge providers
 
 ![Verity dashboard overview](assets/dashboard-overview.png)
 
-Verity is a complete CAPTCHA-as-a-service you run yourself: an embeddable
-Shadow DOM widget, a REST verification API, an adaptive risk engine, a Go SDK
-with `net/http` middleware, an admin dashboard, curated image packs and an asset
-manager — all in a single binary with SQLite on disk.
+Verity is a self-hosted CAPTCHA service: an embeddable Shadow DOM widget, a REST
+verification API, an adaptive risk engine, a Go SDK with `net/http` middleware,
+an admin dashboard, curated image packs and an asset manager, all in a single
+binary backed by SQLite.
 
 No Redis. No Postgres. No third-party verification APIs. No telemetry phoning
 home. No Node.js in production.
@@ -23,62 +23,62 @@ home. No Node.js in production.
 - **One binary, ~18.24 MiB (19.12 MB).** Server, widget (plus the lazy 12 KB Argon2id WASM
   module), dashboard, migrations, fonts, 154 built-in illustrations, audio
   samples and tests are compiled in. SQLite (pure Go) is the only datastore.
-- **Adaptive, not annoying.** A deterministic risk score chooses between
-  passive approval, a silent proof-of-work, an interactive challenge, a
-  stronger challenge, or a block. In production's agent-hardened profile a
-  new client pays a ticket PoW + one strong first-visit challenge; verified
-  humans then get silent PoW within a small quota, while scripts and
-  unverified agents face tickets, strong visual challenges or blocks. Per-site
-  ordered `policies` rules can allow, challenge, block, flag, step up harder,
-  limit, send a deterministic maze or weigh decisions; the risk block band
-  still wins.
-- **Explainable by design.** Every decision lists its signals — name, category,
-  value, confidence, availability, disposition, points and a plain-English
-  explanation. No opaque "risk: 0.73".
+- **Adaptive risk scoring.** A deterministic score chooses between passive
+  approval, silent proof of work, an interactive challenge, a stronger
+  challenge, or a block. In the production agent-hardened profile, a new client
+  pays a ticket PoW and clears one strong first-visit challenge. Verified
+  humans then get silent PoW within a small quota, while scripts and unverified
+  agents face tickets, strong visual challenges or blocks. Per-site ordered
+  `policies` rules can allow, challenge, block, flag, step up, limit, send a
+  deterministic maze or weigh decisions; the risk block band still wins.
+- **Decisions you can inspect.** Every decision lists its signals: name,
+  category, value, confidence, availability, disposition, points and a
+  plain-English explanation. There is no opaque "risk: 0.73".
 - **Six challenge providers, eight cognitive puzzle families.** Memory-bound
-  Argon2id proof of work (Web Worker + lazy `widget-pq.wasm`), arithmetic,
-  image selection (3 modes), text recognition, an accessibility audio challenge
-  and procedural **cognitive puzzles** (all eight randomized families:
+  Argon2id proof of work (Web Worker and lazy `widget-pq.wasm`), arithmetic,
+  image selection (3 modes), text recognition, an audio accessibility challenge
+  and procedural cognitive puzzles. The eight randomized families are
   `hidden_clicks`, `path_trace`, `rotate_match`, `click_order`, `dot_count`,
-  `block_fit`, `slider_fit`, `sequence_recall`) with camouflage/noise scenes,
-  adaptive 1–2 step chains and audio fallback. `sequence_recall` adds temporal
-  observe → remember → reproduce: a one-shot animated 3×3 GIF lights tiles in a
+  `block_fit`, `slider_fit` and `sequence_recall`, with camouflage/noise scenes,
+  1–2 step chains and audio fallback. `sequence_recall` adds temporal
+  observe → remember → reproduce: a one-shot animated 3×3 GIF lights tiles in
   random order, then unlocks the grid to click them back in the same order.
-  All answers, coordinates, angles, slider targets and tile sequences stay
+  Answers, coordinates, angles, slider targets and tile sequences stay
   server-side.
-- **Accessible, customizable widget.** 33.06 KiB gzipped JS (129,490 bytes raw
+- **Accessible, configurable widget.** 33.06 KiB gzipped JS (129,490 bytes raw
   / 33,850 bytes gzipped) plus lazy 12.32 KB `widget-pq.wasm` (4.61 KiB
-  gzipped), Shadow DOM isolated, light/dark/auto themes, inline/floating
-  trigger, four corners, density/shape presets, accent alias, success
-  animation/micro-interactions, CSS custom properties, six languages,
-  keyboard-first, reduced-motion aware and audio-capable. Default checkbox mode
-  opens every challenge in a popup; cognitive step renderers cover click
-  markers, ordered pins, count input, option tiles, a rotation slider, a
+  gzipped). Shadow DOM isolation, light/dark/auto themes, inline or floating
+  trigger, four corners, density and shape presets, accent alias, success
+  animation and micro-interactions, CSS custom properties, six languages,
+  keyboard-first controls, reduced-motion support and audio. The default
+  checkbox mode opens every challenge in a popup; cognitive renderers cover
+  click markers, ordered pins, count input, option tiles, a rotation slider, a
   slide-to-fit slider and an animated 3×3 sequence grid with unlock timing,
-  numbered pins, Clear and Replay (the essential GIF animation still plays
-  under reduced motion). Passes axe with zero violations.
-- **Privacy-first.** Bounded environment fingerprints and interaction summaries
-  are stored only as per-install salted hashes — no raw values, no cross-site
-  device IDs, no cookies on the public API. IPs and user agents are stored only
-  as keyed hashes. No external requests at runtime.
-- **Serious about tokens.** 384-bit opaque tokens stored only as SHA3-512
+  numbered pins, Clear and Replay (the sequence GIF still plays under reduced
+  motion). Passes axe with zero violations.
+- **Privacy-first data handling.** Bounded environment fingerprints and
+  interaction summaries are stored only as per-install salted hashes: no raw
+  values, no cross-site device IDs, no cookies on the public API and no
+  external runtime requests. IPs and user agents are stored only as keyed
+  hashes.
+- **Single-use tokens.** 384-bit opaque tokens are stored only as SHA3-512
   hashes, bound to site, action, session and hostname, single-use and consumed
-  atomically; 512-bit secret site keys and 36-byte session tokens. A replay test
-  with 40 concurrent requests yields one winner.
-- **Post-quantum-first cryptography (v3).** SHA3-512 hashes/ETags/manifests,
+  atomically. Secret site keys are 512-bit and session tokens are 36 bytes. A
+  replay test with 40 concurrent requests produces one winner.
+- **Post-quantum-first cryptography (v3).** SHA3-512 hashes, ETags and manifests,
   HMAC-SHA3-512 MACs and derivation, SHAKE256 salts, Argon2id PHC admin
   passwords (12–200 policy) and memory-bound Argon2id PoW
   (`argon2id-memory-bound-v1`, difficulty = memory-cost exponent 4–12, default
   8; 1 MiB–256 MiB, 2 passes, lazy 12 KB wasm, server semaphore max 4).
-  Strict default TLS `pq-strict` (ML-KEM-1024, ML-DSA-87 CA / ML-DSA-65 leaf
-  via `verity pki init`, `TLS_AES_256_GCM_SHA384` via `deployments/pq-tls`).
-  Explicit non-PQ `compat` profile for Caddy/CDN/GitHub Pages/mainstream
-  browsers. Honest boundaries are documented in [PQC](PQC.md): no
-  "quantum-proof" claims; external toolchains (go.sum, git/OCI, GitHub/CDN,
-  Go linked stdlib) remain, and ECC-based hardware/passkey flows are excluded.
-  See also [Migrating v2 → v3](MIGRATION_V3.md).
-- **Self-hosting is the happy path.** Docker image, Compose examples, systemd
-  unit, standalone binaries, YAML + environment config and production safety
+  The strict default TLS profile `pq-strict` uses ML-KEM-1024, an ML-DSA-87 CA
+  / ML-DSA-65 leaf via `verity pki init`, and `TLS_AES_256_GCM_SHA384` via
+  `deployments/pq-tls`. The explicit non-PQ `compat` profile covers
+  Caddy/CDN/GitHub Pages/mainstream browsers. Boundaries are documented in
+  [PQC](PQC.md): no "quantum-proof" claims; external toolchains (go.sum,
+  git/OCI, GitHub/CDN, Go linked stdlib) remain, and ECC-based hardware/passkey
+  flows are excluded. See also [Migrating v2 → v3](MIGRATION_V3.md).
+- **Self-hosting first.** Docker image, Compose examples, systemd unit,
+  standalone binaries, YAML plus environment config, and production startup
   checks that refuse weak defaults.
 
 ## How Verity compares (open-source, self-hosted only)
@@ -94,19 +94,19 @@ Among OSI open-source, self-hostable CAPTCHA projects (Anubis, Cap, ALTCHA,
 mCaptcha, Procaptcha, go-captcha, tianai-captcha, AJ-Captcha, Nawa Captcha and
 classic image/audio libraries), none ships a temporal observe → remember →
 reproduce tile-order puzzle. Verity is the only one in this set that combines
-`sequence_recall` — an animated 3×3 grid that lights tiles in order and asks the
-visitor to click them back in the same order — with adaptive risk scoring,
-proof of work, 2-step cognitive chains and an agent-economics/gate layer. It is
-not magic: the animation is a one-shot GIF whose frames a dedicated script can
-decode, but generic multimodal agents must capture and reason across frames
-rather than classify one screenshot. Full table: [README comparison](https://github.com/vaproh/verity#how-verity-compares-open-source-self-hosted-only).
+`sequence_recall` (an animated 3×3 grid that lights tiles in order and asks the
+visitor to click them back in the same order) with adaptive risk scoring,
+proof of work, two-step cognitive chains and a gate layer. The animation is a
+one-shot GIF, so a dedicated script can decode its frames, while a generic
+multimodal agent has to capture and reason across frames instead of classifying
+one screenshot. Full table: [README comparison](https://github.com/vaproh/verity#how-verity-compares-open-source-self-hosted-only).
 
 ## Feature overview
 
 | Area | What you get |
 |---|---|
 | Challenge providers | Proof of work, arithmetic, image selection (`select_category`, `odd_one_out`, `pairs`), text recognition, an audio alternative and **cognitive puzzles** (eight families: `hidden_clicks`, `path_trace`, `rotate_match`, `click_order`, `dot_count`, `block_fit`, `slider_fit`, `sequence_recall`; fresh randomized camouflage/noise raster scenes plus a one-shot animated 3×3 GIF for sequence recall, configurable families/chain 1–2/max attempts, adaptive 2-step chains for strong/risky traffic, no answer coordinates/angles/counts/choices/slider targets/tile sequences in public payloads). A per-site **always require a challenge** override can force any interactive challenge (or a fixed image/text/arithmetic/audio/cognitive/PoW challenge) even when the risk band would allow passive approval, and `image.packs` can restrict image challenges to specific asset packs (built-in or uploaded packs such as `photos-cc0`). |
-| Agent-hardened profile (production default) | Single-use Argon2id memory-bound ticket PoW (solved via lazy `widget-pq.wasm`) + signed site-scoped client identities; first visits and cheap-token quota step-ups clear a strong challenge (default `strong_order` leads with cognitive puzzles, falling back to image/text), and two-step cognitive chains escalate under strong/suspicious conditions; verified returning humans get silent PoW within a quota (3/min, 10/hour per client). Per-action assurance floors, TTLs, optional exact/subnet IP binding and mint quotas; ordered first-match site policy rules (`policies`) with allow/challenge/block/flag/harder/limited/maze/weigh actions and preview endpoints; embedded offline hosting/proxy/crawler reputation; balanced crawler/agent policy; automatic + manual traffic modes; opaque signed image tile URLs; privacy-preserving fingerprints and behavior summaries; integrity markers/canaries including public repo markers. See [Security](SECURITY.md), [Policy rules](POLICY_RULES.md) and [Attack lab](ATTACK_LAB.md) for the honest limits: generic vision agents still solve static or cognitive challenges slowly (20–111 s per cycle, minutes per token), tailored CV scripts can solve `rotate_match`/`slider_fit`, a dedicated script can decode the one-shot `sequence_recall` GIF frames, and human baseline error rates per family are unmeasured. |
+| Agent-hardened profile (production default) | Single-use Argon2id memory-bound ticket PoW (solved via lazy `widget-pq.wasm`) and signed site-scoped client identities. First visits and cheap-token quota step-ups clear a strong challenge (the default `strong_order` leads with cognitive puzzles, falling back to image/text), and two-step cognitive chains escalate under strong or suspicious conditions. Verified returning humans get silent PoW within a quota (3/min, 10/hour per client). Per-action assurance floors, TTLs, optional exact/subnet IP binding and mint quotas; ordered first-match site policy rules (`policies`) with allow/challenge/block/flag/harder/limited/maze/weigh actions and preview endpoints; embedded offline hosting/proxy/crawler reputation; balanced crawler/agent policy; automatic and manual traffic modes; opaque signed image tile URLs; privacy-preserving fingerprints and behavior summaries; integrity markers and canaries, including public repo markers. See [Security](SECURITY.md), [Policy rules](POLICY_RULES.md) and [Attack lab](ATTACK_LAB.md) for limits: generic vision agents still solve static or cognitive challenges slowly (20–111 s per cycle, minutes per token); tailored CV scripts can solve `rotate_match` and `slider_fit`; a dedicated script can decode the one-shot `sequence_recall` GIF frames; and human baseline error rates per family are unmeasured. |
 | Risk engine | Server-observed collectors (user agent, headers, session, behavior, network reputation) plus an additive browser report/fingerprint; per-signal weights and thresholds; full decision breakdown in the dashboard. |
 | Widget | Shadow DOM isolated, 33.06 KiB gzipped JS (129,490 bytes raw / 33,850 bytes gzipped) + lazy 12.32 KB `widget-pq.wasm`, themes and sizes, trigger inline/floating, density compact/comfortable/spacious, shape rounded/square/pill, position bottom-left/right/top-left/right, accent hex alias, success animation and micro-interactions, CSS custom properties, logo/background/branding, six locales, keyboard access and reduced motion. Default **checkbox mode** (host-aware in dark themes): an "I'm not a bot" box starts verification and opens every challenge — including all eight cognitive interactions (click markers, ordered pins, count input, option tiles, rotation slider, slide-to-fit slider, animated 3×3 sequence grid with locked timing, numbered pins, Clear and Replay) and two-step chains — in a popup; `widget.verification_mode: "inline"` (or `verificationMode` render option) keeps the auto-start inline panel. Customizable in Appearance. |
 | Admin dashboard | Overview, sites, API keys and rotation, challenge configuration (including the always-require-a-challenge override, all eight cognitive families including `sequence_recall`, chain and image asset-pack selection), **Access** (action policies, crawler/agent policy, traffic mode, integrity checks, service-check simulator and 24h summary), **Policies** (ordered site rules, presets and evaluation preview), appearance editor with live preview, browser intelligence, asset manager, analytics, **Devices** (manual signed device URLs / `X-Verity-Device` headers for native/TV/mobile apps), sign-in protection, security posture and audit log. Light/dark themes with four accent schemes. |
@@ -215,8 +215,8 @@ release archives exist for Linux and macOS (amd64 + arm64) and Windows (amd64).
 ```
 
 `widget.js` lazily fetches its sibling `widget-pq.wasm` from the same origin
-(`/widget-pq.wasm`, or `/v/<alias>/widget-pq.wasm`) for the Argon2id ticket and
-proof-of-work; serve it beside `widget.js`. If WebAssembly is unavailable the
+(`/widget-pq.wasm`, or `/v/<alias>/widget-pq.wasm`) for Argon2id tickets and
+proof of work; serve it beside `widget.js`. If WebAssembly is unavailable, the
 widget shows a localized error and does not fall back to a legacy primitive.
 CSP pages need `worker-src 'self' blob:` and `'wasm-unsafe-eval'` in
 `script-src`.
@@ -240,12 +240,12 @@ only their SHA3-512 hash is stored.
 | [API](API.md) | Complete HTTP API: public and admin endpoints, payloads, error codes, widget JavaScript API, Go SDK |
 | [Architecture](ARCHITECTURE.md) | Components, request flow, challenge lifecycle, storage, design decisions and limitations |
 | [Security](SECURITY.md) | Threat model, cryptography, privacy, production safety and deployment checklist |
-| [Post-quantum cryptography (v3)](PQC.md) | SHA3-512, HMAC-SHA3-512, SHAKE256, Argon2id passwords/PoW, ML-DSA/ML-KEM TLS, honest boundaries |
+| [Post-quantum cryptography (v3)](PQC.md) | SHA3-512, HMAC-SHA3-512, SHAKE256, Argon2id passwords/PoW, ML-DSA/ML-KEM TLS, first-party vs external boundaries |
 | [Migrating v2 → v3](MIGRATION_V3.md) | Breaking crypto cutover, backups, Argon2id hash, key rotation, widget/wasm, TLS choice, rollback |
 | [Policy rules](POLICY_RULES.md) | Site `policies` schema, rule actions, expression language, presets, preview endpoints; risk block band still wins |
 | [Platform](PLATFORM.md) | Scoped admin API keys, webhooks, share links/exports, accounts, form proxy, edge tokens/MCP, health probes |
 | [Page gate](PAGE_GATE.md) | Reference reverse-proxy HTML page gate (`verity-gate`), multi-app routing, app profiles, login protection, device passports, deployment and security notes |
-| [Attack lab](ATTACK_LAB.md) | Cost-to-abuse measurements and honest limits |
+| [Attack lab](ATTACK_LAB.md) | Cost-to-abuse measurements and limits |
 | [Releasing](RELEASING.md) | Maintainer release runbook, SHA3-512 checksums, `verity pki` signing, rollback |
 | [Integrations](INTEGRATIONS.md) | Plain HTML, React, Vue, Svelte, Go middleware, REST examples for Node/Python, CSP and troubleshooting |
 | [Performance](PERFORMANCE.md) | Benchmark output, load-test methodology, bundle sizes and pprof notes |

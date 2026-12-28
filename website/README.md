@@ -1,15 +1,17 @@
 # Verity showcase website
 
-The static marketing site served at <https://vaproh.github.io/verity/> for Verity v3.2.1 (post-quantum-first, policy rules, cognitive puzzles with all eight families including temporal `sequence_recall`, page-gate app profiles/devices, operator platform). The
-MkDocs documentation is built separately and served under `/docs/`
-(<https://vaproh.github.io/verity/docs/>).
+The static showcase site served at <https://vaproh.github.io/verity/> for Verity
+v3.2.1 (post-quantum-first crypto, policy rules, cognitive puzzles with all
+eight families including temporal `sequence_recall`, page-gate app profiles and
+devices, operator platform). The MkDocs documentation is built separately and
+served under `/docs/` (<https://vaproh.github.io/verity/docs/>).
 
-Plain HTML, CSS and vanilla JavaScript — no build step, no runtime
-dependencies, no external assets. Everything (fonts, images, audio, icons,
-demo puzzles) is local, so the page works offline and on a strict static host.
-The landing page's only optional runtime request is the Arena live-stats fetch
-described below; the demo page makes no network request at all until a visitor
-explicitly presses **Load live widget** and enters their own Verity URL/sitekey.
+Plain HTML, CSS and vanilla JavaScript: no build step, no runtime dependencies,
+no external assets. Fonts, images, audio, icons and demo puzzles are all local,
+so the page works offline and on a strict static host. On the landing page the
+only optional runtime request is the Arena live-stats fetch described below. The
+demo page makes no network request until a visitor explicitly presses **Load
+live widget** and enters their own Verity URL and sitekey.
 
 ## Structure
 
@@ -74,20 +76,20 @@ asset hashing or bundling is involved.
 
 ## Arena, live stats and measured results
 
-The Arena section keeps its client-side-only "Service check" game and now shows:
-- the public **Live (24h)** stats panel; and
+The Arena section keeps its client-side-only "Service check" game and shows:
+
+- the public **Live (24h)** stats panel;
 - a **Measured** production-hardening table copied from the 2026-12-26
-  reference run in `docs/ATTACK_LAB.md` (six attempts per backend: direct
-  `fetch` 0/6 `ticket_required`, GPTBot UA 0/6 `agent_blocked`, Playwright
-  headless Chromium 0/6 challenges, Lightpanda and Moli 6/6 "other" because
-  they loaded the admin console shell rather than a widget page), plus a
-  separate summary of the isolated multimodal-agent trials: 70–120 s per static
-  token in the earlier rounds, then 20–111 s per cognitive cycle and 14m29s for
-  five tokens in the seven-family trial. The v3.2.1 eighth family
-  `sequence_recall` has design notes and an honest residual in
-  `docs/ATTACK_LAB/`; measured 8-family trial results are pending. Both the
-  table and trial summary are labelled measured and link to
-  `docs/ATTACK_LAB/`.
+  reference run in `docs/ATTACK_LAB.md`: six attempts per backend, with direct
+  `fetch` 0/6 (`ticket_required`), GPTBot UA 0/6 (`agent_blocked`), Playwright
+  headless Chromium 0/6 challenges, and Lightpanda and Moli 6/6 "other" because
+  they loaded the admin console shell rather than a widget page;
+- a summary of the isolated multimodal-agent trials: 70–120 s per static token
+  in the earlier rounds, then 20–111 s per cognitive cycle and 14m29s for five
+  tokens in the seven-family trial. In the v3.2.1 `sequence_recall` trial, a
+  generic screenshot-only agent took 46.15 s for a two-step chain and a tailored
+  GIF-frame decoder took 11.58 s. Both the table and trial summary are labelled
+  measured and link to `docs/ATTACK_LAB.md`.
 
 In addition, `arena.js` looks for an endpoint in
 `<meta name="verity-arena-endpoint" content="...">` (or `data-endpoint` on
@@ -142,10 +144,10 @@ purpose. In a real deployment the answer never leaves the server.
 
 ## Interactive cognitive demo (`demo.html`)
 
-`website/demo.html` is a local-only, static playground for the eight v3.2.1
-cognitive puzzle families. It shows the same "instrument, opened" identity as
-the landing page (shared `site.css` tokens, header/footer/theme/mobile menu),
-with a workbench of eight tabs and a responsive puzzle card.
+`website/demo.html` is a local-only static playground for the eight v3.2.1
+cognitive puzzle families. It shares the landing page's tokens, header, footer,
+theme and mobile menu, with a workbench of eight tabs and a responsive puzzle
+card.
 
 - **Real samples, static page.** `go run ./scripts/gen-demo-assets` calls the
   actual Go provider (`internal/providers/cognitive`, chain 1) twice per family,
@@ -176,7 +178,7 @@ with a workbench of eight tabs and a responsive puzzle card.
   `apiBase` set. Failures (invalid URL, missing script/CSP, timeout, widget
   error) are reported in the panel; the hosted page has no shared server.
   Query params `?api=…&sitekey=…` only prefill the form. On load the page makes
-  zero network requests beyond its own static assets and does not load
+  no network requests beyond its own static assets and does not load
   `widget.js` until the visitor submits the form.
 - **Check.** `node website/tests/demo-check.mjs` serves `website/` locally,
   drives all eight families against the public answer key (including an
@@ -211,21 +213,21 @@ Every number and feature claim comes from the repository: `README.md`,
 
 - **Binary size:** 19.12 MB / 18.24 MiB (19,124,384 bytes) for the v3.2.1
   linux/amd64 build with
-  `CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.Version=v3.2.1"` —
-  about 27.5% over the 15 MB goal (mirrored in `README.md`,
+  `CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.Version=v3.2.1"`, about 27.5% over the 15 MB goal (mirrored in `README.md`,
   `docs/index.md` and `docs/PERFORMANCE.md`). Latency and throughput figures
   are still the v3 micro-benchmarks / earlier load run on the Intel Xeon
   E3-1240 V2 host and the page says so in the performance section.
 - **Crypto copy:** v3 uses SHA3-512, HMAC-SHA3-512, Argon2id passwords and memory-bound Argon2id proof of work (`argon2id-memory-bound-v1`, lazy `widget-pq.wasm`); strict `pq-strict` TLS (ML-KEM-1024/ML-DSA) vs explicit non-PQ `compat`. Never claim "quantum-proof" or zero linked classical code; link `docs/PQC.md`, `docs/MIGRATION_V3.md`, `docs/POLICY_RULES.md` and `docs/PLATFORM.md`. The widget is 33.06 KiB gzipped JS (129,490 bytes raw, 33,850 bytes gzipped at level 9) + lazy 12.32 KB / 4.61 KiB gzip wasm; dashboard app.js is 314,898 bytes raw / 96,973 bytes gzip and app.css 112,772 bytes / 20,614 bytes gzip.
 - **Cognitive / devices copy:** six challenge providers plus eight randomized
   cognitive families, camouflage scenes, adaptive 1–2 step chains, strong order
-  default `["cognitive","image","text"]`; `sequence_recall` is the eighth
+  default `["cognitive","image","text"]`. `sequence_recall` is the eighth
   family (v3.2.1, one-shot animated 3×3 GIF) and `slider_fit` the seventh.
-  Honest limits: generic vision agents are slow but still solve
-  instances, tailored CV scripts can solve `rotate_match`/`slider_fit`, a
-  dedicated script can decode the one-shot `sequence_recall` GIF frames, and
-  human baseline error rates are unmeasured; measured 8-family trial results
-  are pending. `verity-gate` has multi-app routing
+  Limits: generic vision agents are slow but still solve instances; tailored CV
+  scripts can solve `rotate_match` and `slider_fit`; a dedicated script can
+  decode the one-shot `sequence_recall` GIF frames; human baseline error rates
+  are unmeasured. The measured v3.2.1 `sequence_recall` trial recorded 46.15 s
+  for a screenshot-only agent on a two-step chain and 11.58 s for a tailored
+  GIF-frame decoder. `verity-gate` has multi-app routing
   (`VERITY_GATE_APPS_FILE`), app profiles (`generic`, `jellyfin`, `gitea`),
   login protection and device passports (`/d/vd_.../` device URLs or
   `X-Verity-Device` headers, dashboard Devices page, `POST
@@ -235,7 +237,7 @@ Every number and feature claim comes from the repository: `README.md`,
   the admin shell, not that they were challenged.
 - **Hardened section (`#hardened`):** sources are `docs/SECURITY.md`,
   `docs/API.md` (agent-hardened protocol), `docs/ATTACK_LAB.md` and
-  `docs/PAGE_GATE.md`; keep the honest-limits box in sync with those docs.
+  `docs/PAGE_GATE.md`; keep the limits box in sync with those docs.
 
 If a fact changes in the repository, update the corresponding text in
 `index.html` (and the bench data in `site.js` when risk values change).

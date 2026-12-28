@@ -95,7 +95,7 @@ All randomness comes from `crypto/rand`. Verification tokens live 120 seconds by
 13. Set `admin.host` (or `VERITY_ADMIN_HOST`) to the hostname that should serve the console when the instance is reachable on multiple names; the other names redirect admin pages and hide the admin API.
 14. Leave `health` responses as the minimal `{"status":"ok"}`; monitor the binary version through your deployment tooling instead of a public endpoint.
 
-## Out of scope for V1
+## Out of scope
 
 - Multi-admin accounts, SSO, RBAC.
 - Multi-region / replicated SQLite.
@@ -111,13 +111,7 @@ SHAKE256 salts; Argon2id PHC admin passwords; and memory-bound Argon2id proof
 of work (`argon2id-memory-bound-v1`) with lazy `widget-pq.wasm`, a 4-way
 server verification semaphore and a localized error (never a legacy fallback)
 when WebAssembly is unavailable. v3 has no legacy hash, password KDF or ECC/RSA
-primitive in first-party code. Honest boundaries are in [PQC.md](PQC.md):
-external toolchains (`go.sum`, Git/OCI digests, GitHub/CDN infrastructure, Go
-linked standard library code paths) remain; the strict `pq-strict` TLS profile
-is ML-KEM-1024 + ML-DSA + `TLS_AES_256_GCM_SHA384` via `deployments/pq-tls`,
-while `tls.profile: compat` is an explicit **non-quantum-safe** opt-in for
-mainstream browsers, CDNs and GitHub Pages. The breaking v2→v3 cutover and
-rollback are in [MIGRATION_V3.md](MIGRATION_V3.md).
+primitive in first-party code. Boundaries are in [PQC.md](PQC.md): external toolchains (`go.sum`, Git/OCI digests, GitHub/CDN infrastructure, Go linked standard library code paths) remain; the strict `pq-strict` TLS profile uses ML-KEM-1024, ML-DSA and `TLS_AES_256_GCM_SHA384` via `deployments/pq-tls`, while `tls.profile: compat` is an explicit **non-quantum-safe** opt-in for mainstream browsers, CDNs and GitHub Pages. The breaking v2→v3 cutover and rollback are in [MIGRATION_V3.md](MIGRATION_V3.md).
 
 Per-site `policies` rules (`internal/policy`, [POLICY_RULES.md](POLICY_RULES.md))
 add ordered first-match allow/challenge/block/flag/harder/limited/maze/weigh
@@ -131,9 +125,10 @@ accounts, form proxy, edge tokens/MCP) are documented in [PLATFORM.md](PLATFORM.
 
 ## Threats considered (agent-hardened profile)
 
-Verity 2.0 treats automated agents as the default threat, including real
-browser agents that can solve CAPTCHAs, stealth browsers (Camoufox/Camoucat/
-Camouwolf, patched Chromium/Firefox, humanised input) and proxy-rotated farms.
+Verity's production agent-hardened profile treats automated agents as the
+default threat, including real browser agents that can solve CAPTCHAs, stealth
+browsers (Camoufox/Camoucat/Camouwolf, patched Chromium/Firefox, humanised
+input) and proxy-rotated farms.
 No CAPTCHA can prove a human: the goal is to make abuse expensive, cap its
 throughput, and narrow what a token can do.
 
@@ -195,24 +190,26 @@ Active by default in production (`env: production`) on all sites:
 
 ### Browser evidence and first-visit tier
 
-Production challenge creation for non-policy callers requires a browser
-report and privacy fingerprint; requests without that JSON shape get
-`403 browser_required`. This is a friction/schema check, not a proof of
-humans: a script can forge the fields. The enforced layers are server-side:
-client identities are signed, scoped per site and tracked as unknown → `new`
+Production challenge creation for non-policy callers requires a browser report
+and privacy fingerprint. Requests without that JSON shape get
+`403 browser_required`. This is a friction and schema check, not a proof of
+humans: a script can forge the fields. The enforced layers are server-side.
+Client identities are signed, scoped per site and tracked as unknown → `new`
 (after a consumed ticket) → `verified` (only after solving a bound challenge
 of assurance ≥ 2 with the matching `client_id`). A new identity solves a
-single-use ticket PoW and then a strong challenge (the default `strong_order` leads with procedural `cognitive` puzzles and falls back to `image`/`text`; mixed image sites use unlabeled odd-one-out) on first use. Verified returning clients get the
-site's action policy (`pow` default) only within a small per-client
-cheap-token quota (3/min, 10/hour); past it they must clear another strong
-visual challenge, so an agent cannot amortize one vision solve across many
-tokens or clone verified IDs. Agent policy `allow`/`limited` tokens require a
-verified match, honor the action assurance floor (above 1 falls back to a
-strong challenge), TTL and remote-IP binding, require a ticket during
-`under_attack`, and are throttled per crawler; `block` rules take precedence
-and `challenge` rules require a ticket with scripted classes escalated to the
+single-use ticket PoW and then a strong challenge (the default `strong_order`
+leads with procedural `cognitive` puzzles and falls back to `image`/`text`;
+mixed image sites use unlabeled odd-one-out) on first use. Verified returning
+clients get the site's action policy (`pow` default) only within a small
+per-client cheap-token quota (3/min, 10/hour); past it they must clear another
+strong visual challenge, so an agent cannot amortize one vision solve across
+many tokens or clone verified IDs. Agent policy `allow`/`limited` tokens
+require a verified match, honor the action assurance floor (above 1 falls back
+to a strong challenge), TTL and remote-IP binding, require a ticket during
+`under_attack`, and are throttled per crawler. `block` rules take precedence;
+`challenge` rules require a ticket, with scripted classes escalated to the
 strong visual challenge. Interactivity still cannot stop a vision-capable
-browser agent or human solver — those are bounded by token economics, budgets
+browser agent or human solver. Those are bounded by token economics, budgets
 and backend assurance.
 
 ### Open source and white-label
@@ -233,23 +230,23 @@ economics and policy, not by hiding the code.
 
 The `/v/<alias>/...` route prefix and widget `storage_tag` are derived from the per-install `server_secret` stored in SQLite `meta` (not an external KMS). They are deterministic identifiers, not secrets: the alias appears in script URLs and public API paths, while the master secret stays only in the database on the server. Derivation uses HMAC-SHA3-512 with versioned domain-separated labels (`verity/v3/<label>`, including `ip-hash/v1`, `fingerprint/v1`, `client-id/v1`, `ticket/v1`, `remoteip-bind/v1`, `route-alias/v1`, `storage/v1`) from the 64-byte `server_secret` (`crypto_version=3`). The alias is an obscurity and namespacing convenience for white-label embeds, never an access-control boundary; root routes remain available for compatibility, and all protection still comes from per-install keyed signatures, hashes, budgets, rate limits and tokens. Back up and protect the database file accordingly; anyone who obtains `server_secret` can reproduce the derived values and signatures.
 
-### Honest limits
+### Limits
 
 - A real browser driven by a competent automation stack, or a human solving
   one token, can pass a single challenge. Isolated trials against production
-  hardening blocked HTTP-only scripts (`browser_required`) and showed a
-  multimodal agent driving real Chromium passed a static image challenge in
-  ~70–120 s, while cognitive puzzles with two-step chains slowed a generic
-  vision agent to 20–111 s per cycle and minutes for one token; tailored CV
-  scripts can still solve `rotate_match` and `slider_fit` in seconds, and a
-  dedicated script can decode the one-shot GIF frames of `sequence_recall`.
-  Human baseline error rates across cognitive families are not yet measured (see
-  `docs/ATTACK_LAB.md`). High-value
-  actions should still require account authentication, business rate limits and
-  a post-quantum step-up (one-time code + ML-DSA-65 token, see
-  `examples/step-up`); ECC-based passkey flows are excluded in v3. Use SDK
-  `WithRequireAssurance` / `RequireAssurance` / `allow_limited=false` so
-  `limited` or low-assurance tokens cannot perform writes.
+  hardening blocked HTTP-only scripts (`browser_required`). A multimodal agent
+  driving real Chromium passed a static image challenge in ~70–120 s, while
+  cognitive puzzles with two-step chains slowed a generic vision agent to
+  20–111 s per cycle and minutes for one token. Tailored CV scripts can still
+  solve `rotate_match` and `slider_fit` in seconds, and a dedicated script can
+  decode the one-shot GIF frames of `sequence_recall`. Human baseline error
+  rates across cognitive families are not yet measured (see
+  `docs/ATTACK_LAB.md`). High-value actions should still require account
+  authentication, business rate limits and a post-quantum step-up (one-time
+  code + ML-DSA-65 token; see `examples/step-up`). ECC-based passkey flows are
+  excluded in v3. Use SDK `WithRequireAssurance` / `RequireAssurance` /
+  `allow_limited=false` so `limited` or low-assurance tokens cannot perform
+  writes.
 - Residential/mobile proxies defeat datacenter feeds; subnet/ASN/site budgets,
   tickets and canaries carry that tier.
 - Simple image/text CAPTCHAs are solvable by OCR/LLM solvers; treat them as

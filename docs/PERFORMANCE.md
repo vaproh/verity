@@ -1,6 +1,6 @@
 # Performance
 
-Everything below was measured on the host machine used to build this release. No numbers are estimates or vendor claims. Re-run the commands yourself; your hardware will differ.
+Everything below was measured on the host machine used to build this release. Re-run the commands yourself; your hardware will differ.
 
 ## Test host
 

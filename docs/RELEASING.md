@@ -123,7 +123,7 @@ green in CI before tagging** — see the checklist below.
 - [ ] Add-on packs pass `make packs-check`; any new pack has `pack.json`,
       `CREDITS.md`, `README.md`, a preview and permissive licensing
       (`THIRD_PARTY_NOTICES.md` updated).
-- [ ] v3 crypto/TLS/migration notes are checked: `docs/PQC.md`, `docs/MIGRATION_V3.md`, `docs/POLICY_RULES.md`, `docs/PLATFORM.md`, `tls.profile` default and `compat` non-PQ wording are honest; `go run ./scripts/checkpq` passes.
+- [ ] v3 crypto/TLS/migration notes are checked: `docs/PQC.md`, `docs/MIGRATION_V3.md`, `docs/POLICY_RULES.md`, `docs/PLATFORM.md`, `tls.profile` default and `compat` non-PQ wording match the implementation; `go run ./scripts/checkpq` passes.
 - [ ] Docs are updated for the release: `README.md` feature/performance tables,
       `docs/API.md`, `docs/SECURITY.md`, `docs/PERFORMANCE.md` (bundle sizes and
       benchmarks, if changed), this file's release history, and
